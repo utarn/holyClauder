@@ -80,7 +80,7 @@ test('renders the supplied settings with the prompted token at 0600', (t) => {
     assert.equal(marketplace.source.source, 'directory');
     assert.equal(
       marketplace.source.path,
-      `/usr/local/share/holyclauder/marketplaces/${name}`,
+      `/usr/local/share/holyclauder/plugins/marketplaces/${name}`,
     );
   }
   assert.equal(statSync(settingsPath(dir)).mode & 0o777, 0o600);

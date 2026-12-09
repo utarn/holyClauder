@@ -11,15 +11,19 @@
 # context7, brightdata-plugin, stripe, and figma).
 #
 # Layout produced:
-#   /usr/local/share/holyclauder/marketplaces/<name>/   pinned marketplace trees
 #   /usr/local/share/holyclauder/plugins/               plugin root + manifest
 #     known_marketplaces.json
 #     installed_plugins.json
 #     manifest.json              deterministic catalog/versions/commits record
-#     marketplaces/<name>/       local copies used by the seed
+#     marketplaces/<name>/       pinned marketplace trees (the canonical path
+#                                referenced by settings.json and the registry)
 #     cache/<marketplace>/<plugin>/<version>/
 #   /usr/local/share/holyclauder/plugins-state/plugins/ copy used by the
 #                                                       entrypoint first-start seed
+#   /usr/local/share/holyclauder/settings-seed.json     token-free settings seed
+#
+# Marketplace archives are extracted into a temporary build directory; only the
+# canonical copies under the plugin root are staged into the image.
 #
 # The build-time claude commands run as the non-root `dev` user with a
 # throwaway HOME and CLAUDE_CONFIG_DIR, so no settings, token, credential, or
@@ -34,7 +38,10 @@
 # Environment overrides:
 #   HOLYCLAUDER_PLUGIN_ROOT            default /usr/local/share/holyclauder/plugins
 #   HOLYCLAUDER_PLUGIN_STATE_DIR       default /usr/local/share/holyclauder/plugins-state
-#   HOLYCLAUDER_MARKETPLACE_DIR        default /usr/local/share/holyclauder/marketplaces
+#   HOLYCLAUDER_MARKETPLACE_DIR        temporary marketplace staging directory
+#                                      (default: inside the build temp dir)
+#   HOLYCLAUDER_SETTINGS_SEED          default /usr/local/share/holyclauder/settings-seed.json
+#   HOLYCLAUDER_SETTINGS_TEMPLATE      default /usr/local/share/holyclauder/claude-settings.json
 #   HOLYCLAUDER_CLAUDE_BIN             default /home/dev/.local/bin/claude
 #   HOLYCLAUDER_DEV_USER               default dev
 #   HOLYCLAUDER_DEV_HOME               default /home/dev
@@ -111,7 +118,9 @@ MARKETPLACE_NAMES=("claude-plugins-official" "utarn" "firebase")
 
 PLUGIN_ROOT="${HOLYCLAUDER_PLUGIN_ROOT:-/usr/local/share/holyclauder/plugins}"
 PLUGIN_STATE_ROOT="${HOLYCLAUDER_PLUGIN_STATE_DIR:-/usr/local/share/holyclauder/plugins-state}"
-MARKETPLACE_DIR="${HOLYCLAUDER_MARKETPLACE_DIR:-/usr/local/share/holyclauder/marketplaces}"
+MARKETPLACE_DIR="${HOLYCLAUDER_MARKETPLACE_DIR:-}"
+SETTINGS_SEED="${HOLYCLAUDER_SETTINGS_SEED:-/usr/local/share/holyclauder/settings-seed.json}"
+SETTINGS_TEMPLATE="${HOLYCLAUDER_SETTINGS_TEMPLATE:-/usr/local/share/holyclauder/claude-settings.json}"
 DEV_HOME="${HOLYCLAUDER_DEV_HOME:-/home/dev}"
 DEV_USER="${HOLYCLAUDER_DEV_USER:-dev}"
 CLAUDE_BIN="${HOLYCLAUDER_CLAUDE_BIN:-$DEV_HOME/.local/bin/claude}"
@@ -250,6 +259,9 @@ fi
 CLAUDE_PATH="$DEV_HOME/.local/bin:/usr/local/go/bin:/usr/local/cargo/bin:/opt/flutter/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/holyclauder-plugins.XXXXXX")"
+# The marketplace staging tree is build-only; keep it inside the temp dir so no
+# duplicate marketplace copy is baked into the image.
+[ -n "$MARKETPLACE_DIR" ] || MARKETPLACE_DIR="$TMP_DIR/marketplaces"
 TMP_HOME="$TMP_DIR/home"
 TMP_CFG="$TMP_DIR/cfg"
 mkdir -p "$TMP_HOME" "$TMP_CFG" "$TMP_DIR/archives" "$TMP_DIR/extract"
@@ -564,6 +576,72 @@ if errors:
 print(f"[claude-plugins] claude plugin list: {len(plugins)} plugins, {enabled_count} enabled")
 PY
 
+# --- Token-free settings seed -------------------------------------------------
+# A bare image starts with an empty Claude config directory. Seed a settings
+# file containing only the catalog enabled map and image-local marketplace
+# sources so `claude plugin list` reflects the intended 13/16 split without a
+# user-supplied token. The setup script renders the real settings (with the
+# token) before start; this seed never contains a token, credential, or user
+# state.
+log "writing token-free settings seed at ${SETTINGS_SEED}"
+PLUGIN_CATALOG_IDS="$(printf '%s\n' "${PLUGIN_CATALOG[@]}")" \
+DISABLED_IDS="$(printf '%s\n' "${DISABLED_PLUGINS[@]}")" \
+PLUGIN_ROOT="$PLUGIN_ROOT" \
+SETTINGS_TEMPLATE="$SETTINGS_TEMPLATE" \
+SETTINGS_SEED="$SETTINGS_SEED" \
+python3 - <<'PY'
+import json
+import os
+from pathlib import Path
+
+template_path = Path(os.environ["SETTINGS_TEMPLATE"])
+seed_path = Path(os.environ["SETTINGS_SEED"])
+root = Path(os.environ["PLUGIN_ROOT"])
+if not template_path.is_file():
+    raise SystemExit(f"[claude-plugins] ERROR: settings template not found: {template_path}")
+
+settings = json.loads(template_path.read_text(encoding="utf-8"))
+settings.pop("env", None)  # the only secret-bearing block in the template
+enabled_map = settings.get("enabledPlugins") or {}
+catalog = [line.strip() for line in os.environ["PLUGIN_CATALOG_IDS"].splitlines() if line.strip()]
+disabled = {line.strip() for line in os.environ["DISABLED_IDS"].splitlines() if line.strip()}
+errors = []
+if sorted(enabled_map) != sorted(catalog):
+    errors.append("settings template enabledPlugins does not match the catalog")
+true_count = sum(1 for plugin_id in catalog if enabled_map.get(plugin_id) is True)
+false_count = sum(1 for plugin_id in catalog if enabled_map.get(plugin_id) is False)
+if true_count != 13 or false_count != 16:
+    errors.append(f"settings template split is {true_count}/{false_count}, expected 13/16")
+for plugin_id in catalog:
+    expected = plugin_id not in disabled
+    if enabled_map.get(plugin_id) is not expected:
+        errors.append(f"{plugin_id}: expected enabled={expected}, got {enabled_map.get(plugin_id)}")
+settings["extraKnownMarketplaces"] = {
+    name: {
+        "source": {
+            "source": "directory",
+            "path": str(root / "marketplaces" / name),
+        }
+    }
+    for name in ("claude-plugins-official", "utarn", "firebase")
+}
+text = json.dumps(settings, indent=2, sort_keys=True) + "\n"
+for forbidden in ("ANTHROPIC_AUTH_TOKEN", "[PLACEHOLDER]", "credentials"):
+    if forbidden in text:
+        errors.append(f"settings seed must not contain {forbidden!r}")
+if errors:
+    for error in errors:
+        print(f"[claude-plugins] ERROR: {error}", file=sys.stderr)
+    raise SystemExit(1)
+seed_path.parent.mkdir(parents=True, exist_ok=True)
+seed_path.write_text(text, encoding="utf-8")
+print(
+    f"[claude-plugins] settings seed: {true_count} enabled / {false_count} disabled, "
+    f"marketplaces={sorted(settings['extraKnownMarketplaces'])}"
+)
+PY
+chmod 0644 "$SETTINGS_SEED"
+
 # --- Copy the installed state for the entrypoint seed -----------------------
 log "staging first-start seed at ${PLUGIN_STATE_ROOT}/plugins"
 mkdir -p "$PLUGIN_STATE_ROOT/plugins"
@@ -571,9 +649,9 @@ cp -a "$PLUGIN_ROOT/." "$PLUGIN_STATE_ROOT/plugins/"
 
 # --- Read-only, runtime-UID-independent permissions --------------------------
 if is_root; then
-  chown -R 0:0 "$PLUGIN_ROOT" "$PLUGIN_STATE_ROOT" "$MARKETPLACE_DIR"
+  chown -R 0:0 "$PLUGIN_ROOT" "$PLUGIN_STATE_ROOT"
 fi
-chmod -R a+rX "$PLUGIN_ROOT" "$PLUGIN_STATE_ROOT" "$MARKETPLACE_DIR"
+chmod -R a+rX "$PLUGIN_ROOT" "$PLUGIN_STATE_ROOT"
 
 # --- Assert no user state was baked -----------------------------------------
 for path in \

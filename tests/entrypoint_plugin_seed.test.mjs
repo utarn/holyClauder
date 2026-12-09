@@ -8,6 +8,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -42,7 +43,7 @@ function sha256(path) {
 function makeSeed(root, { instance = 1 } = {}) {
   const seedRoot = join(root, 'seed');
   const pluginRoot = join(seedRoot, 'plugins');
-  const versions = instance === 1 ? { a: '1.0.0', b: '2.0.0' } : { a: '1.0.0', b: '2.0.0', c: '3.0.0' };
+  const versions = instance === 1 ? { a: '1.0.0', b: '2.0.0' } : { a: '1.1.0', b: '2.0.0', c: '3.0.0' };
   const marketplacePath = join(pluginRoot, 'marketplaces', 'x');
   mkdirSync(marketplacePath, { recursive: true });
   writeFileSync(join(marketplacePath, 'marketplace.json'), '{"name":"x"}\n');
@@ -270,4 +271,200 @@ test('the marker is only rewritten when the manifest hash changes', (t) => {
   lockTree(next.seedRoot);
   runSeed(next, stateRoot, configDir);
   assert.notEqual(readFileSync(markerPath, 'utf8'), first);
+});
+
+function replaceSeed(root, seed) {
+  unlockTree(seed.seedRoot);
+  rmSync(seed.seedRoot, { recursive: true, force: true });
+  const next = makeSeed(root, { instance: 2 });
+  lockTree(next.seedRoot);
+  return next;
+}
+
+test('an untouched baked plugin is upgraded across a changed manifest', (t) => {
+  const { root, stateRoot, configDir, seed } = setup(t);
+  runSeed(seed, stateRoot, configDir);
+
+  const userFile = join(configDir, 'plugins', 'installed_plugins.json');
+  assert.equal(readJson(userFile).plugins['a@x'][0].version, '1.0.0');
+
+  const next = replaceSeed(root, seed);
+  runSeed(next, stateRoot, configDir);
+
+  const after = readJson(userFile);
+  assert.equal(
+    after.plugins['a@x'][0].version,
+    '1.1.0',
+    'an untouched baked plugin must follow the new image version',
+  );
+  assert.match(after.plugins['a@x'][0].installPath, /cache\/x\/a\/1\.1\.0$/);
+  assert.equal(after.plugins['b@y'][0].version, '2.0.0');
+  assert.ok(
+    existsSync(join(configDir, 'plugins', 'cache', 'x', 'a', '1.1.0', 'plugin.json')),
+    'the upgraded plugin cache must be copied into the user tree',
+  );
+
+  const snapshot = readJson(
+    join(configDir, 'plugins', '.holyclauder-baked-snapshot.json'),
+  );
+  assert.equal(snapshot.plugins['a@x'][0].version, '1.1.0');
+});
+
+test('a user-edited plugin is preserved when the baked version changes', (t) => {
+  const { root, stateRoot, configDir, seed } = setup(t);
+  runSeed(seed, stateRoot, configDir);
+
+  const userFile = join(configDir, 'plugins', 'installed_plugins.json');
+  const userState = readJson(userFile);
+  userState.plugins['a@x'][0].version = 'user-edit';
+  writeJson(userFile, userState);
+
+  const next = replaceSeed(root, seed);
+  runSeed(next, stateRoot, configDir);
+
+  const after = readJson(userFile);
+  assert.equal(after.plugins['a@x'][0].version, 'user-edit');
+});
+
+test('a user-installed plugin is preserved across a re-seed', (t) => {
+  const { root, stateRoot, configDir, seed } = setup(t);
+  runSeed(seed, stateRoot, configDir);
+
+  const userFile = join(configDir, 'plugins', 'installed_plugins.json');
+  const userState = readJson(userFile);
+  userState.plugins['u@user'] = [
+    { scope: 'user', installPath: '/home/dev/.claude/plugins/cache/user/u/9.9.9', version: '9.9.9' },
+  ];
+  writeJson(userFile, userState);
+
+  const next = replaceSeed(root, seed);
+  runSeed(next, stateRoot, configDir);
+
+  const after = readJson(userFile);
+  assert.deepEqual(after.plugins['u@user'], userState.plugins['u@user']);
+});
+
+test('a user-uninstalled baked plugin stays removed after a re-seed', (t) => {
+  const { root, stateRoot, configDir, seed } = setup(t);
+  runSeed(seed, stateRoot, configDir);
+
+  const userFile = join(configDir, 'plugins', 'installed_plugins.json');
+  const userState = readJson(userFile);
+  delete userState.plugins['b@y'];
+  writeJson(userFile, userState);
+
+  const next = replaceSeed(root, seed);
+  runSeed(next, stateRoot, configDir);
+
+  const after = readJson(userFile);
+  assert.equal(
+    after.plugins['b@y'],
+    undefined,
+    'a plugin the user removed must not be re-added by a manifest change',
+  );
+  assert.ok(after.plugins['c@z'], 'genuinely new baked plugins are still added');
+});
+
+test('the baked snapshot records the applied baked plugin records', (t) => {
+  const { stateRoot, configDir, seed } = setup(t);
+  runSeed(seed, stateRoot, configDir);
+
+  const snapshot = readJson(
+    join(configDir, 'plugins', '.holyclauder-baked-snapshot.json'),
+  );
+  assert.equal(snapshot.version, 2);
+  assert.deepEqual(Object.keys(snapshot.plugins).sort(), ['a@x', 'b@y']);
+  assert.equal(snapshot.plugins['a@x'][0].version, '1.0.0');
+  assert.equal(snapshot.plugins['b@y'][0].version, '2.0.0');
+});
+
+// ---------------------------------------------------------------------------
+// Token-free settings seeding.
+// ---------------------------------------------------------------------------
+
+function settingsSeedFunction() {
+  const text = readFileSync(entrypointScript, 'utf8');
+  const match = text.match(/^seed_claude_settings\(\) \{[\s\S]*?^\}$/m);
+  assert.ok(match, 'entrypoint.sh should define seed_claude_settings');
+  return match[0];
+}
+
+function runSettingsSeed(t, { seedContent = '{"enabledPlugins":{}}\n', existing = null } = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'holyclauder-settings-seed-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const configDir = join(root, 'claude');
+  mkdirSync(configDir, { recursive: true });
+  const seed = join(root, 'settings-seed.json');
+  if (seedContent !== null) {
+    writeFileSync(seed, seedContent);
+  }
+  const settingsPath = join(configDir, 'settings.json');
+  if (existing !== null) {
+    writeFileSync(settingsPath, existing, { mode: 0o600 });
+  }
+  const harness = join(root, 'harness.sh');
+  writeFileSync(
+    harness,
+    `#!/usr/bin/env bash
+set -euo pipefail
+CLAUDE_SETTINGS_PATH="$1"
+CLAUDE_SETTINGS_SEED="$2"
+PUID=1000
+PGID=1000
+is_root() { return 1; }
+log() { printf '[log] %s\\n' "$*"; }
+warn() { printf '[warn] %s\\n' "$*" >&2; }
+${settingsSeedFunction()}
+seed_claude_settings
+`,
+  );
+  const result = spawnSync('bash', [harness, settingsPath, seed], {
+    encoding: 'utf8',
+    env: { ...process.env },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  return { root, configDir, settingsPath, result };
+}
+
+test('an empty config directory is seeded with the token-free settings file', (t) => {
+  const seedContent = `${JSON.stringify({ enabledPlugins: { 'a@x': true } }, null, 2)}\n`;
+  const { settingsPath, result } = runSettingsSeed(t, { seedContent });
+  assert.equal(readFileSync(settingsPath, 'utf8'), seedContent);
+  assert.equal(statSync(settingsPath).mode & 0o777, 0o600);
+  assert.match(result.stdout, /seeded token-free Claude settings/);
+});
+
+test('an existing settings file is never overwritten by the seed', (t) => {
+  const existing = '{"env":{"ANTHROPIC_AUTH_TOKEN":"user-token"}}\n';
+  const { settingsPath, result } = runSettingsSeed(t, { existing });
+  assert.equal(readFileSync(settingsPath, 'utf8'), existing);
+  assert.match(result.stdout, /preserving existing Claude settings/);
+});
+
+test('a missing settings seed is not an error', (t) => {
+  const { configDir } = runSettingsSeed(t, { seedContent: null });
+  assert.equal(existsSync(join(configDir, 'settings.json')), false);
+});
+
+test('an unchanged manifest restores a missing upgrade baseline without re-seeding', (t) => {
+  const { stateRoot, configDir, seed } = setup(t);
+  runSeed(seed, stateRoot, configDir);
+
+  const userFile = join(configDir, 'plugins', 'installed_plugins.json');
+  const userState = readJson(userFile);
+  userState.plugins['u@user'] = [
+    { scope: 'user', installPath: '/home/dev/.claude/plugins/cache/user/u/9.9.9', version: '9.9.9' },
+  ];
+  writeJson(userFile, userState);
+  const before = readFileSync(userFile, 'utf8');
+
+  rmSync(join(configDir, 'plugins', '.holyclauder-baked-snapshot.json'));
+
+  const result = runSeed(seed, stateRoot, configDir);
+  assert.match(result.stdout + result.stderr, /already seeded/i);
+  assert.equal(readFileSync(userFile, 'utf8'), before);
+  const snapshot = readJson(
+    join(configDir, 'plugins', '.holyclauder-baked-snapshot.json'),
+  );
+  assert.deepEqual(Object.keys(snapshot.plugins).sort(), ['a@x', 'b@y']);
 });

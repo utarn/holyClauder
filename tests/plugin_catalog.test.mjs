@@ -150,6 +150,50 @@ test('the entrypoint seeds idempotently from the manifest hash', () => {
   assert.match(text, /CLAUDE_SEED_MARKER/);
   assert.match(text, /cp -an "\$seed_plugins\/\."/);
   assert.match(text, /preserving user installs/);
-  // User records must win the registry merge.
-  assert.match(text, /\(\$b\.plugins \/\/ \{\}\) \+ \(\$u\.plugins \/\/ \{\}\)/);
+  // Upgrade-aware merge: untouched baked records are replaced, user edits and
+  // removals are preserved.
+  assert.match(text, /\.holyclauder-baked-snapshot\.json/);
+  assert.match(text, /\$u\[\$id\] == \$p\[\$id\]/);
+  assert.match(text, /\$p \| has\(\$id\)/);
+});
+
+test('the entrypoint seeds token-free settings when none exist', () => {
+  const text = readFileSync(entrypoint, 'utf8');
+  assert.match(text, /CLAUDE_SETTINGS_SEED/);
+  assert.match(text, /seed_claude_settings/);
+  assert.match(text, /install -m 0600 "\$CLAUDE_SETTINGS_SEED"/);
+  assert.match(text, /preserving existing Claude settings/);
+  // The call must come after the function definition.
+  assert.ok(
+    text.indexOf('\nseed_claude_settings\n') > text.indexOf('seed_claude_settings()'),
+    'seed_claude_settings must be invoked after it is defined',
+  );
+});
+
+test('settings and registry agree on the canonical marketplace path', () => {
+  const settings = JSON.parse(readFileSync(template, 'utf8'));
+  const installerText = readFileSync(installer, 'utf8');
+  for (const [name, marketplace] of Object.entries(
+    settings.extraKnownMarketplaces,
+  )) {
+    assert.equal(marketplace.source.source, 'directory');
+    assert.equal(
+      marketplace.source.path,
+      `/usr/local/share/holyclauder/plugins/marketplaces/${name}`,
+    );
+    assert.ok(
+      installerText.includes(name),
+      `the installer's marketplace list should include ${name}`,
+    );
+  }
+  // Every marketplace is staged under the plugin root, which is the path the
+  // settings template and the rewritten registry both reference.
+  assert.match(installerText, /PLUGIN_ROOT\/marketplaces\/\$name/);
+  assert.match(installerText, /root \/ "marketplaces" \/ name/);
+  // The installer must not stage a second top-level marketplace tree.
+  assert.doesNotMatch(
+    installerText,
+    /^\s*MARKETPLACE_DIR=.*\/usr\/local\/share\/holyclauder\/marketplaces/m,
+  );
+  assert.match(installerText, /SETTINGS_SEED/);
 });

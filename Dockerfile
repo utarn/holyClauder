@@ -360,6 +360,7 @@ RUN set -eux; \
 # commits. Network is available in this layer only because the build downloads
 # the pinned marketplace archives.
 COPY scripts/install-claude-plugins.sh /tmp/install-claude-plugins.sh
+COPY templates/claude-settings.json /tmp/claude-settings.json
 RUN --mount=type=cache,target=/var/cache/holyclauder,sharing=locked \
     env \
       PLUGIN_OFFICIAL_COMMIT="${PLUGIN_OFFICIAL_COMMIT}" \
@@ -368,9 +369,10 @@ RUN --mount=type=cache,target=/var/cache/holyclauder,sharing=locked \
       PLUGIN_UTARN_SHA256="${PLUGIN_UTARN_SHA256}" \
       PLUGIN_FIREBASE_COMMIT="${PLUGIN_FIREBASE_COMMIT}" \
       PLUGIN_FIREBASE_SHA256="${PLUGIN_FIREBASE_SHA256}" \
+      HOLYCLAUDER_SETTINGS_TEMPLATE=/tmp/claude-settings.json \
       HOLYCLAUDER_DOWNLOAD_JOBS="${HOLYCLAUDER_DOWNLOAD_JOBS}" \
     bash /tmp/install-claude-plugins.sh \
-    && rm -f /tmp/install-claude-plugins.sh
+    && rm -f /tmp/install-claude-plugins.sh /tmp/claude-settings.json
 
 # Runtime-UID-independent toolchain writability (#23). The runtime dev user is
 # remapped to PUID:PGID, so its UID normally differs from this build's 1000.

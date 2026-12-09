@@ -66,19 +66,19 @@
     "claude-plugins-official": {
       "source": {
         "source": "directory",
-        "path": "/usr/local/share/holyclauder/marketplaces/claude-plugins-official"
+        "path": "/usr/local/share/holyclauder/plugins/marketplaces/claude-plugins-official"
       }
     },
     "utarn": {
       "source": {
         "source": "directory",
-        "path": "/usr/local/share/holyclauder/marketplaces/utarn"
+        "path": "/usr/local/share/holyclauder/plugins/marketplaces/utarn"
       }
     },
     "firebase": {
       "source": {
         "source": "directory",
-        "path": "/usr/local/share/holyclauder/marketplaces/firebase"
+        "path": "/usr/local/share/holyclauder/plugins/marketplaces/firebase"
       }
     }
   },
