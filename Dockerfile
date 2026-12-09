@@ -2,14 +2,15 @@
 # ==============================================================================
 # HolyClauder — Claude Code-first coding container
 #
-# Standalone, amd64-only, Debian bookworm image. It vendors the pinned
-# Claude Code CLI (`claude`), a password-protected ttyd-mobile browser terminal, and the
-# pinned language/compiler toolchains. s6-overlay supervises the terminal.
+# Standalone, amd64-only, Debian bookworm image. It installs the latest Claude
+# Code CLI (`claude`) with Anthropic's native installer at build time, records
+# the resolved version and binary SHA-256, and pins that version at runtime.
+# A password-protected ttyd-mobile browser terminal and the pinned
+# language/compiler toolchains are included; s6-overlay supervises the terminal.
 #
-# Build (claude is fetched from the upstream auto-updater manifest at build time;
-# pass a fresh nonce to force a re-fetch instead of using the cached layer):
-#   docker buildx build --platform linux/amd64 \
-#     --build-arg CLAUDE_FETCH_NONCE="$(date +%s)" -t holyclauder:local .
+# Build (latest Claude Code is resolved during the build; pass
+# --build-arg CLAUDE_CHANNEL=<version> to pin a specific release):
+#   docker buildx build --platform linux/amd64 -t holyclauder:local .
 # ==============================================================================
 
 # Prebuilt Debian build layer (apt build deps + tmux 3.8), published by
@@ -45,16 +46,6 @@ ARG S6_OVERLAY_VERSION=3.2.3.2
 ARG S6_OVERLAY_NOARCH_SHA256=5379750ed30a84bbd2e2dd74847ba6b5bd29cd0b2e3ea2ec58049b57eb2eda12
 ARG S6_OVERLAY_AMD64_SHA256=e6befcc96a437a3831386ecfc51808c5d3e939dc5fe3c02ae9284599e8aa2408
 
-# --- Claude Code CLI (linux_amd64) ---------------------------------------------
-# Deliberately not version-pinned: the upstream auto-updater manifest is fetched
-# at build time and its latest advertised artifact is installed. The artifact is
-# still verified against the manifest's SHA-512. CLAUDE_FETCH_NONCE must be given a
-# fresh value (for example `--build-arg CLAUDE_FETCH_NONCE=$(date +%s)`) to force
-# this layer to re-fetch the manifest instead of using the build cache; CI does
-# this on every publish.
-ARG CLAUDE_MANIFEST_URL=https://claude-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json
-ARG CLAUDE_FETCH_NONCE=dev
-
 # --- ttyd-mobile 1.7.9 (built from source) ------------------------------------
 # The mobile-friendly ttyd fork only publishes a Windows release asset, so the
 # tagged source archive is built in its own stage below. The tag archive and its
@@ -64,11 +55,11 @@ ARG TTYD_MOBILE_VERSION=1.7.9
 ARG TTYD_MOBILE_SHA256=8b2281a8c6c266ca29feee9b1d514fee1887b334d99efefff57f597a0318fb85
 ARG TTYD_MOBILE_COMMIT=da9d60eb61094cbfab0849cea8bb68a3606bf18d
 
-# Download order: s6-overlay (SHA-256), latest claude (manifest SHA-512).
+# Download order: s6-overlay (SHA-256). The Claude Code CLI is installed with
+# the native installer in the runtime stage, as the non-root dev user.
 RUN --mount=type=cache,target=/var/cache/holyclauder,sharing=locked \
     set -eux; \
-    echo "[artifacts] claude manifest fetch nonce: ${CLAUDE_FETCH_NONCE}"; \
-    mkdir -p /out/s6root /out/usr/local/bin /out/home/dev/.local/bin; \
+    mkdir -p /out/s6root /out/usr/local/bin; \
     { \
       printf '%s %s %s\n' \
         "https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}/s6-overlay-noarch.tar.xz" \
@@ -79,33 +70,7 @@ RUN --mount=type=cache,target=/var/cache/holyclauder,sharing=locked \
     } | download.sh --parallel; \
     tar -C /out/s6root -Jxpf /tmp/s6-overlay-noarch.tar.xz; \
     tar -C /out/s6root -Jxpf /tmp/s6-overlay-x86_64.tar.xz; \
-    rm -f /tmp/s6-overlay-noarch.tar.xz /tmp/s6-overlay-x86_64.tar.xz; \
-    curl --disable --retry 8 --retry-all-errors --retry-max-time 300 \
-      --remove-on-error --connect-timeout 15 --max-time 300 -fsSL \
-      -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
-      -o /tmp/claude-manifest.json "$CLAUDE_MANIFEST_URL"; \
-    manifest_version="$(jq -r '.version' /tmp/claude-manifest.json)"; \
-    manifest_url="$(jq -r '.url' /tmp/claude-manifest.json)"; \
-    manifest_sha512="$(jq -r '.sha512' /tmp/claude-manifest.json)"; \
-    case "$manifest_version" in \
-      '' | null | *[!0-9.]*) echo "[artifacts] ERROR: invalid claude manifest version: ${manifest_version}" >&2; exit 1 ;; \
-    esac; \
-    case "$manifest_sha512" in \
-      '' | null) echo "[artifacts] ERROR: claude manifest has no SHA-512" >&2; exit 1 ;; \
-    esac; \
-    case "$manifest_url" in \
-      https://storage.googleapis.com/claude-public/claude-cli/*) ;; \
-      *) echo "[artifacts] ERROR: unexpected claude artifact URL: ${manifest_url}" >&2; exit 1 ;; \
-    esac; \
-    printf '%s\n' "$manifest_version" > /out/claude-version; \
-    printf '[artifacts] fetching claude %s from the upstream manifest\n' "$manifest_version"; \
-    download.sh --algo sha512 \
-      "$manifest_url" "$manifest_sha512" /tmp/claude.tar.gz; \
-    mkdir -p /tmp/claude-extract; \
-    tar -xzf /tmp/claude.tar.gz -C /tmp/claude-extract claude; \
-    install -m 0755 /tmp/claude-extract/claude /out/home/dev/.local/bin/claude; \
-    ln -sfn claude /out/home/dev/.local/bin/claude; \
-    rm -rf /tmp/claude-extract /tmp/claude.tar.gz /tmp/claude-manifest.json
+    rm -f /tmp/s6-overlay-noarch.tar.xz /tmp/s6-overlay-x86_64.tar.xz
 
 # ------------------------------------------------------------------------------
 # Stage: ttyd-mobile — build the mobile-friendly ttyd fork from its tagged
@@ -156,6 +121,9 @@ FROM --platform=linux/amd64 ${PYTHON_BASE} AS python-runtime
 FROM --platform=linux/amd64 ${NODE_BASE} AS runtime
 
 ARG TARGETARCH
+# Claude Code channel: `latest` resolves the newest release at build time. Pass a
+# full version (for example --build-arg CLAUDE_CHANNEL=2.1.340) for a pinned build.
+ARG CLAUDE_CHANNEL=latest
 # Number of pinned archives fetched concurrently by download.sh --parallel.
 ARG HOLYCLAUDER_DOWNLOAD_JOBS=4
 RUN if [ "$TARGETARCH" != "amd64" ]; then \
@@ -242,7 +210,7 @@ RUN --mount=type=cache,id=holyclauder-apt-runtime,target=/var/cache/apt,sharing=
     rm -f /etc/apt/apt.conf.d/docker-clean \
     && apt-get update && apt-get install -y --no-install-recommends \
     -o APT::Keep-Downloaded-Packages=true \
-    bash ca-certificates curl git less libevent-core-2.1-7 openssh-server passwd procps tzdata unzip xz-utils \
+    bash ca-certificates curl git jq less libevent-core-2.1-7 openssh-server passwd procps tzdata unzip xz-utils \
     libjson-c5 libuv1 libssl3 libcap2 zlib1g libwebsockets-evlib-uv \
     && rm -rf /var/lib/apt/lists/*
 
@@ -257,19 +225,48 @@ RUN usermod -l dev -d /home/dev -m node \
 # s6-overlay (/init, /command, /package, /etc/s6-overlay) and pinned binaries.
 COPY --from=artifacts /out/s6root/ /
 COPY --from=ttyd-mobile /out/ttyd /usr/local/bin/ttyd
-COPY --from=artifacts /out/home/dev/.local/bin/claude /home/dev/.local/bin/claude
-COPY --from=artifacts /out/claude-version /usr/local/share/holyclauder/claude-version
 COPY --from=artifacts /usr/local/bin/tmux /usr/local/bin/tmux
 COPY --from=artifacts /usr/local/share/man/man1/tmux.1 /usr/local/share/man/man1/tmux.1
 
-RUN ln -sfn claude /home/dev/.local/bin/claude \
-    && chown -R dev:dev /home/dev/.local
+# Install Claude Code with Anthropic's native installer as the non-root `dev`
+# user, resolving `latest` (or CLAUDE_CHANNEL) at build time. The installer
+# verifies Anthropic's signed manifest, writes the versioned binary under
+# ~/.local/share/claude/versions/<version>, and creates the ~/.local/bin/claude
+# launcher. Record the resolved version and binary SHA-256, then assert that
+# `claude --version` reports exactly that version. Installer-generated config is
+# removed so no settings or user state is baked into the image; the runtime
+# bind mount at /home/dev/.claude supplies it.
+RUN set -eux; \
+    runuser -u dev -- env HOME=/home/dev DISABLE_AUTOUPDATER=1 \
+      bash -o pipefail -c "curl -fsSL https://claude.ai/install.sh | bash -s '${CLAUDE_CHANNEL}'"; \
+    version_output="$(runuser -u dev -- env HOME=/home/dev /home/dev/.local/bin/claude --version)"; \
+    case "$version_output" in \
+      *" (Claude Code)") ;; \
+      *) echo "[build] ERROR: unexpected claude --version: ${version_output}" >&2; exit 1 ;; \
+    esac; \
+    version="${version_output%% *}"; \
+    expected="${version} (Claude Code)"; \
+    [ "$version_output" = "$expected" ] \
+      || { echo "[build] ERROR: claude --version '${version_output}' != '${expected}'" >&2; exit 1; }; \
+    binary="$(readlink -f /home/dev/.local/bin/claude)"; \
+    test -x "$binary"; \
+    test "$(basename "$binary")" = "$version" \
+      || { echo "[build] ERROR: launcher target '${binary}' does not match ${version}" >&2; exit 1; }; \
+    sha256="$(sha256sum "$binary" | cut -d' ' -f1)"; \
+    mkdir -p /usr/local/share/holyclauder; \
+    jq -n --arg v "$version" --arg sha "$sha256" --arg path "$binary" \
+      '{version:$v,sha256:$sha,path:$path}' \
+      > /usr/local/share/holyclauder/claude-version.json; \
+    printf '%s\n' "$version" > /usr/local/share/holyclauder/claude-version; \
+    rm -rf /home/dev/.claude /home/dev/.claude.json /home/dev/.cache/claude /home/dev/.local/state/claude; \
+    printf '[build] claude %s installed as dev (%s)\n' "$version" "$sha256"; \
+    cat /usr/local/share/holyclauder/claude-version.json
 
-# Login-shell aliases. `claudey` runs claude with tool permission prompts
-# auto-approved, matching the /claude session's launch flag; `checkpoint` and
-# `undo` expose the Time Machine checkpoint CLI.
+# Login-shell aliases. `claudey` and `ccc` run claude with tool permission
+# prompts auto-approved, matching the /claude session's launch flag;
+# `checkpoint` and `undo` expose the Time Machine checkpoint CLI.
 COPY --chmod=0644 scripts/profile.d-aliases.sh /etc/profile.d/holyclauder-aliases.sh
-RUN runuser -u dev -- env HOME=/home/dev bash -lec 'alias claudey >/dev/null && alias checkpoint >/dev/null && alias undo >/dev/null'
+RUN runuser -u dev -- env HOME=/home/dev bash -lec 'alias claudey >/dev/null && alias ccc >/dev/null && alias checkpoint >/dev/null && alias undo >/dev/null'
 
 # Pinned language/compiler toolchains (Go, Rust, .NET, Flutter/Dart, C/C++,
 # TypeScript, uv) and the login-shell PATH. Every archive is SHA-256 verified.
@@ -321,13 +318,16 @@ RUN set -eux; \
     runuser -u dev -- env HOME=/home/dev bash -lc 'for cmd in node npm python3 pip gcc g++ clang clang++ llvm-config-14 ld.lld cmake ninja gdb make go rustc cargo dotnet flutter dart tsc uv; do command -v "$cmd" >/dev/null; done'; \
     runuser -u dev -- env HOME=/home/dev bash -lc 'node --version; python3 --version; go version; rustc --version; dotnet --version; tsc --version; uv --version; llvm-config-14 --version; ld.lld --version'
 
-# Build-time assertion: claude reports the manifest version recorded at download,
-# tmux matches its pinned version, and ttyd is the mobile-friendly fork.
+# Build-time assertion: claude still reports the version and SHA-256 recorded at
+# installation, tmux matches its pinned version, and ttyd is the mobile fork.
 RUN set -eux; \
-    agy_version="$(HOME=/tmp /home/dev/.local/bin/claude --version 2>&1)"; \
-    expected_agy_version="$(cat /usr/local/share/holyclauder/claude-version)"; \
-    printf '[build] claude --version: %s (manifest: %s)\n' "$agy_version" "$expected_agy_version"; \
-    printf '%s\n' "$agy_version" | grep -Fq "$expected_agy_version"; \
+    claude_version="$(runuser -u dev -- env HOME=/home/dev /home/dev/.local/bin/claude --version)"; \
+    recorded_version="$(jq -r .version /usr/local/share/holyclauder/claude-version.json)"; \
+    recorded_sha="$(jq -r .sha256 /usr/local/share/holyclauder/claude-version.json)"; \
+    printf '[build] claude --version: %s (recorded: %s)\n' "$claude_version" "$recorded_version"; \
+    test "$claude_version" = "${recorded_version} (Claude Code)"; \
+    actual_sha="$(sha256sum "$(readlink -f /home/dev/.local/bin/claude)" | cut -d' ' -f1)"; \
+    test "$actual_sha" = "$recorded_sha"; \
     tmux_version="$(/usr/local/bin/tmux -V 2>&1)"; \
     printf '[build] tmux -V: %s\n' "$tmux_version"; \
     test "$tmux_version" = "tmux ${TMUX_VERSION}"; \
@@ -353,36 +353,24 @@ RUN set -eux; \
 RUN git config --system --add safe.directory /opt/flutter \
     && chmod -R a+rwX /opt/flutter/bin/cache /usr/local/cargo
 
-# Pinned Claude Code CLI skills: utarn/engineer-skills and obra/superpowers.
-# Downloaded and SHA-256 verified at build time, staged into
-# /usr/local/share/holyclauder/skills, validated for SKILL.md frontmatter, and
-# pre-seeded into /home/dev/.claude/config/skills (the entrypoint also seeds
-# them into bind-mounted /home/dev/.claude at container startup).
-ARG ENGINEER_SKILLS_VERSION=1.8.4
-ARG ENGINEER_SKILLS_COMMIT=5d4b54a5ad4dcf481b3981bcbb0123cfc99a21f3
-ARG ENGINEER_SKILLS_SHA256=06bf10b76d8aaaf93139968e8323adfa0c3dca972662e977b384ddb70a9cc710
-ARG SUPERPOWERS_VERSION=7.0.2
-ARG SUPERPOWERS_COMMIT=22f0b463e7a5e579904dd6211a520321035526f7
-ARG SUPERPOWERS_SHA256=5f15e6bfa1b628ebabc84f88508b9652f5c7b8cb4529731e266006ba8f798976
+# Organization-wide managed Claude instructions. Skills and plugins are
+# delivered through the baked plugin catalog, not flat seeders. The four
+# operating rules are installed at the system-wide managed path with the
+# managed-by marker.
+RUN install -d -m 0755 /etc/claude-code && chmod 0755 /etc/claude-code
+COPY --chmod=0644 templates/claude-global-CLAUDE.md /etc/claude-code/CLAUDE.md
+RUN set -eux; \
+    test "$(stat -c '%a' /etc/claude-code/CLAUDE.md)" = "644"; \
+    grep -Fq 'managed-by: holyclauder' /etc/claude-code/CLAUDE.md; \
+    for heading in '## Companion PostgreSQL' '## Published dev-server ports' '## Deployment' '## Checkpoints'; do \
+      grep -Fq "$heading" /etc/claude-code/CLAUDE.md; \
+    done
 
-COPY scripts/seed-claude-skills.sh /usr/local/bin/seed-claude-skills.sh
-COPY scripts/seed-claude-database-rule.sh /usr/local/bin/seed-claude-database-rule.sh
-COPY scripts/seed-claude-ports-rule.sh /usr/local/bin/seed-claude-ports-rule.sh
-COPY scripts/seed-claude-deployment-rule.sh /usr/local/bin/seed-claude-deployment-rule.sh
-COPY scripts/seed-claude-checkpoint-rule.sh /usr/local/bin/seed-claude-checkpoint-rule.sh
+# Reference launchers for apps created in /workspace.
 COPY templates/run.sh /usr/local/share/holyclauder/templates/run.sh
 COPY templates/run.ps1 /usr/local/share/holyclauder/templates/run.ps1
-COPY scripts/install-claude-skills.sh /tmp/install-claude-skills.sh
-RUN --mount=type=cache,target=/var/cache/holyclauder,sharing=locked \
-    chmod 0755 /usr/local/bin/seed-claude-skills.sh \
-               /usr/local/bin/seed-claude-database-rule.sh \
-               /usr/local/bin/seed-claude-ports-rule.sh \
-               /usr/local/bin/seed-claude-deployment-rule.sh \
-               /usr/local/bin/seed-claude-checkpoint-rule.sh \
-               /usr/local/share/holyclauder/templates/run.sh \
-    && chmod 0644 /usr/local/share/holyclauder/templates/run.ps1 \
-    && bash /tmp/install-claude-skills.sh \
-    && rm -f /tmp/install-claude-skills.sh
+RUN chmod 0755 /usr/local/share/holyclauder/templates/run.sh \
+    && chmod 0644 /usr/local/share/holyclauder/templates/run.ps1
 
 # Service definitions and entrypoint. Four long-running services:
 #   terminal-shell  — ttyd on loopback 7682 serving bash at /shell
@@ -430,6 +418,11 @@ RUN chmod 0755 /etc/s6-overlay/s6-rc.d/terminal-shell/run \
 
 # The web terminal is published on 7681. SSH (22) is intentionally internal to
 # the container network and is never published to the Docker host.
+# DISABLE_AUTOUPDATER (set above) stops background checks; DISABLE_UPDATES is
+# set only now, after the build-time installer and assertions, so it blocks
+# every runtime install/update path without breaking the build.
+ENV DISABLE_UPDATES=1
+
 EXPOSE 7681 22
 
 WORKDIR /workspace

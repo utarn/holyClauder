@@ -19,6 +19,12 @@ export HOME=/home/dev
 export TERM=xterm-256color
 export LANG=C.UTF-8
 export LC_ALL=C.UTF-8
+# Persist the whole Claude config directory (including .claude.json, which moves
+# inside it when CLAUDE_CONFIG_DIR is set) and keep the resolved build version
+# immutable at runtime.
+export CLAUDE_CONFIG_DIR="${CLAUDE_CONFIG_DIR:-/home/dev/.claude}"
+export DISABLE_AUTOUPDATER=1
+export DISABLE_UPDATES=1
 # claude probes `tmux display-message -p '#{client_termfeatures}'` once at startup;
 # if the browser briefly detaches during boot, claude disables OSC 8 hyperlinks for
 # the whole session. tmux 3.8 handles OSC 8 natively for attached clients, so
