@@ -1,0 +1,80 @@
+{
+  "env": {
+    "ANTHROPIC_AUTH_TOKEN": "[PLACEHOLDER]",
+    "ANTHROPIC_BASE_URL": "https://coding.scigrad.com",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "deepseek[1m]",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": "deepseek[1m]",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "deepseek[1m]",
+    "CLAUDE_CODE_SUBAGENT_MODEL": "deepseek[1m]",
+    "CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT": "1"
+  },
+  "permissions": {
+    "deny": [
+      "EnterPlanMode",
+      "ExitPlanMode",
+      "DesignSync",
+      "NotebookEdit",
+      "SendMessage",
+      "PushNotification",
+      "RemoteTrigger",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "AskUserQuestion",
+      "CronCreate",
+      "CronDelete",
+      "CronList"
+    ]
+  },
+  "model": "sonnet",
+  "disableClaudeAiConnectors": true,
+  "disableBundledSkills": true,
+  "disableRemoteControl": true,
+  "disableWorkflows": true,
+  "disableArtifact": true,
+  "enabledPlugins": {
+    "clangd-lsp@claude-plugins-official": true,
+    "claude-md-management@claude-plugins-official": false,
+    "code-review@claude-plugins-official": true,
+    "code-simplifier@claude-plugins-official": false,
+    "csharp-lsp@claude-plugins-official": true,
+    "feature-dev@claude-plugins-official": false,
+    "frontend-design@claude-plugins-official": true,
+    "github@claude-plugins-official": true,
+    "gopls-lsp@claude-plugins-official": false,
+    "jdtls-lsp@claude-plugins-official": false,
+    "kotlin-lsp@claude-plugins-official": false,
+    "liquid-lsp@claude-plugins-official": false,
+    "lua-lsp@claude-plugins-official": false,
+    "php-lsp@claude-plugins-official": true,
+    "playwright@claude-plugins-official": true,
+    "pyright-lsp@claude-plugins-official": true,
+    "ruby-lsp@claude-plugins-official": false,
+    "rust-analyzer-lsp@claude-plugins-official": true,
+    "security-guidance@claude-plugins-official": false,
+    "skill-creator@claude-plugins-official": false,
+    "superpowers@claude-plugins-official": true,
+    "swift-lsp@claude-plugins-official": false,
+    "typescript-lsp@claude-plugins-official": true,
+    "utarn-skills@utarn": true,
+    "firebase@firebase": true
+  },
+  "extraKnownMarketplaces": {
+    "utarn": {
+      "source": {
+        "source": "github",
+        "repo": "utarn/engineer-skills"
+      }
+    }
+  },
+  "alwaysThinkingEnabled": true,
+  "effortLevel": "high",
+  "modelSettings": {
+    "deepseek": {
+      "effortLevel": "high"
+    }
+  },
+  "tui": "default",
+  "skipDangerousModePermissionPrompt": true,
+  "theme": "dark-daltonized",
+  "autoCompactEnabled": true
+}
