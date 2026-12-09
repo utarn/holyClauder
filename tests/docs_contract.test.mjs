@@ -219,14 +219,18 @@ test('troubleshooting covers OAuth, CRLF, permissions, and rendering', () => {
   }
 });
 
+test('the docs present Claude Code as the included agent', () => {
+  assert.match(docs, /Claude Code/);
+  assert.match(docs, /\/claude\b/);
+  assert.doesNotMatch(docs, /Antigravity-first|\/agy\b|agyy\b/);
+});
+
 test('the docs never claim the excluded tools are included', () => {
   const excludedTools = [
     'pandoc',
     'ffmpeg',
     'libvips',
     'CloudCLI',
-    'Claude Code',
-    'claude-claude-proxy',
   ];
   const exclusionMarker =
     /(exclud|not included|intentionally|out of scope|absent|omitted|not shipped|unsupported|never|without|no\b|not part of|not supported)/i;

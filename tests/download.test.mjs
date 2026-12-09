@@ -222,7 +222,6 @@ test('Dockerfile wires downloads through the shared BuildKit cache', () => {
   for (const script of [
     'install-language-toolchains.sh',
     'install-developer-tools.sh',
-    'install-claude-skills.sh',
   ]) {
     const body = readFileSync(join(repoRoot, 'scripts', script), 'utf8');
     assert.match(body, /DOWNLOAD_SCRIPT=/, `${script} should resolve download.sh`);
