@@ -709,7 +709,7 @@ gate_compose() {
         HOLYCLAUDER_IMAGE="$IMAGE_TAG" \
         HOLYCLAUDER_TERMINAL_PORT="$GATE_PORT" \
         HOLYCLAUDER_WORKSPACE="$GATE_WORKSPACE" \
-        HOLYCLAUDER_AGENT_DIR="$GATE_AGENT" \
+        HOLYCLAUDER_CLAUDE_DIR="$GATE_AGENT" \
         HOLYCLAUDER_TERMINAL_STATE="$GATE_TERMINAL" \
         HOLYCLAUDER_GH_CONFIG_DIR="$GATE_GH" \
         HOLYCLAUDER_GLAB_CONFIG_DIR="$GATE_GLAB" \
@@ -980,59 +980,85 @@ check_toolchains() {
     pass_check "toolchain.playwright-python" "importable from Python"
 }
 
-check_agy_skills() {
+check_claude_plugins() {
     local summary
+    # The release gate bypasses the interactive setup renderer, so derive the
+    # enabled map from the baked manifest before asking the CLI.
+    gate_exec bash -ec '
+        jq "{enabledPlugins: (.plugins | map({(.id): .enabled}) | add)}" \
+            /usr/local/share/holyclauder/plugins/manifest.json > "$HOME/.claude/settings.json"
+        chmod 600 "$HOME/.claude/settings.json"
+    ' || fail_check "claude.plugins" "could not render enabledPlugins from the manifest"
     summary="$(gate_exec python3 - <<'PY' 2>&1
 import json
-import os
+import subprocess
 from pathlib import Path
 
-stage = Path("/usr/local/share/holyclauder/skills")
-manifest_path = Path("/usr/local/share/holyclauder/skills-manifest.json")
-dest = Path("/home/dev/.claude/config/skills")
+root = Path("/usr/local/share/holyclauder/plugins")
+state = Path("/usr/local/share/holyclauder/plugins-state/plugins")
+dest = Path("/home/dev/.claude/plugins")
+manifest_path = root / "manifest.json"
 
 if not manifest_path.is_file():
-    raise SystemExit("missing skills manifest")
+    raise SystemExit("missing /usr/local/share/holyclauder/plugins/manifest.json")
 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-expected = manifest["total_skills"]
+plugins = manifest.get("plugins") or []
+if manifest.get("total") != 29 or len(plugins) != 29:
+    raise SystemExit(f"manifest plugin count mismatch: {manifest.get('total')} / {len(plugins)}")
+enabled = [plugin for plugin in plugins if plugin.get("enabled") is True]
+disabled = [plugin for plugin in plugins if plugin.get("enabled") is False]
+if len(enabled) != 13 or len(disabled) != 16:
+    raise SystemExit(f"manifest enabled/disabled split is {len(enabled)}/{len(disabled)}, expected 13/16")
+for plugin in plugins:
+    if not plugin.get("id") or not plugin.get("version"):
+        raise SystemExit(f"manifest plugin missing id/version: {plugin}")
 
-staged = sorted(p.name for p in stage.iterdir() if p.is_dir() and (p / "SKILL.md").is_file())
-seeded = sorted(p.name for p in dest.iterdir() if p.is_dir() and (p / "SKILL.md").is_file())
+marketplaces = {item["name"]: item for item in manifest.get("marketplaces") or []}
+expected_marketplaces = {
+    "claude-plugins-official": "4f1a475e47fb7cc0cf237586d973cc3d14b2a9c2",
+    "utarn": "5d4b54a5ad4dcf481b3981bcbb0123cfc99a21f3",
+    "firebase": "c95b90106b8264b009bc7011eb5a407bd99c8d77",
+}
+for name, commit in expected_marketplaces.items():
+    item = marketplaces.get(name)
+    if not item:
+        raise SystemExit(f"manifest missing marketplace: {name}")
+    if item.get("commit") != commit:
+        raise SystemExit(f"marketplace {name} commit is {item.get('commit')}, expected {commit}")
+    if len(item.get("sha256", "")) != 64:
+        raise SystemExit(f"marketplace {name} archive sha256 is invalid")
+    if not (root / "marketplaces" / name).is_dir():
+        raise SystemExit(f"image-local marketplace missing: {name}")
 
-if len(staged) != expected or len(staged) < 68:
-    raise SystemExit(f"staged skills mismatch: {len(staged)} vs manifest {expected}")
-if seeded != staged:
-    raise SystemExit(f"seeded skills mismatch: {len(seeded)} vs staged {len(staged)}")
+if not (state / "installed_plugins.json").is_file():
+    raise SystemExit("missing baked first-start seed at plugins-state/plugins")
+if not (dest / "installed_plugins.json").is_file():
+    raise SystemExit("first-start seed did not populate ~/.claude/plugins")
 
-required = [
-    "ask-utarn",
-    "codebase-design",
-    "code-review",
-    "find-mismatch",
-    "tdd",
-    "work-on-issues",
-    "brainstorming",
-    "executing-plans",
-    "subagent-driven-development",
-    "systematic-debugging",
-    "test-driven-development",
-    "using-superpowers",
-    "verification-before-completion",
-]
-for name in required:
-    skill_md = dest / name / "SKILL.md"
-    if not skill_md.is_file() or not os.access(skill_md, os.R_OK):
-        raise SystemExit(f"missing or unreadable skill: {name}")
+installed = json.loads((dest / "installed_plugins.json").read_text(encoding="utf-8"))
+if len(installed.get("plugins") or {}) != 29:
+    raise SystemExit(
+        f"seeded installed_plugins.json has {len(installed.get('plugins') or {})} plugins, expected 29"
+    )
 
-if not (dest / "using-superpowers" / "references" / "claude-tools.md").is_file():
-    raise SystemExit("missing using-superpowers claude-tools.md helper")
-if not os.access(dest / "executing-plans" / "scripts" / "task-start", os.X_OK):
-    raise SystemExit("executing-plans/scripts/task-start is not executable")
-
-print(f"staged={len(staged)} seeded={len(seeded)} sources={len(manifest['sources'])}")
+listed = json.loads(
+    subprocess.check_output(
+        ["claude", "plugin", "list", "--json"], text=True
+    )
+)
+catalog = [plugin for plugin in listed if not plugin.get("id", "").endswith("@builtin")]
+listed_enabled = [plugin for plugin in catalog if plugin.get("enabled") is True]
+if len(catalog) != 29:
+    raise SystemExit(f"claude plugin list shows {len(catalog)} catalog plugins, expected 29")
+if len(listed_enabled) != 13:
+    raise SystemExit(f"claude plugin list shows {len(listed_enabled)} enabled, expected 13")
+print(
+    f"plugins={len(catalog)} enabled={len(listed_enabled)} "
+    f"disabled={len(catalog) - len(listed_enabled)} marketplaces={len(marketplaces)}"
+)
 PY
-)" || fail_check "claude.skills" "$summary"
-    pass_check "claude.skills" "$summary"
+)" || fail_check "claude.plugins" "$summary"
+    pass_check "claude.plugins" "$summary"
 }
 
 check_security_compose() {
@@ -1318,7 +1344,7 @@ run_extra_checks() {
     check_internal_ports
     check_health
     check_toolchains
-    check_agy_skills
+    check_claude_plugins
     check_security_runtime
     check_persistence
     check_lifecycle

@@ -51,6 +51,38 @@ test('renders the supplied settings with the prompted token at 0600', (t) => {
   assert.equal(settings.model, 'sonnet');
   assert.equal(settings.alwaysThinkingEnabled, true);
   assert.equal(settings.enabledPlugins['utarn-skills@utarn'], true);
+  assert.equal(settings.enabledPlugins['firebase@firebase'], true);
+  const enabledPlugins = settings.enabledPlugins;
+  assert.equal(Object.keys(enabledPlugins).length, 29);
+  assert.equal(
+    Object.values(enabledPlugins).filter((value) => value === true).length,
+    13,
+  );
+  assert.equal(
+    Object.values(enabledPlugins).filter((value) => value === false).length,
+    16,
+  );
+  for (const extra of [
+    'context7@claude-plugins-official',
+    'brightdata-plugin@claude-plugins-official',
+    'stripe@claude-plugins-official',
+    'figma@claude-plugins-official',
+  ]) {
+    assert.equal(enabledPlugins[extra], false, `${extra} must be installed but off`);
+  }
+  assert.deepEqual(
+    Object.keys(settings.extraKnownMarketplaces).sort(),
+    ['claude-plugins-official', 'firebase', 'utarn'],
+  );
+  for (const [name, marketplace] of Object.entries(
+    settings.extraKnownMarketplaces,
+  )) {
+    assert.equal(marketplace.source.source, 'directory');
+    assert.equal(
+      marketplace.source.path,
+      `/usr/local/share/holyclauder/marketplaces/${name}`,
+    );
+  }
   assert.equal(statSync(settingsPath(dir)).mode & 0o777, 0o600);
   assert.equal(statSync(dir).mode & 0o777, 0o700);
   assert.ok(!result.stdout.includes(TOKEN), 'stdout must not contain the token');

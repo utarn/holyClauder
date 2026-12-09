@@ -270,9 +270,17 @@ closed.
 | Docker CLI (`docker`) | 29.10.1 | Static client binary; works with the host Docker socket mounted in `docker-compose.yml`. |
 | Docker Compose plugin (`docker compose`) | 5.8.1 | Installed in `/usr/local/lib/docker/cli-plugins`. |
 | Docker Buildx plugin (`docker buildx`) | 0.39.1 | Installed in `/usr/local/lib/docker/cli-plugins`. |
-| Claude Code skills (`utarn/engineer-skills`, `obra/superpowers`) | 1.8.4 / 7.0.2 | 68 skills staged in `/usr/local/share/holyclauder/skills` and auto-seeded into `~/.claude/config/skills`. |
+| Claude Code plugin catalog | official `4f1a475`, utarn-skills `1.8.4`, firebase `1.1.0` | 29 plugins baked from pinned, image-local marketplaces: 13 enabled, 16 installed but disabled. Seeded into `~/.claude/plugins` on first start; `CLAUDE_CODE_PLUGIN_SEED_DIR` points at the read-only root. |
 | PostgreSQL (Compose service) | 19.0-trixie | Companion database container on the shared bridge network with persistent volume `postgres_data:/var/lib/postgresql`. |
 | PostgreSQL client (`psql`) | 19.x | Installed from the PGDG PostgreSQL 19 apt repository (Debian bookworm only ships the 15 client); connects to the companion `postgres:19.0-trixie` service. |
+
+The baked plugin catalog itself loads without network. Three enabled plugins
+declare MCP servers that can still fetch packages or reach a remote API on first
+use: `firebase` runs `npx -y firebase-tools@15.32.1 mcp`, `playwright` runs
+`npx @playwright/mcp@latest`, and `github` talks to
+`https://api.githubcopilot.com/mcp/`. Those MCP-backed tools are the residual
+network dependency; skills, hooks, agents, and plugin metadata load offline.
+LSP server binaries are provisioned separately by issue #15.
 
 The C/C++ toolchain includes `gcc`/`g++` (`build-essential`), `clang`/`LLD`/`LLVM 14`,
 CMake, Ninja, gdb, make, `pkg-config`, autotools, and `libpq-dev` for native PostgreSQL

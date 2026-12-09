@@ -124,6 +124,14 @@ ARG TARGETARCH
 # Claude Code channel: `latest` resolves the newest release at build time. Pass a
 # full version (for example --build-arg CLAUDE_CHANNEL=2.1.340) for a pinned build.
 ARG CLAUDE_CHANNEL=latest
+# Pinned marketplace commits and archive SHA-256 values for the baked plugin
+# catalog (scripts/install-claude-plugins.sh). Override together, never singly.
+ARG PLUGIN_OFFICIAL_COMMIT=4f1a475e47fb7cc0cf237586d973cc3d14b2a9c2
+ARG PLUGIN_OFFICIAL_SHA256=3e4f0c908f5c12ffa80750921db503e18eafd48d996f7055d25ed1da8ef26713
+ARG PLUGIN_UTARN_COMMIT=5d4b54a5ad4dcf481b3981bcbb0123cfc99a21f3
+ARG PLUGIN_UTARN_SHA256=06bf10b76d8aaaf93139968e8323adfa0c3dca972662e977b384ddb70a9cc710
+ARG PLUGIN_FIREBASE_COMMIT=c95b90106b8264b009bc7011eb5a407bd99c8d77
+ARG PLUGIN_FIREBASE_SHA256=ca0025a37e861b8a1135a6b011468b0f9fc38072feb97fafe307f275414d306e
 # Number of pinned archives fetched concurrently by download.sh --parallel.
 ARG HOLYCLAUDER_DOWNLOAD_JOBS=4
 RUN if [ "$TARGETARCH" != "amd64" ]; then \
@@ -342,6 +350,27 @@ RUN set -eux; \
         exit 1; \
     fi; \
     rm -f /tmp/ttyd-check.log
+
+# Baked Claude Code plugin catalog (#14): 29 plugins from three pinned,
+# image-local marketplace checkouts, with exactly 13 enabled and 16 installed
+# but disabled. The script runs claude as `dev` with a throwaway HOME and
+# CLAUDE_CONFIG_DIR, so no settings, token, credential, or user state is baked
+# into /home/dev/.claude. It stages a read-only plugin root, a first-start seed,
+# and a deterministic manifest recording plugin versions and marketplace
+# commits. Network is available in this layer only because the build downloads
+# the pinned marketplace archives.
+COPY scripts/install-claude-plugins.sh /tmp/install-claude-plugins.sh
+RUN --mount=type=cache,target=/var/cache/holyclauder,sharing=locked \
+    env \
+      PLUGIN_OFFICIAL_COMMIT="${PLUGIN_OFFICIAL_COMMIT}" \
+      PLUGIN_OFFICIAL_SHA256="${PLUGIN_OFFICIAL_SHA256}" \
+      PLUGIN_UTARN_COMMIT="${PLUGIN_UTARN_COMMIT}" \
+      PLUGIN_UTARN_SHA256="${PLUGIN_UTARN_SHA256}" \
+      PLUGIN_FIREBASE_COMMIT="${PLUGIN_FIREBASE_COMMIT}" \
+      PLUGIN_FIREBASE_SHA256="${PLUGIN_FIREBASE_SHA256}" \
+      HOLYCLAUDER_DOWNLOAD_JOBS="${HOLYCLAUDER_DOWNLOAD_JOBS}" \
+    bash /tmp/install-claude-plugins.sh \
+    && rm -f /tmp/install-claude-plugins.sh
 
 # Runtime-UID-independent toolchain writability (#23). The runtime dev user is
 # remapped to PUID:PGID, so its UID normally differs from this build's 1000.

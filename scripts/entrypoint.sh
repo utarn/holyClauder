@@ -213,21 +213,59 @@ fi
 seed_baked_plugins() {
     local plugins_dir="$CLAUDE_STATE_DIR/plugins"
     local seed_plugins="$CLAUDE_PLUGIN_STATE_DIR/plugins"
-    local manifest baked user tmp
+    local manifest="$CLAUDE_PLUGIN_SEED_DIR/manifest.json"
+    local hash="" baked user tmp seed_failed=0
 
     [ -d "$seed_plugins" ] || return 0
+
+    # Hash the baked manifest so a changed catalog re-seeds, while an unchanged
+    # image does not touch the persisted plugin directory at all. This keeps
+    # user-installed plugins and user edits across ordinary container restarts.
+    if command -v sha256sum >/dev/null 2>&1; then
+        if [ -f "$manifest" ]; then
+            hash="$(sha256sum "$manifest" | cut -d' ' -f1)"
+        elif [ -f "$seed_plugins/installed_plugins.json" ]; then
+            hash="$(sha256sum "$seed_plugins/installed_plugins.json" "$seed_plugins/known_marketplaces.json" 2>/dev/null |
+                sha256sum | cut -d' ' -f1)"
+        fi
+    fi
+    [ -n "$hash" ] || hash="seed-unknown"
+
+    if [ -d "$plugins_dir" ] && [ -f "$CLAUDE_SEED_MARKER" ] &&
+        [ "$(cat "$CLAUDE_SEED_MARKER" 2>/dev/null || true)" = "$hash" ]; then
+        log "baked plugins already seeded (${hash:0:12}); preserving user installs"
+        return 0
+    fi
+
     if ! install -d "$plugins_dir" 2>/dev/null; then
         warn "cannot create ${plugins_dir}; baked plugins may be unavailable"
         return 0
     fi
     if is_root; then
         chown "$PUID:$PGID" "$plugins_dir" 2>/dev/null || true
+    fi
+
+    # Make the directories writable before copying: an old UID mapping can
+    # leave existing subdirectories unwritable, and cp -a can carry the
+    # read-only seed directory mode onto the destination.
+    chmod u+rwx "$plugins_dir" 2>/dev/null || true
+    for sub in cache marketplaces data store; do
+        [ -d "$plugins_dir/$sub" ] && chmod u+rwx "$plugins_dir/$sub" 2>/dev/null || true
+    done
+
+    if is_root; then
         runuser -u "$DEV_USER" -- cp -an "$seed_plugins/." "$plugins_dir/" 2>/dev/null \
-            || warn "could not copy some baked plugins into ${plugins_dir}"
+            || { warn "could not copy some baked plugins into ${plugins_dir}"; seed_failed=1; }
     else
         cp -an "$seed_plugins/." "$plugins_dir/" 2>/dev/null \
-            || warn "could not copy some baked plugins into ${plugins_dir}"
+            || { warn "could not copy some baked plugins into ${plugins_dir}"; seed_failed=1; }
     fi
+
+    # Restore write access for directories created by the copy.
+    chmod u+rwx "$plugins_dir" 2>/dev/null || true
+    for sub in cache marketplaces data store; do
+        [ -d "$plugins_dir/$sub" ] && chmod u+rwx "$plugins_dir/$sub" 2>/dev/null || true
+    done
 
     for manifest in installed_plugins.json known_marketplaces.json; do
         baked="$seed_plugins/$manifest"
@@ -240,6 +278,7 @@ seed_baked_plugins() {
         command -v jq >/dev/null 2>&1 || continue
         tmp="$plugins_dir/.${manifest}.merge.$$"
         if [ "$manifest" = "installed_plugins.json" ]; then
+            # User records win over baked records with the same plugin id.
             if jq -s '.[0] as $b | .[1] as $u | $u * {plugins: (($b.plugins // {}) + ($u.plugins // {}))}' \
                 "$baked" "$user" >"$tmp" 2>/dev/null; then
                 mv "$tmp" "$user"
@@ -248,6 +287,7 @@ seed_baked_plugins() {
                 warn "could not merge ${manifest}; preserving the user copy"
             fi
         else
+            # User marketplace entries win; new baked marketplaces are added.
             if jq -s '.[0] * .[1]' "$baked" "$user" >"$tmp" 2>/dev/null; then
                 mv "$tmp" "$user"
             else
@@ -257,13 +297,27 @@ seed_baked_plugins() {
         fi
     done
 
+    # cp -a preserves the seed's read-only mode; the runtime user must be able
+    # to edit these registries (install, enable, disable) without a chown of the
+    # whole tree on every start.
+    for user in "$plugins_dir/installed_plugins.json" "$plugins_dir/known_marketplaces.json"; do
+        [ -f "$user" ] && chmod u+rw "$user" 2>/dev/null || true
+    done
+
     if is_root; then
         chown -R "$PUID:$PGID" "$plugins_dir" 2>/dev/null || true
     fi
-    if [ -f /usr/local/share/holyclauder/plugins/manifest.json ] && command -v sha256sum >/dev/null 2>&1; then
-        sha256sum /usr/local/share/holyclauder/plugins/manifest.json |
-            cut -d' ' -f1 >"$CLAUDE_SEED_MARKER" 2>/dev/null || true
+    if [ "$seed_failed" -eq 0 ]; then
+        printf '%s\n' "$hash" >"$CLAUDE_SEED_MARKER" 2>/dev/null || {
+            warn "could not write the seed marker at ${CLAUDE_SEED_MARKER}"
+        }
+        if is_root; then
+            chown "$PUID:$PGID" "$CLAUDE_SEED_MARKER" 2>/dev/null || true
+        fi
+    else
+        warn "seeding was incomplete; not writing ${CLAUDE_SEED_MARKER}; will retry on the next start"
     fi
+    log "seeded baked plugins (${hash:0:12}) into ${plugins_dir}"
 }
 
 seed_baked_plugins

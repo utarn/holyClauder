@@ -56,13 +56,29 @@
     "swift-lsp@claude-plugins-official": false,
     "typescript-lsp@claude-plugins-official": true,
     "utarn-skills@utarn": true,
-    "firebase@firebase": true
+    "firebase@firebase": true,
+    "context7@claude-plugins-official": false,
+    "brightdata-plugin@claude-plugins-official": false,
+    "stripe@claude-plugins-official": false,
+    "figma@claude-plugins-official": false
   },
   "extraKnownMarketplaces": {
+    "claude-plugins-official": {
+      "source": {
+        "source": "directory",
+        "path": "/usr/local/share/holyclauder/marketplaces/claude-plugins-official"
+      }
+    },
     "utarn": {
       "source": {
-        "source": "github",
-        "repo": "utarn/engineer-skills"
+        "source": "directory",
+        "path": "/usr/local/share/holyclauder/marketplaces/utarn"
+      }
+    },
+    "firebase": {
+      "source": {
+        "source": "directory",
+        "path": "/usr/local/share/holyclauder/marketplaces/firebase"
       }
     }
   },
