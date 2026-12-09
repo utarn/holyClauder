@@ -485,7 +485,7 @@ set to `chmod 700`; Docker manages the `claude` volume.
 
 Images are published as `registry2.zarimpun.com/ddmt/holyclauder` for
 `linux/amd64` by `.github/workflows/publish-image.yml`. The image and application
-version lives in [VERSION](VERSION) (currently `1.3.1`).
+version lives in [VERSION](VERSION) (currently `1.0.0`).
 
 | Tag | When |
 | --- | --- |
@@ -652,7 +652,7 @@ with `TTYD_PASSWORD`.
 
 ```text
 .
-├── VERSION                    # HolyClauder image and application version (1.3.1)
+├── VERSION                    # HolyClauder image and application version (1.0.0)
 ├── Dockerfile                 # amd64 build; pinned downloads and checksums
 ├── Dockerfile.debian-dev      # reusable Debian build base (deps + tmux 3.8)
 ├── docker-compose.yml         # the Compose stack (holyclauder + postgres + pgadmin)

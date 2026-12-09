@@ -209,7 +209,7 @@ ARG DOCKER_BUILDX_SHA256=903090816da68f8bc1a2ff5346dd163a5adacfce4548d003c75df42
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \
-    DISABLE_AUTOUPDATER=true \
+    DISABLE_AUTOUPDATER=1 \
     CARGO_HOME=/usr/local/cargo \
     DOTNET_ROOT=/usr/share/dotnet \
     DOTNET_CLI_TELEMETRY_OPTOUT=1 \
@@ -441,7 +441,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 # s6-overlay runs as PID 1; the entrypoint prepares the filesystem first.
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 
-ARG HOLYCLAUDER_VERSION=1.3.1
+ARG HOLYCLAUDER_VERSION=1.0.0
 COPY VERSION /usr/local/share/holyclauder/VERSION
 ENV HOLYCLAUDER_VERSION=${HOLYCLAUDER_VERSION}
 LABEL org.opencontainers.image.title="HolyClauder" \

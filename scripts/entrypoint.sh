@@ -22,17 +22,11 @@ DEV_USER="dev"
 DEV_HOME="/home/dev"
 WORKSPACE_DIR="/workspace"
 TERMINAL_STATE_DIR="$DEV_HOME/.local/state"
-AGENT_STATE_DIR="$DEV_HOME/.claude"
-AGENT_CLI_DIR="$AGENT_STATE_DIR/claude-cli"
-AGENT_CONFIG_DIR="$AGENT_STATE_DIR/config"
-AGENT_SKILLS_DIR="$AGENT_CONFIG_DIR/skills"
-AGENT_RULES_DIR="$AGENT_CONFIG_DIR/rules"
-SKILLS_STAGE_DIR="${HOLYCLAUDER_SKILLS_STAGE_DIR:-/usr/local/share/holyclauder/skills}"
-SEED_SKILLS_SCRIPT="/usr/local/bin/seed-claude-skills.sh"
-SEED_DB_RULE_SCRIPT="/usr/local/bin/seed-claude-database-rule.sh"
-SEED_PORTS_RULE_SCRIPT="/usr/local/bin/seed-claude-ports-rule.sh"
-SEED_DEPLOY_RULE_SCRIPT="/usr/local/bin/seed-claude-deployment-rule.sh"
-SEED_CHECKPOINT_RULE_SCRIPT="/usr/local/bin/seed-claude-checkpoint-rule.sh"
+CLAUDE_STATE_DIR="$DEV_HOME/.claude"
+CLAUDE_SETTINGS_PATH="$CLAUDE_STATE_DIR/settings.json"
+CLAUDE_PLUGIN_SEED_DIR="${HOLYCLAUDER_PLUGIN_SEED_DIR:-/usr/local/share/holyclauder/plugins}"
+CLAUDE_PLUGIN_STATE_DIR="${HOLYCLAUDER_PLUGIN_STATE_DIR:-/usr/local/share/holyclauder/plugins-state}"
+CLAUDE_SEED_MARKER="$CLAUDE_STATE_DIR/.holyclauder-seed-version"
 DOCKER_SOCKET="/var/run/docker.sock"
 CLI_CONFIG_DIR="$DEV_HOME/.config"
 GH_CONFIG_DIR="$CLI_CONFIG_DIR/gh"
@@ -202,106 +196,77 @@ fi
 # ---------- Directories ----------
 # Bind-mount roots are chowned (root only), never their contents.
 prepare_dir "$WORKSPACE_DIR"
-prepare_dir "$AGENT_STATE_DIR"
-prepare_dir "$AGENT_CLI_DIR"
-prepare_dir "$AGENT_CONFIG_DIR"
-prepare_dir "$AGENT_SKILLS_DIR"
-prepare_dir "$AGENT_RULES_DIR"
-prepare_dir "$CLI_CONFIG_DIR"
-prepare_dir "$GH_CONFIG_DIR"
-prepare_dir "$GLAB_CONFIG_DIR"
-prepare_dir "$BRIGHTDATA_CONFIG_DIR"
-prepare_dir "$DEV_HOME/.local"
-prepare_dir "$DEV_HOME/.local/bin"
+prepare_dir "$CLAUDE_STATE_DIR"
 prepare_dir "$TERMINAL_STATE_DIR"
 
-# Agent state includes the OAuth token; keep the directories traversable and
-# deterministically owned. The token itself is created by claude (mode 0600) and
-# is never created or rewritten here. Directory mode 0755 matches claude's own
-# default and keeps host bind mounts usable by the mapped PUID/PGID.
-for state_dir in "$AGENT_STATE_DIR" "$AGENT_CLI_DIR" "$AGENT_CONFIG_DIR" "$AGENT_SKILLS_DIR" "$AGENT_RULES_DIR" "$TERMINAL_STATE_DIR"; do
-    chmod 0755 "$state_dir" 2>/dev/null || true
-done
-
-# ---------- Claude Code CLI skills ----------
-# Seed image-staged skills (utarn/engineer-skills + obra/superpowers) into
-# ~/.claude/config/skills so claude discovers them whether or not ~/.claude is
-# bind-mounted. Existing user skills and OAuth tokens are never overwritten.
-if [ -x "$SEED_SKILLS_SCRIPT" ]; then
-    seed_args=(
-        --stage-dir "$SKILLS_STAGE_DIR"
-        --dest-dir "$AGENT_SKILLS_DIR"
-        --log-prefix "entrypoint"
-    )
+# ---------- Claude Code config and baked plugins ----------
+# The config directory is a host bind mount. Keep it private, preserve an
+# existing token, and seed baked plugins without clobbering user installs.
+chmod 0700 "$CLAUDE_STATE_DIR" 2>/dev/null || true
+if [ -f "$CLAUDE_SETTINGS_PATH" ]; then
+    chmod 0600 "$CLAUDE_SETTINGS_PATH" 2>/dev/null || true
     if is_root; then
-        seed_args+=(--owner "${PUID}:${PGID}" --check-user "$DEV_USER")
+        chown "$PUID:$PGID" "$CLAUDE_SETTINGS_PATH" 2>/dev/null || true
     fi
-    "$SEED_SKILLS_SCRIPT" "${seed_args[@]}" \
-        || warn "Claude Code skill seeding encountered an error; continuing startup"
 fi
 
-# ---------- Claude Code CLI PostgreSQL rule ----------
-# Write a global rule describing the companion PostgreSQL database so claude knows
-# to prefer it. The seeder reads PG*/DATABASE_URL at runtime, never writes
-# secrets, and warns instead of aborting when the destination is unusable.
-if [ -x "$SEED_DB_RULE_SCRIPT" ]; then
-    rule_args=(
-        --dest-dir "$AGENT_RULES_DIR"
-        --log-prefix "entrypoint"
-    )
-    if is_root; then
-        rule_args+=(--owner "${PUID}:${PGID}" --check-user "$DEV_USER")
-    fi
-    "$SEED_DB_RULE_SCRIPT" "${rule_args[@]}" \
-        || warn "PostgreSQL rule seeding encountered an error; continuing startup"
-fi
+seed_baked_plugins() {
+    local plugins_dir="$CLAUDE_STATE_DIR/plugins"
+    local seed_plugins="$CLAUDE_PLUGIN_STATE_DIR/plugins"
+    local manifest baked user tmp
 
-# ---------- Claude Code CLI published-ports rule ----------
-# Write a global rule listing the published application ports from
-# HOLYCLAUDER_PUBLISHED_PORTS so claude prefers running apps on host-reachable
-# ports. Clearing HOLYCLAUDER_PUBLISHED_PORTS removes only a managed rule.
-if [ -x "$SEED_PORTS_RULE_SCRIPT" ]; then
-    ports_rule_args=(
-        --dest-dir "$AGENT_RULES_DIR"
-        --log-prefix "entrypoint"
-    )
-    if is_root; then
-        ports_rule_args+=(--owner "${PUID}:${PGID}" --check-user "$DEV_USER")
+    [ -d "$seed_plugins" ] || return 0
+    if ! install -d "$plugins_dir" 2>/dev/null; then
+        warn "cannot create ${plugins_dir}; baked plugins may be unavailable"
+        return 0
     fi
-    "$SEED_PORTS_RULE_SCRIPT" "${ports_rule_args[@]}" \
-        || warn "Published-ports rule seeding encountered an error; continuing startup"
-fi
+    if is_root; then
+        chown "$PUID:$PGID" "$plugins_dir" 2>/dev/null || true
+        runuser -u "$DEV_USER" -- cp -an "$seed_plugins/." "$plugins_dir/" 2>/dev/null \
+            || warn "could not copy some baked plugins into ${plugins_dir}"
+    else
+        cp -an "$seed_plugins/." "$plugins_dir/" 2>/dev/null \
+            || warn "could not copy some baked plugins into ${plugins_dir}"
+    fi
 
-# ---------- Claude Code CLI app-deployment rule ----------
-# Write a global rule requiring every app to deploy with Docker Compose, ship
-# run.sh/run.ps1, and persist with PostgreSQL. The reference scripts are
-# installed in the image at /usr/local/share/holyclauder/templates.
-if [ -x "$SEED_DEPLOY_RULE_SCRIPT" ]; then
-    deploy_rule_args=(
-        --dest-dir "$AGENT_RULES_DIR"
-        --log-prefix "entrypoint"
-    )
-    if is_root; then
-        deploy_rule_args+=(--owner "${PUID}:${PGID}" --check-user "$DEV_USER")
-    fi
-    "$SEED_DEPLOY_RULE_SCRIPT" "${deploy_rule_args[@]}" \
-        || warn "App-deployment rule seeding encountered an error; continuing startup"
-fi
+    for manifest in installed_plugins.json known_marketplaces.json; do
+        baked="$seed_plugins/$manifest"
+        user="$plugins_dir/$manifest"
+        [ -f "$baked" ] || continue
+        if [ ! -f "$user" ]; then
+            cp -a "$baked" "$user" 2>/dev/null || warn "could not seed ${manifest}"
+            continue
+        fi
+        command -v jq >/dev/null 2>&1 || continue
+        tmp="$plugins_dir/.${manifest}.merge.$$"
+        if [ "$manifest" = "installed_plugins.json" ]; then
+            if jq -s '.[0] as $b | .[1] as $u | $u * {plugins: (($b.plugins // {}) + ($u.plugins // {}))}' \
+                "$baked" "$user" >"$tmp" 2>/dev/null; then
+                mv "$tmp" "$user"
+            else
+                rm -f "$tmp"
+                warn "could not merge ${manifest}; preserving the user copy"
+            fi
+        else
+            if jq -s '.[0] * .[1]' "$baked" "$user" >"$tmp" 2>/dev/null; then
+                mv "$tmp" "$user"
+            else
+                rm -f "$tmp"
+                warn "could not merge ${manifest}; preserving the user copy"
+            fi
+        fi
+    done
 
-# ---------- Claude Code CLI checkpoint rule ----------
-# Write a global rule teaching claude to initialize new projects with safe
-# .gitignore defaults and save named checkpoints before risky edits.
-if [ -x "$SEED_CHECKPOINT_RULE_SCRIPT" ]; then
-    checkpoint_rule_args=(
-        --dest-dir "$AGENT_RULES_DIR"
-        --log-prefix "entrypoint"
-    )
     if is_root; then
-        checkpoint_rule_args+=(--owner "${PUID}:${PGID}" --check-user "$DEV_USER")
+        chown -R "$PUID:$PGID" "$plugins_dir" 2>/dev/null || true
     fi
-    "$SEED_CHECKPOINT_RULE_SCRIPT" "${checkpoint_rule_args[@]}" \
-        || warn "Checkpoint rule seeding encountered an error; continuing startup"
-fi
+    if [ -f /usr/local/share/holyclauder/plugins/manifest.json ] && command -v sha256sum >/dev/null 2>&1; then
+        sha256sum /usr/local/share/holyclauder/plugins/manifest.json |
+            cut -d' ' -f1 >"$CLAUDE_SEED_MARKER" 2>/dev/null || true
+    fi
+}
+
+seed_baked_plugins
 
 # ---------- Terminal configuration ----------
 if [ ! -e "$TMUX_CONF_DST" ]; then

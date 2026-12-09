@@ -132,10 +132,10 @@ services:
       # should live; it is the container's working directory.
       - ${HOLYCLAUDER_WORKSPACE:-./workspace}:/workspace
 
-      # claude agent state: Google OAuth token, CLI settings, conversation data,
-      # and project history. `claude` is a Docker named volume by default;
-      # override HOLYCLAUDER_AGENT_DIR with a host path to bind-mount it.
-      - ${HOLYCLAUDER_AGENT_DIR:-claude}:/home/dev/.claude
+      # Claude Code config state: settings, credentials, plugins, project trust,
+      # transcripts, and (because CLAUDE_CONFIG_DIR is set) .claude.json. A host
+      # bind mount keeps the setup-rendered settings.json and all user state.
+      - ${HOLYCLAUDER_CLAUDE_DIR:-./data/claude}:/home/dev/.claude
 
       # Dedicated terminal state (tmux/shell history) kept separate from the
       # agent state so it can be deleted or backed up independently.
@@ -194,12 +194,15 @@ services:
       # Node.js runtime options (optional), e.g. --max-old-space-size=4096.
       - NODE_OPTIONS=${NODE_OPTIONS:-}
 
-      # Keep the pinned claude binary pinned: never auto-update it at runtime.
-      - DISABLE_AUTOUPDATER=true
+      # Keep the pinned Claude Code binary pinned: never auto-update at runtime.
+      - DISABLE_AUTOUPDATER=1
+      - CLAUDE_CONFIG_DIR=/home/dev/.claude
+      # Read-only seed of the baked plugin catalog (see ADR-0004).
+      - CLAUDE_CODE_PLUGIN_SEED_DIR=/usr/local/share/holyclauder/plugins
 
       # Comma- or whitespace-separated list of published application ports.
       # Defaults to the thirteen dev ports published above so the entrypoint
-      # always writes ~/.claude/config/rules/holyclauder-ports.md with those
+      # always uses the managed /etc/claude-code/CLAUDE.md rules with those
       # preferred ports. Change it only if you alter the mappings (for example
       # `13000:3000`). Clearing this variable removes the managed rule.
       - HOLYCLAUDER_PUBLISHED_PORTS=${HOLYCLAUDER_PUBLISHED_PORTS-3000,5173,5174,5175,4321,4322,4323,4173,4174,4175,8000,8001,8002}
@@ -221,20 +224,11 @@ services:
       - PGDATABASE=${POSTGRES_DB:-holyclauder}
       - DATABASE_URL=postgresql://${POSTGRES_USER:-holyclauder}:${POSTGRES_PASSWORD:-holyclauder-dev}@postgres:5432/${POSTGRES_DB:-holyclauder}
 
-      # --- Optional automation auth (uncomment ONE mode; never commit secrets) --
-      # Browser OAuth through /claude is the default and needs no variables here.
-      # For automation, choose one of the following instead:
-      #
-      # Anthropic API token: also set the provider to "claude" in
-      # ~/.claude/claude-cli/settings.json (see docs/claude-auth.md).
-      # - ANTHROPIC_AUTH_TOKEN=${ANTHROPIC_AUTH_TOKEN:-}
-      #
-      # Application Default Credentials: set CLAUDE_ADC_AUTH=true and point
-      # GOOGLE_APPLICATION_CREDENTIALS at a service-account file mounted
-      # read-only into the container (add a volume such as
-      # ./secrets/gcp.json:/run/secrets/gcp.json:ro). See docs/claude-auth.md.
-      # - CLAUDE_ADC_AUTH=true
-      # - GOOGLE_APPLICATION_CREDENTIALS=/run/secrets/gcp.json
+      # --- API token (setup-rendered; never put it in .env) -------------------
+      # The setup scripts prompt for the token and render
+      # data/claude/settings.json (0600). For non-interactive setup, export
+      # HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN on the host before running setup.
+      # OAuth alternative: run `claude auth login` in /shell.
 
     # --------------------------------------------------------------------------
     # Security stance (intentional; do not "fix" with capabilities)
@@ -408,8 +402,6 @@ networks:
     driver: bridge
 
 volumes:
-  # Docker-managed agent state (OAuth token, settings, conversations).
-  claude:
   # Docker-managed persistent storage for PostgreSQL (`/var/lib/postgresql`).
   # Scoped to the Compose project (`<project>_postgres_data`) so smoke tests
   # never collide with your development database.

@@ -19,7 +19,8 @@ relative to it.
 | `PGID` | `1000` | Host GID mapped onto `dev`. On Linux set it to `id -g`. `0` is rejected and replaced with `1000`. |
 | `TZ` | `UTC` | Container timezone (for example `America/New_York`). |
 | `NODE_OPTIONS` | empty | Node.js runtime options, e.g. `--max-old-space-size=4096`. |
-| `DISABLE_AUTOUPDATER` | `true` | Set by the Compose file; keeps the pinned `claude` binary from self-updating at runtime. Leave it at `true` unless you deliberately want an unpinned CLI. |
+| `DISABLE_AUTOUPDATER` | `1` | Set by the Compose file; keeps the pinned Claude Code binary from self-updating at runtime. Leave it at `1` unless you deliberately want an unpinned CLI. |
+| `CLAUDE_CONFIG_DIR` | `/home/dev/.claude` | Relocates `.claude.json` (and all Claude Code state) into the persisted config mount. Set by Compose. |
 
 ### Terminal routing and images
 
@@ -27,9 +28,9 @@ relative to it.
 | --- | --- | --- |
 | `HOLYCLAUDER_TERMINAL_PORT` | `7681` | Host published port for the **terminal router** (`/` **Dashboard**, `/studio` **Studio**, `/files` **Files route**, `/claude`, `/shell`, `/preview/<port>/` **Preview route**, and `/database` **Database route**). The container side is fixed at `7681`. Published on `127.0.0.1` only. |
 | `HOLYCLAUDER_WEB_PORT` | `8080` | Host and container port used by the active `HOLYCLAUDER_WEB_PORT` mapping. The app inside the container must listen on the same port. Loopback-bound like every other published port. |
-| `HOLYCLAUDER_PUBLISHED_PORTS` | `3000,5173,5174,5175,4321,4322,4323,4173,4174,4175,8000,8001,8002` | Comma- or whitespace-separated list of published application ports. The thirteen dev-server ports are published by default, and an unset value (or one absent from `.env`) resolves to the same list. Change it only when you alter the Compose mappings (for example `13000:3000`) so the entrypoint writes `~/.claude/config/rules/holyclauder-ports.md` with the matching preference order. Set it to an explicitly empty value (`HOLYCLAUDER_PUBLISHED_PORTS=`) to write no rule and remove a HolyClauder-managed one. |
+| `HOLYCLAUDER_PUBLISHED_PORTS` | `3000,5173,5174,5175,4321,4322,4323,4173,4174,4175,8000,8001,8002` | Comma- or whitespace-separated list of published application ports. The thirteen dev-server ports are published by default, and an unset value (or one absent from `.env`) resolves to the same list. Change it only when you alter the Compose mappings (for example `13000:3000`) so the managed `/etc/claude-code/CLAUDE.md` rules use that preference order. Set it to an explicitly empty value (`HOLYCLAUDER_PUBLISHED_PORTS=`) to write no rule and remove a HolyClauder-managed one. |
 | `HOLYCLAUDER_UPLOAD_TTL_DAYS` | `7` | Retention period (in days) for browser-uploaded files stored in `/workspace/.uploads/` via `/claude`, `/shell`, or the **Files route** (`/files`). Expired files are lazily pruned on upload requests. Set to `0` to disable automatic pruning. |
-| `HOLYCLAUDER_IMAGE` | `holyclauder:local` | Image tag Compose runs. Override to pin a published tag or an image built elsewhere. The setup scripts write `registry2.zarimpun.com/ddmt/holyclauder:latest` for a new `.env` and update an existing `.env` to that tag when it differs. |
+| `HOLYCLAUDER_IMAGE` | `registry2.zarimpun.com/ddmt/holyclauder:1.0.0` | Image tag Compose runs. Override to pin another published tag or an image built elsewhere. The setup scripts write this tag for a new `.env` and update an existing `.env` to it when it differs. |
 | `HOLYCLAUDER_CONTAINER_NAME` | `holyclauder` | Container name. Override when running a second instance beside the normal stack. |
 
 ### Bind-mount roots
@@ -37,7 +38,7 @@ relative to it.
 | Variable | Default | Meaning / override |
 | --- | --- | --- |
 | `HOLYCLAUDER_WORKSPACE` | `./workspace` | Host directory mounted at `/workspace`; your projects and the container working directory. Absolute or relative. |
-| `HOLYCLAUDER_AGENT_DIR` | `claude` | Docker named volume mounted at `/home/dev/.claude`; OAuth token, CLI settings, and agent state. Set it to a host path containing `/` (for example `./data/agent`) to bind-mount a host directory instead. |
+| `HOLYCLAUDER_CLAUDE_DIR` | `./data/claude` | Host directory mounted at `/home/dev/.claude`; Claude Code settings (token), credentials, plugins, trust, transcripts, and `.claude.json`. Keep it private (`0700`). |
 | `HOLYCLAUDER_TERMINAL_STATE` | `./data/terminal` | Host directory mounted at `/home/dev/.local/state`; terminal/tmux state kept separate from agent state. |
 | `HOLYCLAUDER_GH_CONFIG_DIR` | `./data/gh` | Host directory mounted at `/home/dev/.config/gh`; persisted GitHub CLI (`gh`) auth and config. Treat as a credential store (`chmod 700`). |
 | `HOLYCLAUDER_GLAB_CONFIG_DIR` | `./data/glab` | Host directory mounted at `/home/dev/.config/glab-cli`; persisted GitLab CLI (`glab`) auth and config. Treat as a credential store (`chmod 700`). |
@@ -46,7 +47,7 @@ relative to it.
 | `HOLYCLAUDER_DOCKER_SOCKET` | `/var/run/docker.sock` | Host Docker daemon socket mounted into `/var/run/docker.sock` by `docker-compose.yml`. Override for rootless Docker or a custom socket path. Mounting the socket grants host-root-equivalent control over the daemon; remove the mapping with a local `compose.override.yml` if you do not want it. |
 
 On Linux, the host credential roots (`data/gh`, `data/glab`, `data/bdata`) are
-set to `chmod 700`; the `claude` agent volume is Docker-managed. On Windows,
+set to `chmod 700`; `data/claude` is also kept private. On Windows,
 `setup.ps1` instead grants
 `Everyone` full control (inherited) on every bind-mount root: Docker Desktop's
 file-sharing backend opens the source in a context that the profile's
@@ -99,81 +100,23 @@ the UI do not survive a restart. Changing `TTYD_PASSWORD` changes the router's
 Basic auth immediately but not pgAdmin's stored login; reset the
 `pgadmin_data` volume (or change it in pgAdmin) to update that login.
 
-### Generated Claude Code PostgreSQL rule
+### Global operating rules
 
-When the companion database is configured, HolyClauder writes
-`~/.claude/config/rules/holyclauder-postgresql.md` at startup from the active `PG*`
-values (`DATABASE_URL` enables generation when `PGHOST` is unset). The file lives
-inside the agent-state mount
-(`HOLYCLAUDER_AGENT_DIR`), is marked `<!-- managed-by: holyclauder -->`, and is
-kept current each start (rewritten only when the values change); a user-authored
-file at that path without the marker is preserved. The password is never written:
-the rule tells `claude` to read `$PGPASSWORD` or `$DATABASE_URL` instead.
+The image bakes four managed operating rules into `/etc/claude-code/CLAUDE.md`
+(mode `0644`, marker `<!-- managed-by: holyclauder -->`): prefer the companion
+PostgreSQL, run dev servers on the `HOLYCLAUDER_PUBLISHED_PORTS` ports, deploy
+every app with Docker Compose and `run.sh`/`run.ps1`, and save checkpoints with
+`hc-checkpoint`. A project `CLAUDE.md` takes precedence over the managed file.
+There is no runtime rule seeder and no `~/.gemini` or `~/.claude/config/rules`
+state; the file changes only when the image is rebuilt.
 
-### Generated Claude Code published-ports rule
+### Authentication
 
-When `HOLYCLAUDER_PUBLISHED_PORTS` is non-empty, HolyClauder writes
-`~/.claude/config/rules/holyclauder-ports.md` at startup listing the published
-ports in preference order so `claude` runs web apps and dev servers on
-host-reachable ports (and binds `0.0.0.0` inside the container while avoiding
-the reserved terminal ports `7681`, `7682`, and `7683`). Entries may be plain
-ports (`3000`), `host:container` pairs (`13000:3000`), or `ip:host:container`
-triples (`127.0.0.1:3000:3000`), with optional `/tcp` or `/udp` suffixes. The
-file is marked `<!-- managed-by: holyclauder -->` and updated idempotently on
-every start. An unset `HOLYCLAUDER_PUBLISHED_PORTS` (or one absent from `.env`)
-resolves to the thirteen-port default and keeps a managed rule. An explicitly
-empty value (`HOLYCLAUDER_PUBLISHED_PORTS=`) removes a managed rule; any
-user-authored file without the marker is always preserved.
-
-### Generated Claude Code app-deployment rule
-
-At every startup HolyClauder writes
-`~/.claude/config/rules/holyclauder-app-deployment.md` (inside the agent-state
-mount, `HOLYCLAUDER_AGENT_DIR`). The rule is static and takes no environment
-input. It requires every app `claude` creates to deploy with Docker Compose (a
-`docker-compose.yml` at the app root), ship `run.sh` and `run.ps1` supporting
-`start`, `stop`, `restart`, and `list` (with `start` and `list` printing every
-access URL/port), and use PostgreSQL for persistence rather than SQLite, an
-in-memory store, or JSON files. It points at the reference implementations at
-`/usr/local/share/holyclauder/templates/run.sh` and
-`/usr/local/share/holyclauder/templates/run.ps1`.
-
-The file is marked `<!-- managed-by: holyclauder -->`, rewritten only when its
-content changes (idempotent), and preserves a user-authored file without the
-marker, as well as a symlink or directory at that path. When the destination is
-unusable the entrypoint logs a warning and startup continues.
-
-### Generated Claude Code checkpoint rule
-
-At every startup HolyClauder writes
-`~/.claude/config/rules/holyclauder-checkpoints.md` (inside the agent-state
-mount, `HOLYCLAUDER_AGENT_DIR`) via `scripts/seed-claude-checkpoint-rule.sh`. The
-rule is static and takes no environment input. It instructs `claude` to initialize
-new **projects** (`/workspace/<project>`) on branch `main` with safe `.gitignore`
-defaults, save named **checkpoints** via `hc-checkpoint save` before risky
-multi-file edits and after working milestones, and prefer non-destructive
-`hc-checkpoint undo` / `hc-checkpoint redo` (which snapshot dirty work onto
-`refs/holyclauder/undo-backups/*` and append restore commits instead of running
-`git reset --hard`). Login shells (`/shell`) also define `checkpoint`
-(`hc-checkpoint save`) and `undo` (`hc-checkpoint undo`) aliases via
-`/etc/profile.d/holyclauder-aliases.sh`.
-
-The file is marked `<!-- managed-by: holyclauder -->`, rewritten only when its
-content changes (idempotent), and preserves a user-authored file without the
-marker, as well as a symlink or directory at that path. When the destination is
-unusable the entrypoint logs a warning and startup continues.
-
-### Optional automation authentication
-
-Browser OAuth through `/claude` is the default and needs none of these. Uncomment
-exactly one automation mode (see
-[claude-auth.md](claude-auth.md)). Never commit real secrets.
-
-| Variable | Default | Meaning / override |
-| --- | --- | --- |
-| `ANTHROPIC_AUTH_TOKEN` | unset | Anthropic API token. Also set the provider to `"claude"` in `~/.claude/claude-cli/settings.json`. Do not bake it into the image. |
-| `CLAUDE_ADC_AUTH` | unset | Set to `true` to use Application Default Credentials instead of interactive OAuth. |
-| `GOOGLE_APPLICATION_CREDENTIALS` | unset | Path to a service-account file for ADC, for example `/run/secrets/gcp.json`. Mount the file read-only into the container. |
+The setup scripts prompt for an `ANTHROPIC_AUTH_TOKEN` (hidden) and render
+`data/claude/settings.json` at mode `0600`. For non-interactive setup, export
+`HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN` in the setup process; never put the token in
+`.env`, Git, or the image. The dashboard probe checks configuration presence,
+not token validity. The OAuth alternative is `claude auth login` in `/shell`.
 
 ## Published ports
 
@@ -248,31 +191,26 @@ loopback host port `2222` (`127.0.0.1:2222:22`), so host clients connect with
 
 ## Mounts
 
-The `holyclauder` service uses six core host bind mounts plus the `claude`
-Docker named volume for agent state (on startup the entrypoint chowns only each
-bind-mount root to `PUID:PGID`; it never recursively rewrites contents), the
-same file mounts the host Docker daemon socket for Docker-out-of-Docker
-container creation, the companion `postgres` service uses a Docker-managed
-named volume so database files stay owned by the container's `postgres` user,
-and `pgadmin` stores its configuration in its own named volume:
+The `holyclauder` service uses host bind mounts for the workspace, Claude Code
+config, terminal state, CLI credentials, Git config, and the Docker socket (on
+startup the entrypoint chowns only each bind-mount root to `PUID:PGID`; it never
+recursively rewrites contents). The companion `postgres` service uses a
+Docker-managed named volume so database files stay owned by the container's
+`postgres` user, and `pgadmin` stores its configuration in its own named volume:
 
 | Mapping | Contents and notes |
 | --- | --- |
 | `${HOLYCLAUDER_WORKSPACE:-./workspace}:/workspace` | Projects and code. The only place user files should live. |
-| `${HOLYCLAUDER_AGENT_DIR:-claude}:/home/dev/.claude` | OAuth token (`claude-cli/claude-oauth-token`, mode `0600`), settings, conversation and project state. `claude` is a Docker named volume by default; a value containing `/` is treated as a host bind-mount path. Survives `down`/`up` and `--force-recreate`. |
+| `${HOLYCLAUDER_CLAUDE_DIR:-./data/claude}:/home/dev/.claude` | `settings.json` (token, mode `0600`), credentials, plugins, trust, transcripts, and `.claude.json` (`CLAUDE_CONFIG_DIR`). Baked plugin roots are seeded from `/usr/local/share/holyclauder/plugins`. Survives `down`/`up` and `--force-recreate`. |
 | `${HOLYCLAUDER_TERMINAL_STATE:-./data/terminal}:/home/dev/.local/state` | Terminal and tmux state, kept separate so it can be deleted or backed up independently. |
 | `${HOLYCLAUDER_GH_CONFIG_DIR:-./data/gh}:/home/dev/.config/gh` | GitHub CLI (`gh`) auth and config. Survives `down`/`up` and `--force-recreate`. |
 | `${HOLYCLAUDER_GLAB_CONFIG_DIR:-./data/glab}:/home/dev/.config/glab-cli` | GitLab CLI (`glab`) auth and config. Survives `down`/`up` and `--force-recreate`. |
 | `${HOLYCLAUDER_BDATA_CONFIG_DIR:-./data/bdata}:/home/dev/.config/brightdata-cli` | Bright Data CLI (`bdata`/`brightdata`) credentials (`credentials.json`, `scrapers.json`). Survives `down`/`up` and `--force-recreate`. |
 | `${HOLYCLAUDER_GIT_CONFIG_DIR:-./data/git}:/home/dev/.config/git` | Host global Git config copied by the setup scripts as `config` (identity, aliases, and settings). Survives `down`/`up` and `--force-recreate`. |
 | `${HOLYCLAUDER_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock` | Host Docker daemon socket (Docker-out-of-Docker) so `docker`, `docker compose`, and `docker buildx` inside the container can create sibling containers on the host daemon. The entrypoint adds `dev` to the socket's GID group automatically (on Docker Desktop the socket is `root:root`, so `dev` is added to the container's root group instead). Grants host-root-equivalent control over the Docker daemon; remove this mapping with a local `compose.override.yml` if you do not want Docker socket access. |
-| `claude:/home/dev/.claude` | Docker named volume for agent state (default; see `HOLYCLAUDER_AGENT_DIR`). |
 | `postgres_data:/var/lib/postgresql` | Persistent PostgreSQL 19 data volume (`PGDATA=/var/lib/postgresql/19/docker`, per the official PostgreSQL 18+ Docker Hub layout). Survives `docker compose down`/`up` (removed only with `down -v`). |
 | `pgadmin_data:/var/lib/pgadmin` | pgAdmin configuration, sessions, and the generated `servers.json`/`.pgpass`. Reset it to force a new pgAdmin login or drop UI-added servers. |
 | `${HOLYCLAUDER_PGADMIN_ENTRYPOINT:-./scripts/pgadmin-entrypoint.sh}:/usr/local/bin/pgadmin-entrypoint.sh` | Wrapper entrypoint for the `pgadmin` service; regenerates the default connection and pgpass on every start. |
-
-Optional ADC adds a read-only file mount, which is commented out in the Compose
-files, for example `./secrets/gcp.json:/run/secrets/gcp.json:ro`.
 
 ## Fixed container settings
 
