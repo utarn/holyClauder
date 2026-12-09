@@ -12,7 +12,8 @@
 #
 # The same settings can be given as environment variables:
 #   HOLYCLAUDER_SETUP_DIR, HOLYCLAUDER_SETUP_REF, HOLYCLAUDER_SETUP_START,
-#   HOLYCLAUDER_SETUP_BUILD, HOLYCLAUDER_SETUP_COMPOSE
+#   HOLYCLAUDER_SETUP_BUILD, HOLYCLAUDER_SETUP_COMPOSE,
+#   HOLYCLAUDER_SETUP_RESET_KEY, HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN
 #
 # Typical one-liner:
 #   curl -fsSL \
@@ -20,6 +21,8 @@
 #     | bash
 # ==============================================================================
 set -Eeuo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 REPO_URL="https://github.com/utarn/holyclauder.git"
 IMAGE_REPO="registry2.zarimpun.com/ddmt/holyclauder"
@@ -30,10 +33,12 @@ SETUP_START="${HOLYCLAUDER_SETUP_START:-1}"
 SETUP_BUILD="${HOLYCLAUDER_SETUP_BUILD:-0}"
 SETUP_COMPOSE="${HOLYCLAUDER_SETUP_COMPOSE:-quick}"
 SETUP_GIT="${HOLYCLAUDER_SETUP_GIT:-1}"
+SETUP_RESET_KEY="${HOLYCLAUDER_SETUP_RESET_KEY:-0}"
+AUTH_TOKEN="${HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN:-}"
 GIT_NAME="${HOLYCLAUDER_GIT_NAME:-}"
 GIT_EMAIL="${HOLYCLAUDER_GIT_EMAIL:-}"
 GIT_DEFAULT_NAME='HolyClauder User'
-GIT_DEFAULT_EMAIL='mdmt@scigrad.com'
+GIT_DEFAULT_EMAIL='holyclauder@localhost'
 GIT_IDENTITY_MISSING=0
 
 info() { printf '[holyclauder-setup] %s\n' "$*"; }
@@ -59,6 +64,8 @@ usage: setup.sh [options]
                (env HOLYCLAUDER_SETUP_COMPOSE=full)
   --skip-git-config  Do not configure the Git identity or copy the host config
                (env HOLYCLAUDER_SETUP_GIT=0)
+  --reset-key  Re-prompt for the Claude API token and replace an existing one
+               (env HOLYCLAUDER_SETUP_RESET_KEY=1)
   --help       Show this help
 USAGE
 }
@@ -89,6 +96,10 @@ while [ "$#" -gt 0 ]; do
       ;;
     --skip-git-config)
       SETUP_GIT=0
+      shift
+      ;;
+    --reset-key)
+      SETUP_RESET_KEY=1
       shift
       ;;
     -h | --help)
@@ -383,7 +394,7 @@ fi
 
 version="$(tr -d '[:space:]' <VERSION)"
 [ -n "$version" ] || die "VERSION is empty"
-image="$IMAGE_REPO:latest"
+image="$IMAGE_REPO:1.0.0"
 
 created_env=0
 if [ ! -f .env ]; then
@@ -408,7 +419,7 @@ else
       warn "Existing .env uses the public default TTYD_PASSWORD. Change it before exposing the terminal."
       ;;
   esac
-  existing_image="$(env_get .env HOLYCLAUDER_IMAGE holyclauder:local)"
+  existing_image="$(env_get .env HOLYCLAUDER_IMAGE registry2.zarimpun.com/ddmt/holyclauder:1.0.0)"
   if [ "$existing_image" != "$image" ]; then
     env_set .env HOLYCLAUDER_IMAGE "$image"
     info "Updated HOLYCLAUDER_IMAGE to $image"
@@ -418,17 +429,10 @@ fi
 
 info "Creating bind-mount roots:"
 ensure_dir "$repo_root" "$(env_get .env HOLYCLAUDER_WORKSPACE ./workspace)" 755
-# `claude` (the default) is a Docker named volume declared in both Compose
-# files. Only create a host directory when the value contains a path separator.
-agent_dir="$(env_get .env HOLYCLAUDER_AGENT_DIR claude)"
-case "$agent_dir" in
-  . | .. | /* | ./* | ../* | */*)
-    ensure_dir "$repo_root" "$agent_dir" 700
-    ;;
-  *)
-    info "  Docker named volume: $agent_dir"
-    ;;
-esac
+# Claude Code config is a host bind mount so the rendered settings.json and all
+# user state survive container recreation. Keep it private.
+claude_dir="$(env_get .env HOLYCLAUDER_CLAUDE_DIR ./data/claude)"
+ensure_dir "$repo_root" "$claude_dir" 700
 ensure_dir "$repo_root" "$(env_get .env HOLYCLAUDER_TERMINAL_STATE ./data/terminal)" 755
 ensure_dir "$repo_root" "$(env_get .env HOLYCLAUDER_GH_CONFIG_DIR ./data/gh)" 700
 ensure_dir "$repo_root" "$(env_get .env HOLYCLAUDER_GLAB_CONFIG_DIR ./data/glab)" 700
@@ -451,6 +455,24 @@ if [ "$SETUP_GIT" = "1" ]; then
   else
     warn 'git is not installed; skipping Git identity setup.'
   fi
+fi
+
+# Render the Claude settings before starting. The renderer prompts (hidden)
+# when no token is supplied and preserves an existing valid file otherwise.
+claude_dir="$(env_get .env HOLYCLAUDER_CLAUDE_DIR ./data/claude)"
+case "$claude_dir" in
+  /*) claude_dir_abs="$claude_dir" ;;
+  *) claude_dir_abs="$repo_root/$claude_dir" ;;
+esac
+render_args=(--dir "$claude_dir_abs")
+[ "$SETUP_RESET_KEY" = "1" ] && render_args+=(--reset-key)
+if [ -n "$AUTH_TOKEN" ]; then
+  HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN="$AUTH_TOKEN" \
+    "$SCRIPT_DIR/render-claude-settings.sh" "${render_args[@]}" ||
+    die "Could not render ${claude_dir_abs}/settings.json"
+else
+  "$SCRIPT_DIR/render-claude-settings.sh" "${render_args[@]}" ||
+    die "Could not render ${claude_dir_abs}/settings.json (the API token is required)"
 fi
 
 compose_file="docker-compose.yml"
@@ -477,7 +499,8 @@ password="$(env_get .env TTYD_PASSWORD mdmt)"
 printf '\n[holyclauder-setup] HolyClauder is ready.\n'
 printf '  URL:      http://127.0.0.1:%s\n' "$port"
 printf '  Password: %s\n' "$password"
-printf '\nNext: open http://127.0.0.1:%s/claude and choose "1. Google OAuth".\n' "$port"
+printf '\nNext: open http://127.0.0.1:%s/claude. The setup script has already stored\n' "$port"
+printf 'your API token in data/claude/settings.json.\n'
 
 if [ "$GIT_IDENTITY_MISSING" = "1" ]; then
   printf '\n[holyclauder-setup] Git identity is incomplete: commits will fail until\n'

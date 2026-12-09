@@ -47,10 +47,12 @@
     $SetupPrereqs = Get-SetupEnvValue 'HOLYCLAUDER_SETUP_PREREQS' '1'
     $SetupSourceUrl = Get-SetupEnvValue 'HOLYCLAUDER_SETUP_SOURCE_URL' ''
     $SetupGit = Get-SetupEnvValue 'HOLYCLAUDER_SETUP_GIT' '1'
+    $SetupResetKey = Get-SetupEnvValue 'HOLYCLAUDER_SETUP_RESET_KEY' '0'
+    $AuthToken = Get-SetupEnvValue 'HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN' ''
     $GitName = Get-SetupEnvValue 'HOLYCLAUDER_GIT_NAME' ''
     $GitEmail = Get-SetupEnvValue 'HOLYCLAUDER_GIT_EMAIL' ''
     $GitDefaultName = 'HolyClauder User'
-    $GitDefaultEmail = 'mdmt@scigrad.com'
+    $GitDefaultEmail = 'holyclauder@localhost'
 
     function Write-Info {
         param([string]$Message)
@@ -79,6 +81,7 @@ usage: setup.ps1 [options]
   -SkipPrereqs Do not install Git, Docker Desktop, or VS Code
                (env HOLYCLAUDER_SETUP_PREREQS=0)
   -SkipGitConfig Do not configure the Git identity or copy the host config
+  -ResetKey   Re-prompt for the Claude API token and replace an existing one
                  (env HOLYCLAUDER_SETUP_GIT=0)
   -Help       Show this help
 '@
@@ -616,6 +619,72 @@ usage: setup.ps1 [options]
         Write-Info "  $path"
     }
 
+
+    function Resolve-ClaudeTemplate {
+        param([string]$RepoRoot, [string]$ScriptRoot)
+        $candidates = @()
+        if (-not [string]::IsNullOrWhiteSpace($ScriptRoot)) {
+            $candidates += (Join-Path (Split-Path -Parent $ScriptRoot) 'templates/claude-settings.json')
+        }
+        $candidates += (Join-Path $RepoRoot 'templates/claude-settings.json')
+        $candidates += (Join-Path (Get-Location).Path 'templates/claude-settings.json')
+        foreach ($candidate in $candidates) {
+            if (Test-Path -LiteralPath $candidate) { return $candidate }
+        }
+        throw 'templates/claude-settings.json was not found'
+    }
+
+    function Render-ClaudeSettings {
+        param(
+            [string]$RepoRoot,
+            [string]$ScriptRoot,
+            [string]$ClaudeDir,
+            [string]$Token,
+            [bool]$ResetKey
+        )
+        if ([IO.Path]::IsPathRooted($ClaudeDir)) {
+            $targetDir = $ClaudeDir
+        } else {
+            $targetDir = Join-Path $RepoRoot ($ClaudeDir -replace '^\./', '')
+        }
+        New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
+        $target = Join-Path $targetDir 'settings.json'
+        if ((Test-Path -LiteralPath $target) -and (-not $ResetKey)) {
+            try {
+                $existing = Get-Content -LiteralPath $target -Raw | ConvertFrom-Json
+            } catch {
+                throw "Existing Claude settings are not valid JSON: $target (use -ResetKey)"
+            }
+            $existingToken = [string]$existing.env.ANTHROPIC_AUTH_TOKEN
+            if ([string]::IsNullOrWhiteSpace($existingToken) -or $existingToken -eq '[PLACEHOLDER]') {
+                throw "Existing Claude settings have no usable token: $target (use -ResetKey)"
+            }
+            Write-Info "Preserving existing Claude settings: $target"
+            return
+        }
+        $valid = -not ([string]::IsNullOrWhiteSpace($Token) -or $Token -eq '[PLACEHOLDER]' -or $Token.Length -lt 8 -or $Token -match '\s')
+        if (-not $valid -and -not [Console]::IsInputRedirected) {
+            $secure = Read-Host -AsSecureString 'Enter your Anthropic-compatible API token (hidden)'
+            $Token = [System.Net.NetworkCredential]::new('', $secure).Password
+            $valid = -not ([string]::IsNullOrWhiteSpace($Token) -or $Token -eq '[PLACEHOLDER]' -or $Token.Length -lt 8 -or $Token -match '\s')
+        }
+        if (-not $valid) {
+            throw 'No usable token. Set HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN or run interactively.'
+        }
+        $templatePath = Resolve-ClaudeTemplate -RepoRoot $RepoRoot -ScriptRoot $ScriptRoot
+        $settings = Get-Content -LiteralPath $templatePath -Raw | ConvertFrom-Json
+        $settings.env.ANTHROPIC_AUTH_TOKEN = $Token
+        $json = $settings | ConvertTo-Json -Depth 20
+        $tmp = Join-Path $targetDir ('.settings.' + [guid]::NewGuid().ToString('N'))
+        [IO.File]::WriteAllText($tmp, $json, (New-Object System.Text.UTF8Encoding($false)))
+        Move-Item -Force -LiteralPath $tmp -Destination $target
+        if ($env:OS -ne 'Windows_NT') {
+            $chmod = Get-Command chmod -ErrorAction SilentlyContinue
+            if ($chmod) { & chmod 600 $target }
+        }
+        Write-Info "Wrote $target (mode 0600). This file contains a secret; do not commit it."
+    }
+
     $exitCode = 0
     $pushed = $false
 
@@ -645,6 +714,8 @@ usage: setup.ps1 [options]
                 $SetupPrereqs = '0'
             } elseif ($argument -eq '-SkipGitConfig') {
                 $SetupGit = '0'
+            } elseif ($argument -eq '-ResetKey') {
+                $SetupResetKey = '1'
             } elseif ($argument -eq '-Help' -or $argument -eq '--help') {
                 Show-Usage
                 return
@@ -754,7 +825,7 @@ usage: setup.ps1 [options]
         if ([string]::IsNullOrWhiteSpace($version)) {
             throw 'VERSION is empty'
         }
-        $image = "${ImageRepo}:latest"
+        $image = "${ImageRepo}:1.0.0"
 
         $createdEnv = $false
         if (-not (Test-Path -LiteralPath '.env')) {
@@ -776,7 +847,7 @@ usage: setup.ps1 [options]
             if ([string]::IsNullOrEmpty($existingPassword) -or $existingPassword -eq 'mdmt') {
                 Write-Warn 'Existing .env uses the public default TTYD_PASSWORD. Change it before exposing the terminal.'
             }
-            $existingImage = Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_IMAGE' -Default 'holyclauder:local'
+            $existingImage = Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_IMAGE' -Default 'registry2.zarimpun.com/ddmt/holyclauder:1.0.0'
             if ($existingImage -ne $image) {
                 Set-EnvValue -Path '.env' -Key 'HOLYCLAUDER_IMAGE' -Value $image
                 Write-Info "Updated HOLYCLAUDER_IMAGE to $image"
@@ -786,12 +857,8 @@ usage: setup.ps1 [options]
 
         Write-Info 'Creating bind-mount roots:'
         New-MountRoot -RepoRoot $repoRoot -Relative (Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_WORKSPACE' -Default './workspace') -Credential $false
-        $agentDir = Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_AGENT_DIR' -Default 'claude'
-        if ($agentDir -match '[\\/]' -or $agentDir -eq '.' -or $agentDir -eq '..') {
-            New-MountRoot -RepoRoot $repoRoot -Relative $agentDir -Credential $true
-        } else {
-            Write-Info "  Docker named volume: $agentDir"
-        }
+        $claudeDir = Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_CLAUDE_DIR' -Default './data/claude'
+        New-MountRoot -RepoRoot $repoRoot -Relative $claudeDir -Credential $true
         New-MountRoot -RepoRoot $repoRoot -Relative (Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_TERMINAL_STATE' -Default './data/terminal') -Credential $false
         New-MountRoot -RepoRoot $repoRoot -Relative (Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_GH_CONFIG_DIR' -Default './data/gh') -Credential $true
         New-MountRoot -RepoRoot $repoRoot -Relative (Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_GLAB_CONFIG_DIR' -Default './data/glab') -Credential $true
@@ -813,6 +880,8 @@ usage: setup.ps1 [options]
         if ($SetupCompose -eq 'full') {
             Write-Warn '-Full / HOLYCLAUDER_SETUP_COMPOSE=full is deprecated; docker-compose.yml is the only Compose file.'
         }
+        Render-ClaudeSettings -RepoRoot $repoRoot -ScriptRoot $ScriptRoot -ClaudeDir $claudeDir -Token $AuthToken -ResetKey ($SetupResetKey -eq '1')
+
         $composeFile = 'docker-compose.yml'
 
         if ($SetupStart -eq '1') {
@@ -849,7 +918,8 @@ usage: setup.ps1 [options]
         Write-Host "  URL:      http://127.0.0.1:${port}"
         Write-Host "  Password: $password"
         Write-Host ''
-        Write-Host "Next: open http://127.0.0.1:${port}/claude and choose '1. Google OAuth'."
+        Write-Host "Next: open http://127.0.0.1:${port}/claude. Setup has stored your API"
+        Write-Host 'token in data/claude/settings.json.'
 
         if ($gitIdentityMissing) {
             Write-Host ''

@@ -16,6 +16,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
+process.env.HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN = 'test-token-123456';
+
 const root = fileURLToPath(new URL('..', import.meta.url));
 const setupSh = join(root, 'scripts/setup.sh');
 
@@ -37,6 +39,7 @@ function fixtureRepo(t) {
   for (const file of ['.env.example', 'docker-compose.yml', 'VERSION']) {
     cpSync(join(root, file), join(dir, file));
   }
+  cpSync(join(root, 'templates'), join(dir, 'templates'), { recursive: true });
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -47,6 +50,7 @@ function runSetup(dir, args = [], env = {}) {
     env: {
       ...process.env,
       HOLYCLAUDER_SETUP_ALLOW_ROOT: '1',
+      HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN: 'test-token-123456',
       ...env,
     },
     encoding: 'utf8',
@@ -122,7 +126,7 @@ test('setup.sh --no-start writes the default terminal password and a generated P
 
   assert.equal(
     envValue(envText, 'HOLYCLAUDER_IMAGE'),
-    'registry2.zarimpun.com/ddmt/holyclauder:latest',
+    'registry2.zarimpun.com/ddmt/holyclauder:1.0.0',
   );
 
   const uid = typeof process.getuid === 'function' ? process.getuid() : 1000;
@@ -164,7 +168,7 @@ test('setup.sh preserves an existing CRLF .env and paths with spaces', (t) => {
     'TTYD_PASSWORD=keep-this-password',
     'POSTGRES_PASSWORD=keep-this-postgres',
     'HOLYCLAUDER_WORKSPACE=./work space',
-    'HOLYCLAUDER_AGENT_DIR=./agent area',
+    'HOLYCLAUDER_CLAUDE_DIR=./agent area',
     '',
   ].join('\r\n');
   writeFileSync(join(dir, '.env'), original);
@@ -294,7 +298,7 @@ test('setup.ps1 -NoStart configures a fixture checkout when pwsh is available', 
   assert.match(envValue(envText, 'POSTGRES_PASSWORD'), /^[0-9a-f]{48}$/);
   assert.equal(
     envValue(envText, 'HOLYCLAUDER_IMAGE'),
-    'registry2.zarimpun.com/ddmt/holyclauder:latest',
+    'registry2.zarimpun.com/ddmt/holyclauder:1.0.0',
   );
   assert.ok(existsSync(join(dir, 'workspace')));
   assert.ok(existsSync(join(dir, 'data', 'git')));
@@ -321,6 +325,7 @@ test('setup.ps1 writes .env into the checkout, not the process working directory
     cpSync(join(root, file), join(dir, file));
   }
   cpSync(setupPs1, join(dir, 'scripts', 'setup.ps1'));
+  cpSync(join(root, 'templates'), join(dir, 'templates'), { recursive: true });
 
   const result = spawnSync(
     'pwsh',
@@ -342,7 +347,7 @@ test('setup.ps1 writes .env into the checkout, not the process working directory
   const envText = readFileSync(join(dir, '.env'), 'utf8');
   assert.equal(
     envValue(envText, 'HOLYCLAUDER_IMAGE'),
-    'registry2.zarimpun.com/ddmt/holyclauder:latest',
+    'registry2.zarimpun.com/ddmt/holyclauder:1.0.0',
   );
   assert.equal(envValue(envText, 'TTYD_PASSWORD'), 'mdmt');
   assert.ok(
@@ -363,7 +368,7 @@ test('setup.ps1 preserves an existing CRLF .env and paths with spaces when pwsh 
       'TTYD_PASSWORD=keep-this-password',
       'POSTGRES_PASSWORD=keep-this-postgres',
       'HOLYCLAUDER_WORKSPACE=./work space',
-      'HOLYCLAUDER_AGENT_DIR=./agent area',
+      'HOLYCLAUDER_CLAUDE_DIR=./agent area',
       '',
     ].join('\r\n'),
   );
@@ -435,7 +440,7 @@ test('setup.sh treats empty .env values as Compose defaults and never chmods the
     [
       'TTYD_PASSWORD=',
       'POSTGRES_PASSWORD=',
-      'HOLYCLAUDER_AGENT_DIR=',
+      'HOLYCLAUDER_CLAUDE_DIR=',
       'HOLYCLAUDER_TERMINAL_PORT=',
       '',
     ].join('\n'),
@@ -455,7 +460,7 @@ test('setup.sh treats empty .env values as Compose defaults and never chmods the
 test('setup.sh refuses to use the repository root as a credential mount', (t) => {
   const dir = fixtureRepo(t);
   chmodSync(dir, 0o755);
-  writeFileSync(join(dir, '.env'), 'HOLYCLAUDER_AGENT_DIR=.\n');
+  writeFileSync(join(dir, '.env'), 'HOLYCLAUDER_CLAUDE_DIR=.\n');
 
   assert.throws(() => runSetup(dir, ['--no-start']), /repository root|credential/i);
   assert.equal(statSync(dir).mode & 0o777, 0o755);
@@ -468,7 +473,7 @@ test('setup.sh parses inline comments and trailing whitespace like Compose', (t)
     [
       'TTYD_PASSWORD=keep-this-password   # old value',
       'HOLYCLAUDER_WORKSPACE=./work space   # projects',
-      'HOLYCLAUDER_AGENT_DIR=./agent   # creds',
+      'HOLYCLAUDER_CLAUDE_DIR=./agent   # creds',
       'HOLYCLAUDER_GH_CONFIG_DIR="./gh dir"   # gh',
       '',
     ].join('\n'),
@@ -510,7 +515,7 @@ test('setup.ps1 treats empty .env values as Compose defaults and never chmods th
     [
       'TTYD_PASSWORD=',
       'POSTGRES_PASSWORD=',
-      'HOLYCLAUDER_AGENT_DIR=',
+      'HOLYCLAUDER_CLAUDE_DIR=',
       'HOLYCLAUDER_TERMINAL_PORT=',
       '',
     ].join('\n'),
@@ -542,7 +547,7 @@ test('setup.ps1 parses inline comments and trailing whitespace like Compose when
     [
       'TTYD_PASSWORD=keep-this-password   # old value',
       'HOLYCLAUDER_WORKSPACE=./work space   # projects',
-      'HOLYCLAUDER_AGENT_DIR=./agent   # creds',
+      'HOLYCLAUDER_CLAUDE_DIR=./agent   # creds',
       'HOLYCLAUDER_GH_CONFIG_DIR="./gh dir"   # gh',
       '',
     ].join('\n'),
@@ -853,7 +858,7 @@ test('setup.sh uses the default Git identity when the prompts are empty', (t) =>
   assert.equal(result.status, 0, result.stderr);
   const globalConfig = readFileSync(join(home, '.gitconfig'), 'utf8');
   assert.match(globalConfig, /name = HolyClauder User/);
-  assert.match(globalConfig, /email = mdmt@scigrad\.com/);
+  assert.match(globalConfig, /email = holyclauder@localhost/);
 });
 
 test('setup.ps1 sets a missing Git identity and copies the global config when pwsh is available', (t) => {
@@ -977,7 +982,7 @@ test('setup.ps1 uses the default Git identity when the prompts are empty when pw
   assert.equal(result.status, 0, result.stderr);
   const globalConfig = readFileSync(join(home, '.gitconfig'), 'utf8');
   assert.match(globalConfig, /name = HolyClauder User/);
-  assert.match(globalConfig, /email = mdmt@scigrad\.com/);
+  assert.match(globalConfig, /email = holyclauder@localhost/);
 });
 
 function checkoutFixture(t) {
@@ -1031,7 +1036,7 @@ test('setup.sh updates a non-latest HOLYCLAUDER_IMAGE in an existing .env', (t) 
   const envText = readFileSync(join(dir, '.env'), 'utf8');
   assert.equal(
     envValue(envText, 'HOLYCLAUDER_IMAGE'),
-    'registry2.zarimpun.com/ddmt/holyclauder:latest',
+    'registry2.zarimpun.com/ddmt/holyclauder:1.0.0',
   );
   assert.equal(envValue(envText, 'TTYD_PASSWORD'), 'keep-me');
 });
@@ -1040,7 +1045,7 @@ test('setup.sh leaves an existing latest HOLYCLAUDER_IMAGE untouched', (t) => {
   const dir = fixtureRepo(t);
   const original = [
     'TTYD_PASSWORD=keep-me',
-    'HOLYCLAUDER_IMAGE=registry2.zarimpun.com/ddmt/holyclauder:latest',
+    'HOLYCLAUDER_IMAGE=registry2.zarimpun.com/ddmt/holyclauder:1.0.0',
     '',
   ].join('\n');
   writeFileSync(join(dir, '.env'), original);
@@ -1100,7 +1105,7 @@ test('setup.ps1 updates a non-latest HOLYCLAUDER_IMAGE in an existing .env when 
   const envText = readFileSync(join(dir, '.env'), 'utf8');
   assert.equal(
     envValue(envText, 'HOLYCLAUDER_IMAGE'),
-    'registry2.zarimpun.com/ddmt/holyclauder:latest',
+    'registry2.zarimpun.com/ddmt/holyclauder:1.0.0',
   );
   assert.equal(envValue(envText, 'TTYD_PASSWORD'), 'keep-me');
 });
@@ -1113,7 +1118,7 @@ test('setup.ps1 leaves an existing latest HOLYCLAUDER_IMAGE untouched when pwsh 
   const dir = fixtureRepo(t);
   const original = [
     'TTYD_PASSWORD=keep-me',
-    'HOLYCLAUDER_IMAGE=registry2.zarimpun.com/ddmt/holyclauder:latest',
+    'HOLYCLAUDER_IMAGE=registry2.zarimpun.com/ddmt/holyclauder:1.0.0',
     '',
   ].join('\n');
   writeFileSync(join(dir, '.env'), original);
