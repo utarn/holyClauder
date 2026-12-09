@@ -4,10 +4,27 @@
 **Branch:** `research/replacement-surface`
 **Date:** 2026-12-09
 **Source of truth:** `utarn/holygravity` working tree at commit [`2f011e73e9b970e961757175b503a6b3af7fa7ae`](https://github.com/utarn/holygravity/commit/2f011e73e9b970e961757175b503a6b3af7fa7ae) (138 tracked files; untracked `.env`, `data/`, `.claude/`, `.superpowers/`, `workspace/` excluded).
-**Destination baseline:** `utarn/holyClauder`, base commit `03c0b924…`, Claude Code-only image at `registry2.zarimpun.com/ddmt/holyclauder:1.0.0`, route `/claude`, tmux session `claude`, `--dangerously-skip-permissions`, aliases `claudey`/`ccc`, `HOLYCLAUDER_*` naming, full feature parity.
+**Destination baseline:** `utarn/holyClauder`, base commit `03c0b924…`, Claude Code-only image at `registry2.zarimpun.com/ddmt/holyclauder:1.0.0`, route `/claude`, tmux session `claude`, `--dangerously-skip-permissions`, aliases `claudey`/`ccc`, `HOLYCLAUDER_*` naming, `data/claude` state, setup-prompted `ANTHROPIC_AUTH_TOKEN`, plugins/LSPs baked, full feature parity.
 **Claude Code reference:** local install `claude 2.1.340` (`~/.local/bin/claude` → `~/.local/share/claude/versions/2.1.340`); official docs at <https://code.claude.com/docs/en/>.
 
 > **Redaction.** `/home/coding/.claude/settings.json` holds live tokens in `env`/`env2`/`env3`; no token, key, credential, or `.env` value was read into this document or committed. `.env`, `data/`, `.credentials.json`, and `settings.local.json` are explicitly out of scope for the copy and the rename sweep.
+
+---
+
+## 0. Settled decisions from map #1 (constraints on this inventory)
+
+The wayfinder map ([#1](https://github.com/utarn/holyClauder/issues/1)) already fixes several choices that override the naive “rename every agy string” reading:
+
+- **Agent policy:** Claude Code only; route `/claude`; tmux session `claude`; `claude --dangerously-skip-permissions`; aliases `claudey`/`ccc`.
+- **Remove Antigravity/Gemini auth, rules seeding, and `~/.gemini` state.** “Rules seeding” is therefore a **delete**, not a port. The Postgres/ports/deployment/checkpoint rules reverse-engineer Antigravity’s rule directory; Claude Code has no equivalent requirement. If any of that guidance is still wanted, ticket #8 (rules/skills translation) must re-home it to `CLAUDE.md`, `~/.claude/rules/`, or a skill deliberately.
+- **Naming:** `HOLYCLAUDER_*`; service/container/image `holyclauder`; agent state `data/claude` and volume `claude`.
+- **Key flow:** setup prompts hidden for `ANTHROPIC_AUTH_TOKEN`; renders `data/claude/settings.json` `0600` from a template; single-file bind mount to `/home/dev/.claude/settings.json`; env override for non-interactive; never in `.env` or Git.
+- **Settings:** supplied JSON verbatim, plus `CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT=1`.
+- **Claude Code install:** native installer, latest at build, record the exact version, disable runtime auto-update; rebuild to upgrade.
+- **Image/version:** `VERSION=1.0.0`; `registry2.zarimpun.com/ddmt/holyclauder:1.0.0`; tags `1.0.0`, `v1.0.0`, `latest`, `sha-<commit>`.
+- **Plugins/LSPs:** bake the authoring machine’s catalog; honor supplied `enabledPlugins` true/false; extras installed but disabled. Final catalog is ticket #7.
+
+The inventory below still documents rules seeding and `~/.gemini` because they are part of the surface to remove; their status is **delete** where the map says so.
 
 ---
 
@@ -17,15 +34,15 @@ HolyGravity is a **single-agent container** in which Antigravity is not a plugin
 
 The replacement is therefore **not** a string substitution. It has five structural seams:
 
-1. **Binary + install** — `agy` (manifest-fetched, SHA-512, auto-update disabled) → `claude` (native installer or pinned npm package, auto-update disabled).
-2. **State** — `~/.gemini` named volume → `~/.claude` volume **plus `CLAUDE_CONFIG_DIR`** so `~/.claude.json` lands in the volume.
+1. **Binary + install** — `agy` (manifest-fetched, SHA-512, auto-update disabled) → `claude` (native installer, latest at build, version recorded, auto-update disabled).
+2. **State** — `~/.gemini` named volume → `data/claude` / volume `claude`, with `settings.json` rendered `0600` and single-file mounted at `/home/dev/.claude/settings.json`. **Caveat:** Claude Code keeps `~/.claude.json` outside `~/.claude`; either set `CLAUDE_CONFIG_DIR=/home/dev/.claude` so it lands in the state directory, or accept that onboarding/trust state is ephemeral.
 3. **Terminal route** — `/agy` ttyd backend on 7683, tmux session `agy` → `/claude`, tmux session `claude`.
-4. **Discovery** — `~/.gemini/config/skills` and `~/.gemini/config/rules` → Claude Code `~/.claude/skills` (or baked plugins) and `~/.claude/rules`.
-5. **Probe + UI** — `probe_agy` / `checks.agy` / `checklist.item.agy.*` → `probe_claude` / `checks.claude` / `checklist.item.claude.*`.
+4. **Discovery** — `~/.gemini/config/skills` → Claude Code `~/.claude/skills` or baked plugins; **`~/.gemini/config/rules` and the four rule seeders are deleted** per map #1 (not ported).
+5. **Probe + UI** — `probe_agy` / `checks.agy` / `checklist.item.agy.*` → `probe_claude` / `checks.claude` / `checklist.item.claude.*`, keyed to `ANTHROPIC_AUTH_TOKEN` in the rendered settings plus Claude’s credential store.
 
 Everything else — Dashboard, Studio, Files, Preview, Database/pgAdmin, Shell, uploads pipeline, checkpoints, apps detector, security, i18n, compose stack, toolchains, SSH, Docker-out-of-Docker — is **agent-agnostic** and should be copied intact, with identity renames only.
 
-**Counts that define the blast radius** (`agy`/`gemini`/`antigravity` matches, excluding `.git`, `.claude/worktrees`, `data`, caches): `i18n.py` 106, `agy_session_smoke.sh` 73, `Dockerfile` 56, `README.md` 53, `docs/antigravity-auth.md` 52, `configuration.md` 35, `dashboard.py` 29, `install-agy-skills.sh` 29, `entrypoint.sh` 23, `status.py` 19, `release-verify.sh` 15, `docker-compose.yml` 15, `.env.example` 12, plus `s6-overlay/s6-rc.d/terminal-agy/*`, `routing.py`, `chrome.py`, `studio.py`, `uploads.py`, `terminal_router_html.py`, 23 Node test files (267 tests), 10 Python test files (91 tests), and 8 shell suites. Full per-file list in §6.
+**Counts that define the blast radius** (`agy`/`gemini`/`antigravity` matches, excluding `.git`, `.claude/worktrees`, `data`, caches): `i18n.py` 106, `agy_session_smoke.sh` 73, `Dockerfile` 56, `README.md` 53, `docs/antigravity-auth.md` 52, `configuration.md` 35, `dashboard.py` 29, `install-agy-skills.sh` 29, `entrypoint.sh` 23, `status.py` 19, `release-verify.sh` 15, `docker-compose.yml` 15, `.env.example` 12, plus `s6-overlay/s6-rc.d/terminal-agy/*`, `routing.py`, `chrome.py`, `studio.py`, `uploads.py`, `terminal_router_html.py`, 23 Node test files (267 tests), 10 Python test files (91 tests), and 8 shell suites. Full per-file list in §3.
 
 ---
 
@@ -56,9 +73,9 @@ Statuses used throughout: **agent-agnostic** (copy as-is), **replace** (behaviou
 
 | File | Antigravity/agy/gemini content | Status | Replacement notes |
 | --- | --- | --- | --- |
-| `docker-compose.yml` | Service/container/host/network/volume names `holygravity`; image `${HOLYGRAVITY_IMAGE:-holygravity:local}`; `HOLYGRAVITY_AGENT_DIR:-gemini` mounted at `/home/dev/.gemini`; env `AGY_CLI_DISABLE_AUTO_UPDATE`, `GEMINI_API_KEY` + `AGY_ADC_AUTH` + `GOOGLE_APPLICATION_CREDENTIALS` (commented); comments describe `/agy` and `agy` sandbox; Postgres user/db `holygravity`; named volume `gemini`; pgAdmin route comments. | **replace** (agent mount/env) | Rename service/network/volume to `holyclauder`; mount `${HOLYCLAUDER_AGENT_DIR:-claude}:/home/dev/.claude`; **also set `CLAUDE_CONFIG_DIR=/home/dev/.claude`** so `~/.claude.json` persists in the volume; replace `AGY_CLI_DISABLE_AUTO_UPDATE` with `DISABLE_AUTOUPDATER=1`; drop Gemini/ADC env; `GEMINI_API_KEY` → `ANTHROPIC_API_KEY` (commented, setup-prompted). Keep ports, preview network, Docker socket, security stance, Postgres and pgAdmin intact. |
+| `docker-compose.yml` | Service/container/host/network/volume names `holygravity`; image `${HOLYGRAVITY_IMAGE:-holygravity:local}`; `HOLYGRAVITY_AGENT_DIR:-gemini` mounted at `/home/dev/.gemini`; env `AGY_CLI_DISABLE_AUTO_UPDATE`, `GEMINI_API_KEY` + `AGY_ADC_AUTH` + `GOOGLE_APPLICATION_CREDENTIALS` (commented); comments describe `/agy` and `agy` sandbox; Postgres user/db `holygravity`; named volume `gemini`; pgAdmin route comments. | **replace** (agent mount/env) | Rename service/network/volume to `holyclauder`; agent state `data/claude` / volume `claude` at `/home/dev/.claude`, plus a single-file bind mount of the rendered `data/claude/settings.json` onto `/home/dev/.claude/settings.json`; set `CLAUDE_CONFIG_DIR=/home/dev/.claude` so `~/.claude.json` also persists; replace `AGY_CLI_DISABLE_AUTO_UPDATE` with `DISABLE_AUTOUPDATER=1`; drop Gemini/ADC env; add `ANTHROPIC_AUTH_TOKEN` as a commented non-interactive override only (never in `.env`). Keep ports, preview network, Docker socket, security stance, Postgres and pgAdmin intact. |
 | `docker-compose.override.yml` | Host-only local overrides; service name `holygravity`, `HOLYGRAVITY_TERMINAL_PORT`. | **agent-agnostic** + rename | Rename service/env. |
-| `.env.example` | `HOLYGRAVITY_*` names; `HOLYGRAVITY_AGENT_DIR=gemini`; comments for `/agy`, Antigravity rules, Gemini API key, ADC. | **replace** (agent lines) | `HOLYCLAUDER_*`; `HOLYCLAUDER_AGENT_DIR=claude`; `ANTHROPIC_API_KEY=`; remove `GEMINI_API_KEY`/`AGY_ADC_AUTH`/`GOOGLE_APPLICATION_CREDENTIALS`; update route/auth comments. |
+| `.env.example` | `HOLYGRAVITY_*` names; `HOLYGRAVITY_AGENT_DIR=gemini`; comments for `/agy`, Antigravity rules, Gemini API key, ADC. | **replace** (agent lines) | `HOLYCLAUDER_*`; `HOLYCLAUDER_AGENT_DIR=./data/claude`; comment for `ANTHROPIC_AUTH_TOKEN` (non-interactive only, not a secret in `.env`); remove `GEMINI_API_KEY`/`AGY_ADC_AUTH`/`GOOGLE_APPLICATION_CREDENTIALS`; update route/auth comments. |
 
 ### 3.3 s6-overlay
 
@@ -77,7 +94,7 @@ Statuses used throughout: **agent-agnostic** (copy as-is), **replace** (behaviou
 
 | File | Antigravity/agy content | Status | Replacement notes |
 | --- | --- | --- | --- |
-| `scripts/entrypoint.sh` | Constants `AGENT_STATE_DIR=$HOME/.gemini`, `AGENT_CLI_DIR=…/antigravity-cli`, `AGENT_CONFIG_DIR=…/config`, `AGENT_SKILLS_DIR`, `AGENT_RULES_DIR`; hard gate `[ -x ~/.local/bin/agy ]`; seeds `seed-agy-*`; five “Antigravity CLI …” blocks; `SKILLS_STAGE_DIR=/usr/local/share/holygravity/skills`; tmux conf path. | **replace** (agent paths/gate/seeds) | `AGENT_STATE_DIR=$HOME/.claude`; remove `antigravity-cli` intermediate; gate on `command -v claude` (installed system-wide) instead of `~/.local/bin/agy`; seed Claude skills and rules; update mount chown logic for `~/.claude` and `.claude.json`; keep UID/GID, SSH password, Docker socket, tmux, dir prep. |
+| `scripts/entrypoint.sh` | Constants `AGENT_STATE_DIR=$HOME/.gemini`, `AGENT_CLI_DIR=…/antigravity-cli`, `AGENT_CONFIG_DIR=…/config`, `AGENT_SKILLS_DIR`, `AGENT_RULES_DIR`; hard gate `[ -x ~/.local/bin/agy ]`; seeds `seed-agy-*`; five “Antigravity CLI …” blocks; `SKILLS_STAGE_DIR=/usr/local/share/holygravity/skills`; tmux conf path. | **replace** (agent paths/gate; **delete rules blocks**) | `AGENT_STATE_DIR=$HOME/.claude`; remove `antigravity-cli` intermediate; gate on the installed `claude` binary; keep the skills seeder (dest `~/.claude/skills` or plugin cache); **remove the four rule-seeder blocks and `AGENT_RULES_DIR` per map #1**; prepare/chown `~/.claude` and the `settings.json` mount; keep UID/GID, SSH password, Docker socket, tmux, dir prep. |
 
 ### 3.5 Scripts
 
@@ -88,17 +105,17 @@ Statuses used throughout: **agent-agnostic** (copy as-is), **replace** (behaviou
 | `scripts/holygravity-chromium` | Brand/env `HOLYGRAVITY_CHROMIUM_BINARY`. | **agent-agnostic** + rename | Rename to `holyclauder-chromium` and env. |
 | `scripts/install-agy-skills.sh` | Downloads engineer-skills + superpowers with pinned SHAs; verifies `.claude-plugin/plugin.json` for engineer-skills **and `.antigravity-plugin/plugin.json` for superpowers**; stages into `/usr/local/share/holygravity/skills`; validates `using-superpowers/references/antigravity-tools.md`; pre-seeds `~/.gemini/config/skills`. | **replace** | Rename to `install-claude-skills.sh`; verify `.claude-plugin/plugin.json` for **both**; Claude Code can instead consume the same repos as marketplaces/plugins, so decide “stage + symlink” vs “bake plugin cache”; if staging, dest `~/.claude/skills`; required-file assertion changes from `antigravity-tools.md` to the Claude-side reference; keep checksum/commit pinning and frontmatter validation. |
 | `scripts/seed-agy-skills.sh` | Idempotent symlink seeder; defaults `~/.gemini/config/skills`; log/comment “Antigravity”. | **replace** | Rename; default `~/.claude/skills`; preserve idempotency/non-destructive semantics; consider plugin-cache seeding instead. |
-| `scripts/seed-agy-database-rule.sh` | Writes `~/.gemini/config/rules/holygravity-postgresql.md`, marker `<!-- managed-by: holygravity -->`, `agy` prose. | **replace** | Dest `~/.claude/rules/`; rename file/marker; reword “agy” to “Claude”. Content is otherwise agent-neutral. |
-| `scripts/seed-agy-ports-rule.sh` | Writes `…/holygravity-ports.md`; reserves ports `7681/7682/7683`; prose tells agent to prefer published ports. | **replace** | Dest `~/.claude/rules/`; rename; reserve list stays (ports unchanged); reword. |
-| `scripts/seed-agy-deployment-rule.sh` | Writes app-deployment rule under `~/.gemini/config/rules`. | **replace** | Dest/name/prose swap. |
-| `scripts/seed-agy-checkpoint-rule.sh` | Writes checkpoint rule under `~/.gemini/config/rules`, teaches `agy` to use `hg-checkpoint`. | **replace** | Dest/name/prose swap; rename CLI if `hg-checkpoint` → `hc-checkpoint`. |
+| `scripts/seed-agy-database-rule.sh` | Writes `~/.gemini/config/rules/holygravity-postgresql.md`, marker `<!-- managed-by: holygravity -->`, `agy` prose. | **delete** (per map #1) | Rules seeding is removed. If ticket #8 wants the Postgres guidance, re-home it deliberately to `CLAUDE.md`, `~/.claude/rules/`, or a skill; do not port the seeder by default. Content is otherwise agent-neutral. |
+| `scripts/seed-agy-ports-rule.sh` | Writes `…/holygravity-ports.md`; reserves ports `7681/7682/7683`; prose tells agent to prefer published ports. | **delete** (per map #1) | Same as above; if re-homed, the reserved-port list stays (ports unchanged). |
+| `scripts/seed-agy-deployment-rule.sh` | Writes app-deployment rule under `~/.gemini/config/rules`. | **delete** (per map #1) | Same; the reference templates under `templates/` are still usable if the guidance is re-homed. |
+| `scripts/seed-agy-checkpoint-rule.sh` | Writes checkpoint rule under `~/.gemini/config/rules`, teaches `agy` to use `hg-checkpoint`. | **delete** (per map #1) | Same; checkpoint CLI/aliases still ship independently. |
 | `scripts/hg-checkpoint` | CLI; imports `holygravity_router.checkpoints`; brand docstring. | **agent-agnostic** + rename | Rename to `hc-checkpoint` (or keep `checkpoint` alias); imports follow package rename. |
 | `scripts/entrypoint.sh`, `scripts/download.sh` | covered above. | — | — |
 | `scripts/release-verify.sh` | Token path `~/.gemini/antigravity-cli/antigravity-oauth-token`; auth endpoints `/ /shell /agy`; internal ports 7682/7683; toolchain list includes `agy`; `toolchain.agy-version` reads `/usr/local/share/holygravity/agy-version`; `check_agy_skills` asserts `/usr/local/share/holygravity/skills`, `~/.gemini/config/skills`, 68 skills, `antigravity-tools.md`, `task-start` exec; persistence sentinels under `~/.gemini`. | **replace** (agent checks) | Rewrite agent checks: `claude --version` assert; auth probe via `claude auth status` or credentials file; skills/plugin assertion for `~/.claude`; persistence sentinel under `~/.claude` + `CLAUDE_CONFIG_DIR`; keep budgets, security, toolchain, lifecycle, compose gates. |
-| `scripts/setup.sh` | `REPO_URL=…/holygravity.git`, `IMAGE_REPO=…/holygravity`, `GIT_DEFAULT_NAME='HolyGravity User'`, `GIT_DEFAULT_EMAIL='mdmt@scigrad.com'`; origin check `*holygravity*`; “not HolyGravity checkout”; image `:latest`; tells user to open `/agy` and choose Google OAuth. | **replace** (identity + final prompt) | Rename repo/image/name/defaults; final message `open /claude` and API-key/OAuth guidance; keep option parsing, `.env` handling, git identity copy, mount roots, pull/build fallback. |
+| `scripts/setup.sh` | `REPO_URL=…/holygravity.git`, `IMAGE_REPO=…/holygravity`, `GIT_DEFAULT_NAME='HolyGravity User'`, `GIT_DEFAULT_EMAIL='mdmt@scigrad.com'`; origin check `*holygravity*`; “not HolyGravity checkout”; image `:latest`; tells user to open `/agy` and choose Google OAuth. | **replace** (identity + final prompt) | Rename repo/image/name/defaults; final message `open /claude` and `ANTHROPIC_AUTH_TOKEN`/Claude login guidance; keep option parsing, `.env` handling, git identity copy, mount roots, pull/build fallback. |
 | `scripts/setup.ps1` | Same identity/URL/defaults and `/agy` final prompt; Windows prereq installer logic. | **replace** (identity + final prompt) | Same as `setup.sh`; keep UAC/prereq logic. |
 | `scripts/pgadmin-entrypoint.sh` | pgAdmin wrapper; agent-free. | **agent-agnostic** | Keep. |
-| `scripts/install-developer-tools.sh` | Toolchains, Chromium, gh/glab/bdata, npm globals (Prisma/Drizzle), PDF/Office tools; no agent. | **agent-agnostic** | LSP servers are a separate new layer (see §10.6). |
+| `scripts/install-developer-tools.sh` | Toolchains, Chromium, gh/glab/bdata, npm globals (Prisma/Drizzle), PDF/Office tools; no agent. | **agent-agnostic** | LSP servers are a separate new layer (see §7.4 and §9 item 10). |
 | `scripts/install-language-toolchains.sh` | Go/Rust/.NET/Flutter/C++/TS/uv; no agent. | **agent-agnostic** | Keep. |
 | `scripts/terminal-router.py`, `scripts/terminal_router_html.py`, `scripts/holygravity_router/*` | see §3.6. | — | — |
 | `templates/run.sh`, `templates/run.ps1` | App-deployment reference launchers; brand header only. | **agent-agnostic** + rename | Keep; rename header. |
@@ -114,7 +131,7 @@ Statuses used throughout: **agent-agnostic** (copy as-is), **replace** (behaviou
 | `__init__.py` | Re-exports `DEFAULT_AGY_BACKEND`, `probe_agy`, `AGY_MEDIA_*`, `is_agy_media`, etc. | **replace** (re-export names) | Rename exports and `__all__` entries. |
 | `proxy.py` | Generic HTTP/WS header rules; pgAdmin overrides. | **agent-agnostic** | Keep. |
 | `security.py` | Basic auth, CSRF (`X-Requested-With: holygravity`), path containment, filename/MIME sanitizers. | **agent-agnostic** + rename CSRF value | Change CSRF value to `holyclauder`; keep all security logic. |
-| `status.py` | `probe_agy`: reads `~/.gemini/antigravity-cli/settings.json`, `antigravity-oauth-token`, `GEMINI_API_KEY`, `AGY_ADC_AUTH`, `GOOGLE_APPLICATION_CREDENTIALS`; modes `gemini_api_key`/`adc`/`oauth`; detail codes; `default_probes()` keys `agy`; `required_ready` checks `checks["agy"]`; `GIT_PLACEHOLDER_NAMES={'HolyGravity User'}`, `GIT_PLACEHOLDER_EMAILS={'mdmt@scigrad.com'}`. | **replace** | New `probe_claude`: check `ANTHROPIC_API_KEY` (env and/or `~/.claude/settings.json` env), `CLAUDE_CODE_OAUTH_TOKEN`, `~/.claude/.credentials.json` (and `claude auth status` semantics), `apiKeyHelper`; emit `mode`/`detail_code` vocabulary; key `claude`; `required_ready` uses `claude`; rename Git placeholders. Keep `probe_postgres`/`probe_gh`/`probe_git`/`probe_docker` unchanged. |
+| `status.py` | `probe_agy`: reads `~/.gemini/antigravity-cli/settings.json`, `antigravity-oauth-token`, `GEMINI_API_KEY`, `AGY_ADC_AUTH`, `GOOGLE_APPLICATION_CREDENTIALS`; modes `gemini_api_key`/`adc`/`oauth`; detail codes; `default_probes()` keys `agy`; `required_ready` checks `checks["agy"]`; `GIT_PLACEHOLDER_NAMES={'HolyGravity User'}`, `GIT_PLACEHOLDER_EMAILS={'mdmt@scigrad.com'}`. | **replace** | New `probe_claude`: check `ANTHROPIC_AUTH_TOKEN` in the rendered `~/.claude/settings.json` `env` block (settled), with `ANTHROPIC_API_KEY`/`CLAUDE_CODE_OAUTH_TOKEN`/`~/.claude/.credentials.json` as alternatives; emit a new `mode`/`detail_code` vocabulary; key `claude`; `required_ready` uses `claude`; rename Git placeholders. Keep `probe_postgres`/`probe_gh`/`probe_git`/`probe_docker` unchanged. |
 | `dashboard.py` | 29 matches: checklist item `agy`, `checks.agy`, `gemini_api_key` mode branches, token path command `chmod/rm ~/.gemini/antigravity-cli/antigravity-oauth-token`, order `["agy","postgres","gh","git","docker"]`, links `href="/agy"`, i18n keys `checklist.item.agy.*`, `checklist.agyAction`. | **replace** | `claude` key/hrefs/i18n; new auth hint/command text; keep layout, XSS safety, projects/apps/checkpoints sections. |
 | `chrome.py` | `NAV_ITEMS` includes `NavItem("agy","/agy","🤖","nav.agent")`; active-tab regex `/^\/agy(\/|$)/`; brand comments. | **replace** (nav item) | `NavItem("claude","/claude","🤖","nav.agent")`; regex; keep 40px strip, i18n/theme/keyboard runtime. |
 | `studio.py` | iframe `id="hg-studio-agy-frame"`, `src="/agy/"`, var `agyFrame`, `refits agy`, storage key `holygravity.studio.splitRatio`. | **replace** (agent iframe) | id/var/src `/claude/`; storage key `holyclauder.*` (with migration if desired); keep splitter/mobile tabs/preview logic. |
@@ -158,7 +175,7 @@ Statuses used throughout: **agent-agnostic** (copy as-is), **replace** (behaviou
 | `Dockerfile installs and makes the ports rule seeder executable and pins Docker CLI` | `agy-ports-rule.test.mjs` | replace | Seeder rename. |
 | `entrypoint invokes the ports rule seeder and prepares the Docker socket group` | `agy-ports-rule.test.mjs` | replace | Seeder rename. |
 | `Dockerfile installs and makes the rule seeder executable` | `agy-postgres-rule.test.mjs` | replace | Seeder rename. |
-| `entrypoint prepares the rules dir and invokes the seeder` | `agy-postgres-rule.test.mjs` | replace | Dest `~/.claude/rules`. |
+| `entrypoint prepares the rules dir and invokes the seeder` | `agy-postgres-rule.test.mjs` | delete | Rules seeding is removed; replace with a test asserting no rule seeding (or drop the case). |
 | All 6 `seed-agy-skills.sh …` + `Dockerfile pins both upstream skill repos…` + `entrypoint.sh prepares agent config/skills…` | `agy-skills.test.mjs` (7 tests + helpers) | replace | Rename seeder; plugin format; dest `~/.claude/skills`; superpowers `.claude-plugin`. |
 | `every build re-fetches the latest agy manifest` | `publish_workflow.test.mjs` | replace | Pin/refresh Claude version instead. |
 | `every script block on /, /agy/, and /shell/ parses…` | `terminal-router-dashboard.test.mjs` | replace | `/claude/`. |
@@ -213,9 +230,9 @@ Routes and product features (one row per surface). “Agent” = the Antigravity
 | F11 | Uploads `/agy/upload`, `/shell/upload` | Streaming multipart, media attach vs `@path`, TTL prune | `/claude/upload`, `/shell/upload`; verify Claude paste semantics | **replace** (one path + media list) |
 | F12 | Mission Control Strip | 40px nav, EN/TH/ZH, System/Light/Dark, keyboard, upload | Same, agent tab → Claude | **agent-agnostic** (nav item/i18n) |
 | F13 | Mobile ttyd keyboard | Thai Kedmanee, toggle, upload | Same | **agent-agnostic** |
-| F14 | First-run checklist | OAuth/API-key/ADC states, copyable commands | API key / Claude login states | **replace** |
+| F14 | First-run checklist | OAuth/API-key/ADC states, copyable commands | `ANTHROPIC_AUTH_TOKEN` in rendered settings / Claude login states | **replace** |
 | F15 | Skill seeding | 68 skills → `~/.gemini/config/skills` symlinks | Baked plugin or `~/.claude/skills` | **replace** |
-| F16 | Global rules | Postgres/ports/deploy/checkpoint rules → `~/.gemini/config/rules` | Same content → `~/.claude/rules`, marker rename | **replace** (dest/name) |
+| F16 | Global rules | Postgres/ports/deploy/checkpoint rules → `~/.gemini/config/rules` | Removed; optionally re-homed to CLAUDE.md/`~/.claude/rules`/skill by ticket #8 | **delete** (per map #1) |
 | F17 | App-deployment rule + templates | Compose + run.sh/run.ps1 + Postgres | Same | **agent-agnostic** (prose) |
 | F18 | Checkpoints CLI + aliases | `hg-checkpoint`, `checkpoint`, `undo`, hidden refs | `hc-checkpoint` (or same), aliases | **agent-agnostic** (brand) |
 | F19 | Companion PostgreSQL | postgres:19, `DATABASE_URL`, PG* | Same | **agent-agnostic** |
@@ -249,11 +266,11 @@ Routes and product features (one row per surface). “Agent” = the Antigravity
 | `HOLYGRAVITY_CHROMIUM_BINARY` | `HOLYCLAUDER_CHROMIUM_BINARY` | wrapper |
 | `seed-agy-*` | `seed-claude-*` | five seeder filenames + Dockerfile/entrypoint/tests |
 | `install-agy-skills.sh` | `install-claude-skills.sh` | Dockerfile, tests |
-| `hg-checkpoint` | `hc-checkpoint` (recommended; keep `checkpoint` alias) | CLI filename, docs, rules, tests, Dockerfile |
+| `hg-checkpoint` | `hc-checkpoint` (recommended; keep `checkpoint` alias) | CLI filename, docs, tests, Dockerfile |
 | `refs/holygravity/undo-backups/` | `refs/holyclauder/undo-backups/` | checkpoints.py, ADR-0003, tests |
 | `checkpoint@holygravity.local` | `checkpoint@holyclauder.local` | checkpoints.py |
-| `managed-by: holygravity` | `managed-by: holyclauder` | all rule seeders + tests |
-| `holygravity-postgresql.md`, `holygravity-ports.md`, `holygravity-app-deployment.md`, `holygravity-checkpoints.md` | `holyclauder-*.md` | seeders/docs/tests |
+| `managed-by: holygravity` | delete with the seeders; if re-homed: `managed-by: holyclauder` | rule seeders + tests |
+| `holygravity-postgresql.md`, `holygravity-ports.md`, `holygravity-app-deployment.md`, `holygravity-checkpoints.md` | delete with the seeders; if re-homed: `holyclauder-*.md` | seeders/docs/tests |
 | `holygravity-preview` network | `holyclauder-preview` | compose, preview.py, ADR-0002, tests |
 | `holygravity-linux` runner label | `holyclauder-linux` | workflows, actionlint, runner docs |
 | `ddmt/holygravity` | `ddmt/holyclauder` | workflows, setup, docs, tests |
@@ -273,11 +290,11 @@ Routes and product features (one row per surface). “Agent” = the Antigravity
 | `antigravity` (symlink, dirs, docs) | `claude` (or delete) | Dockerfile symlink, `~/.gemini/antigravity-cli`, docs filename, comments |
 | `.gemini` | `.claude` | compose mount, entrypoint constants, seeders, status probe, release-verify, tests |
 | `.gemini/config/skills` | `.claude/skills` (or plugin cache) | entrypoint, install/seed scripts, release-verify, tests |
-| `.gemini/config/rules` | `.claude/rules` | entrypoint, seeders, tests |
-| `.gemini/antigravity-cli/settings.json` | `.claude/settings.json` | status probe, docs, dashboard hint |
-| `.gemini/antigravity-cli/antigravity-oauth-token` | `.claude/.credentials.json` (Claude auth) | status probe, dashboard commands, release-verify, smoke test |
+| `.gemini/config/rules` | delete; optionally re-home to `~/.claude/rules` / `CLAUDE.md` / skill | entrypoint, seeders, tests |
+| `.gemini/antigravity-cli/settings.json` | `~/.claude/settings.json` (rendered from template, `0600`) | status probe, docs, dashboard hint |
+| `.gemini/antigravity-cli/antigravity-oauth-token` | `~/.claude/.credentials.json` (Claude auth) | status probe, dashboard commands, release-verify, smoke test |
 | `AGY_*` (`AGY_CLI_DISABLE_AUTO_UPDATE`, `AGY_ADC_AUTH`, `AGY_MANIFEST_URL`, `AGY_FETCH_NONCE`) | `DISABLE_AUTOUPDATER=1`; delete ADC; `CLAUDE_VERSION`/`CLAUDE_FETCH_NONCE` | Dockerfile, compose, env.example, workflow |
-| `GEMINI_API_KEY` | `ANTHROPIC_API_KEY` | compose (commented), env.example, status probe, i18n, docs |
+| `GEMINI_API_KEY` | `ANTHROPIC_AUTH_TOKEN` (settled non-interactive flow; `ANTHROPIC_API_KEY` is the Console alternative) | compose (commented), env.example, status probe, i18n, docs |
 | `GOOGLE_APPLICATION_CREDENTIALS` | delete | compose, env.example, status probe, docs |
 | `DEFAULT_AGY_BACKEND` / `agy_backend` / `HOLYGRAVITY_AGY_BACKEND` | `DEFAULT_CLAUDE_BACKEND` / `claude_backend` / `HOLYCLAUDER_CLAUDE_BACKEND` | config.py, terminal-router.py, routing, tests |
 | `probe_agy`, `checks.agy`, `checklist.item.agy.*`, `checklist.agyAction`, `nav.agent` link | `probe_claude`, `checks.claude`, `checklist.item.claude.*`, `checklist.claudeAction` | status.py, dashboard.py, i18n.py, tests |
@@ -300,8 +317,8 @@ Routes and product features (one row per surface). “Agent” = the Antigravity
 4. **Agent state volume must include `.claude.json`.** Claude Code documents that `~/.claude.json` sits *outside* `~/.claude`; mounting only `~/.claude` loses onboarding/trust state. Set `CLAUDE_CONFIG_DIR=/home/dev/.claude` so `.claude.json` is written inside the volume. This is the single most likely parity bug.
 5. **Entrypoint hard gate.** `[ -x ~/.local/bin/agy ]` aborts startup. Replace with a `claude` lookup; the native installer puts the launcher in `~/.local/bin` only for the installing user, while the image may install system-wide — verify the final path and assert it.
 6. **Skill staging is Antigravity-shaped.** The installer validates `using-superpowers/references/antigravity-tools.md` and reads `.antigravity-plugin/plugin.json`; Claude Code expects `.claude-plugin/plugin.json` and `skills/<name>/SKILL.md`. Staging by flat symlink into `~/.claude/skills` works, but the *contents* of `antigravity-tools.md` may instruct the wrong agent; prefer the Claude plugin/marketplace path.
-7. **Rule destination is not a Claude Code concept by that name.** HolyGravity writes `~/.gemini/config/rules/*.md`. Claude Code supports `~/.claude/rules/*.md` (confirmed in 2.1.340 and official memory docs). Swap the directory; keep the managed-marker/idempotency contract.
-8. **Probe vocabulary is Antigravity-specific.** `mode: gemini_api_key|adc|oauth`, `detail_code: token_null_race|access_token_expired_no_refresh|gemini_api_key_ignored_without_provider`, and `required_ready` on `checks.agy` feed dashboard copy and i18n. Claude Code has no ADC mode and no token race; redesign the state machine rather than renaming keys.
+7. **Rules seeding is deleted, not ported.** HolyGravity writes `~/.gemini/config/rules/*.md`. Per map #1 this surface is removed. If ticket #8 re-homes any guidance, Claude Code does support `~/.claude/rules/*.md` (confirmed in 2.1.340 and official memory docs) and `CLAUDE.md`; preserve the managed-marker/idempotency contract only if re-homed.
+8. **Probe vocabulary is Antigravity-specific.** `mode: gemini_api_key|adc|oauth`, `detail_code: token_null_race|access_token_expired_no_refresh|gemini_api_key_ignored_without_provider`, and `required_ready` on `checks.agy` feed dashboard copy and i18n. The settled flow is `ANTHROPIC_AUTH_TOKEN` in the rendered `settings.json`; design a new state machine (`configured|missing|invalid|expired`) rather than renaming keys.
 9. **OAuth token path assumption.** The probe and dashboard commands hardcode `~/.gemini/antigravity-cli/antigravity-oauth-token`. Claude Code stores auth under `~/.claude` (`.credentials.json` observed; OAuth/profile variants exist). Do not hardcode a filename without confirming the chosen auth method; `claude auth status` is a safer probe if spawning is acceptable.
 10. **Upload media semantics.** `AGY_MEDIA_EXTENSIONS` assumes agy attaches images/videos when a bare absolute path is pasted. Claude Code uses `@path` references and its own image-paste behavior; verify before preserving the media-vs-path split. The streaming/limits/CSRF/TTL pipeline is independent and safe.
 11. **Reserved ports are duplicated.** `{7681,7682,7683}` appears in `apps.py`, `preview.py`, and the ports rule. Route/port changes must touch all three.
@@ -313,7 +330,7 @@ Routes and product features (one row per surface). “Agent” = the Antigravity
 17. **Checkpoint hidden refs are namespaced.** Renaming `refs/holygravity/…` orphans existing undo history; acceptable for a fresh 1.0.0 but should be stated.
 18. **Release gate hardcodes `/agy` and `~/.gemini`.** `release-verify.sh` is the publish gate; it must be updated in lockstep with the route/state rename or publishing fails.
 19. **`--allow-dangerously-skip-permissions` vs `--dangerously-skip-permissions`.** The latter is the launch flag; the former only exposes it as an option. Use the latter in the tmux command, and consider `skipDangerousModePermissionPrompt` in settings to suppress the confirmation.
-20. **Claude Code onboarding state.** `hasCompletedOnboarding` and trust decisions live in `~/.claude.json`; a setup-prompted API key must not assume the first `claude` launch is non-interactive. Plan for `ANTHROPIC_API_KEY` approval prompt or pre-seed onboarding state.
+20. **Claude Code onboarding state.** `hasCompletedOnboarding` and trust decisions live in `~/.claude.json`; the setup-prompted `ANTHROPIC_AUTH_TOKEN` must not assume the first `claude` launch is non-interactive. Plan for Claude Code’s approval/onboarding prompt or pre-seed onboarding state.
 
 ---
 
@@ -360,12 +377,12 @@ Routes and product features (one row per surface). “Agent” = the Antigravity
 | HolyGravity seam | HolyClauder target |
 | --- | --- |
 | Artifacts stage fetches `agy` manifest | Build stage installs pinned `claude` (native installer or npm), asserts `claude --version`, sets `DISABLE_AUTOUPDATER=1` |
-| `~/.gemini` named volume `gemini` | `~/.claude` volume `claude` + `CLAUDE_CONFIG_DIR=/home/dev/.claude` (so `.claude.json` persists) |
+| `~/.gemini` named volume `gemini` | `data/claude` / volume `claude` at `/home/dev/.claude`, rendered `settings.json` (`0600`) single-file mounted; `CLAUDE_CONFIG_DIR=/home/dev/.claude` so `.claude.json` persists |
 | s6 `terminal-agy` `-b /agy` `tmux -s agy agy --dangerously-skip-permissions` | s6 `terminal-claude` `-b /claude` `tmux -s claude claude --dangerously-skip-permissions`, run as `dev` |
 | Router `/agy` + `/agy/upload` + `AGY_BACKEND` | `/claude` + `/claude/upload` + `CLAUDE_BACKEND` |
-| `probe_agy` + `checks.agy` + Gemini/ADC modes | `probe_claude` reading `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` / `~/.claude` credentials / `claude auth status` |
+| `probe_agy` + `checks.agy` + Gemini/ADC modes | `probe_claude` reading `ANTHROPIC_AUTH_TOKEN` in rendered settings, `ANTHROPIC_API_KEY`/`CLAUDE_CODE_OAUTH_TOKEN`, `~/.claude` credentials, or `claude auth status` |
 | `~/.gemini/config/skills` symlinks | Baked official/utarn marketplaces + `enabledPlugins`, or `~/.claude/skills` symlinks |
-| `~/.gemini/config/rules/*.md` | `~/.claude/rules/*.md` with `managed-by: holyclauder` |
+| `~/.gemini/config/rules/*.md` | **delete** per map #1; optional deliberate re-home to `CLAUDE.md` / `~/.claude/rules/*.md` / skill |
 | `agy` in i18n/dashboard/chrome/studio | `claude`; rewrite auth copy; add LSP/plugin status only if desired |
 | `antigravity-tools.md` / `.antigravity-plugin` | `.claude-plugin/plugin.json` + Claude-side reference docs |
 
@@ -373,9 +390,9 @@ Routes and product features (one row per surface). “Agent” = the Antigravity
 
 ## 9. Open questions and risks
 
-1. **Auth model for the setup-prompted key.** Is the product key an `ANTHROPIC_API_KEY` (Console) or a subscription `claude setup-token` (`CLAUDE_CODE_OAUTH_TOKEN`)? This changes the probe, the first-run prompt, and the credential path. Recommend supporting `ANTHROPIC_API_KEY` first, with OAuth as a documented alternative.
+1. **`ANTHROPIC_AUTH_TOKEN` consumption.** Map #1 settles the flow (prompted, rendered into `data/claude/settings.json` `0600`, env override for non-interactive). Verify exactly where Claude Code reads it: the `env` block of `settings.json` is the documented mechanism, but whether the token is approved on first launch (as `ANTHROPIC_API_KEY` is) and whether it persists in `.credentials.json` affects the probe and onboarding. Decide whether `claude setup-token`/`CLAUDE_CODE_OAUTH_TOKEN` is offered as an alternative.
 2. **Skills delivery: symlink vs plugin cache.** HolyGravity stages a flat directory of 68 skills. Claude Code’s first-class path is plugins/marketplaces. Baking the plugin cache is cleaner but requires running `claude plugin install` at build time (network + marketplace clone); symlinking into `~/.claude/skills` is simpler and preserves the existing seeder semantics. Needs a decision in ticket #4/#5.
-3. **Rule seeding mechanism.** `~/.claude/rules/*.md` is confirmed in 2.1.340, but its precise load/precedence semantics for *managed* rules should be verified in ticket #8 (it may require frontmatter or CLAUDE.md imports). Managed settings cannot inject arbitrary text rules, so file seeding remains the approach.
+3. **Rules guidance, if any.** Map #1 deletes rules seeding. If ticket #8 wants the Postgres/ports/deployment/checkpoint guidance back, decide the carrier (`CLAUDE.md`, `~/.claude/rules/*.md`, or a skill) and whether the managed-marker/idempotency machinery is worth keeping.
 4. **Upload media semantics.** Confirm Claude Code’s behavior for pasted absolute paths, `@file` references, and image clipboard paste before keeping `is_claude_media` vs `@path`.
 5. **Probe without spawning.** HolyGravity prides the probe on pure-Python inspection. Claude Code credential formats may change across versions; decide whether to read `~/.claude/.credentials.json` (fragile) or call `claude auth status` (stable but spawns a process). This affects the “never spawns the agent” claim and release-gate design.
 6. **Default Git identity.** `mdmt@scigrad.com` is a real-looking address. Pick a neutral default (e.g. `dev@holyclauder.local`) and update setup prompts, status placeholder detection, compose pgAdmin email, and docs.
@@ -397,7 +414,8 @@ Routes and product features (one row per surface). “Agent” = the Antigravity
 | s6 | `terminal-agy/*`, `terminal-router/dependencies.d/terminal-agy` | replace |
 | s6 | `terminal-shell/*`, `terminal-router/run`, `sshd/*` | agnostic |
 | Config | `config/tmux.conf`, `config/sshd.conf` | agnostic (comments) |
-| Scripts | `entrypoint.sh`, `profile.d-aliases.sh`, `seed-agy-*` (5), `install-agy-skills.sh` | replace |
+| Scripts | `entrypoint.sh`, `profile.d-aliases.sh`, `seed-agy-skills.sh`, `install-agy-skills.sh` | replace |
+| Scripts | `seed-agy-*-rule.sh` (4) | delete (per map #1; optional re-home) |
 | Scripts | `hg-checkpoint`, `download.sh`, `install-developer-tools.sh`, `install-language-toolchains.sh`, `pgadmin-entrypoint.sh`, `profile.d-toolchains.sh`, `publish-debian-dev.mjs`, `bump-version.mjs`, `compute-image-tags.mjs` | agnostic + identity (checkpoint CLI rename) |
 | Scripts | `release-verify.sh`, `setup.sh`, `setup.ps1`, `holygravity-chromium` | replace/identity |
 | Router | `terminal-router.py`, `config.py`, `routing.py`, `__init__.py`, `status.py`, `dashboard.py`, `chrome.py`, `studio.py`, `i18n.py`, `uploads.py`, `terminal_router_html.py` | replace (agent/route/state) |
