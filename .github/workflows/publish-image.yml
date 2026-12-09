@@ -1,0 +1,178 @@
+name: Publish image to registry2.zarimpun.com/ddmt/holygravity
+
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch'
+      && format('Publish image ({0})', inputs.version || github.sha)
+      || format('Publish image ({0})', github.ref_name) }}
+
+# Publishes registry2.zarimpun.com/ddmt/holygravity as a linux/amd64 image.
+#
+# Image layout:
+#   registry2.zarimpun.com/ddmt/holygravity:latest        promoted for main and version releases
+#   registry2.zarimpun.com/ddmt/holygravity:<version>     version tag (from VERSION file, git tag, or dispatch input)
+#   registry2.zarimpun.com/ddmt/holygravity:v<version>    v-prefixed version tag
+#   registry2.zarimpun.com/ddmt/holygravity:sha-<commit>  immutable per-commit tag
+#
+# Builds run natively on the dedicated self-hosted x86_64 runner. BuildKit
+# pushes the pre-computed tags directly to the registry, so the runner never
+# exports or imports a full local image. No emulation and no multi-platform
+# manifest.
+#
+# Required repository secrets (rotated separately in #27):
+#   REGISTRY_USERNAME  registry2.zarimpun.com account with push access.
+#   REGISTRY_PASSWORD  password or access token for that account.
+#
+# Runs are serialized on a fixed host, not cancelled out from under each other.
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version override, X.Y.Z (optional leading v; defaults to VERSION file)"
+        required: false
+        default: ""
+        type: string
+      publish_latest:
+        description: "Also move :latest"
+        required: true
+        default: true
+        type: boolean
+
+concurrency:
+  group: holygravity-registry-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: registry2.zarimpun.com
+  IMAGE_NAME: registry2.zarimpun.com/ddmt/holygravity
+
+jobs:
+  publish:
+    name: build and push linux/amd64
+    runs-on: holygravity-linux
+    timeout-minutes: 90
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify native linux/amd64
+        shell: bash
+        run: test "$(uname -m)" = x86_64
+
+      - name: Isolate Docker credentials
+        shell: bash
+        run: echo "DOCKER_CONFIG=${RUNNER_TEMP}/docker-config" >> "$GITHUB_ENV"
+
+      - name: Run tag unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --version
+          node --test tests/*.test.mjs
+
+      - name: Compute image tags
+        id: tags
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PUBLISH_LATEST: ${{ inputs.publish_latest }}
+          VERSION_FILE: VERSION
+        run: |
+          set -euo pipefail
+          node scripts/compute-image-tags.mjs
+
+      - name: Print tag plan
+        shell: bash
+        env:
+          TAGS: ${{ steps.tags.outputs.tags }}
+          VERSION: ${{ steps.tags.outputs.version }}
+          PRIMARY_TAG: ${{ steps.tags.outputs.primary_tag }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### Registry publish plan"
+            echo
+            echo "- Image: \`${IMAGE_NAME}\`"
+            echo "- Tags: \`${TAGS}\`"
+            echo "- Version: \`${VERSION:-none}\`"
+            echo "- Primary tag: \`${PRIMARY_TAG}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Log in to the internal registry
+        shell: bash
+        env:
+          REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${REGISTRY_USERNAME:?missing REGISTRY_USERNAME secret}"
+          : "${REGISTRY_PASSWORD:?missing REGISTRY_PASSWORD secret}"
+          printf '%s' "$REGISTRY_PASSWORD" | docker login "$REGISTRY" \
+            --username "$REGISTRY_USERNAME" --password-stdin
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          # Stable name + keep-state persist the BuildKit state volume across
+          # jobs on this self-hosted runner, so the Dockerfile's cache mounts
+          # (pinned toolchain downloads, npm/pip/apt) survive between runs.
+          name: holygravity-linux
+          keep-state: true
+
+      - name: Build and push every computed tag
+        shell: bash
+        env:
+          VERSION: ${{ steps.tags.outputs.version }}
+          TAGS: ${{ steps.tags.outputs.tags }}
+          PRIMARY_TAG: ${{ steps.tags.outputs.primary_tag }}
+        run: |
+          set -euo pipefail
+          build_version="${VERSION:-$(tr -d '[:space:]' < VERSION)}"
+          IFS=',' read -r -a tag_list <<< "$TAGS"
+          build_args=(--platform linux/amd64 --push)
+          for tag in "${tag_list[@]}"; do
+            if [ -z "$tag" ]; then
+              echo "::error::empty tag in computed tag list '$TAGS'"
+              exit 1
+            fi
+            build_args+=(--tag "${IMAGE_NAME}:${tag}")
+          done
+          docker buildx build "${build_args[@]}" \
+            --build-arg "HOLYGRAVITY_VERSION=${build_version}" \
+            --build-arg "AGY_FETCH_NONCE=$(date -u +%s)-${GITHUB_RUN_ID:-local}" \
+            --metadata-file "${RUNNER_TEMP}/build-metadata.json" \
+            --resource cpu-quota=400000 --resource cpu-period=100000 .
+          digest="$(node -e 'const fs = require("fs"); const m = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); process.stdout.write(m["containerimage.digest"] || "");' "${RUNNER_TEMP}/build-metadata.json")"
+          if [ -z "$digest" ]; then
+            echo "::error::could not resolve a pushed digest for ${PRIMARY_TAG}"
+            exit 1
+          fi
+          {
+            echo "### Published image"
+            echo
+            echo "- Registry: \`${REGISTRY}\`"
+            echo "- Image: \`${IMAGE_NAME}\`"
+            echo "- Tags: \`${TAGS}\`"
+            echo "- Primary tag: \`${PRIMARY_TAG}\`"
+            echo "- Digest: \`${digest}\`"
+            echo "- Platform: \`linux/amd64\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "pushed ${IMAGE_NAME}: ${TAGS}"
+          echo "digest: ${digest}"

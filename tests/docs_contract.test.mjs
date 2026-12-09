@@ -1,0 +1,388 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+
+function read(relativePath) {
+  return readFileSync(
+    fileURLToPath(new URL(`../${relativePath}`, import.meta.url)),
+    'utf8',
+  );
+}
+
+const readme = read('README.md');
+const configuration = read('docs/configuration.md');
+const authDoc = read('docs/antigravity-auth.md');
+const docs = `${readme}\n${configuration}`;
+
+const compose = read('docker-compose.yml');
+const envExample = read('.env.example');
+const dockerfile = read('Dockerfile');
+
+// Extract one top-level Compose section (`ports:` or `volumes:`) from the
+// service block. Sections are indented four spaces; the next four-space key
+// ends the section.
+function composeSection(text, key) {
+  const lines = text.split('\n');
+  const start = lines.findIndex((line) => line === `    ${key}:`);
+  assert.notEqual(start, -1, `compose file has no '    ${key}:' section`);
+  const body = [];
+  for (let index = start + 1; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (/^ {4}[A-Za-z_][A-Za-z0-9_]*:/.test(line)) {
+      break;
+    }
+    body.push(line);
+  }
+  return body.join('\n');
+}
+
+// Active and commented list entries in a Compose ports section.
+function composePorts(text) {
+  const ports = new Set();
+  for (const line of composeSection(text, 'ports').split('\n')) {
+    const match = line.match(/^\s*#?\s*-\s*"([^"]+)"/);
+    if (match) {
+      ports.add(match[1]);
+    }
+  }
+  return [...ports].sort();
+}
+
+// Bind-mount entries as `${HOST_SUBSTITUTION}:/container/target`.
+function composeVolumes(text) {
+  const volumes = new Set();
+  for (const line of composeSection(text, 'volumes').split('\n')) {
+    const match = line.match(/^\s*-\s*(\$\{[^}]+\}):(\/[^\s:]+)/);
+    if (match) {
+      volumes.add({ host: match[1], target: match[2] });
+    }
+  }
+  return [...volumes];
+}
+
+// Every variable interpolated as ${VAR...} across all services in docker-compose.yml.
+function composeInterpolatedVariables(text) {
+  const matches = text.matchAll(/\$\{([A-Z][A-Z0-9_]*)(?:[:?-][^}]*)?\}/g);
+  return [...new Set([...matches].map((match) => match[1]))].sort();
+}
+
+// Concatenate every service-level section body (`    ${key}:`) in docker-compose.yml.
+function composeServiceSections(text, key) {
+  const blockPattern = new RegExp(
+    `^ {4}${key}:\\n((?: {6,}[^\\n]*|\\s*#[^\\n]*|\\s*)\\n)*`,
+    'gm',
+  );
+  return [...text.matchAll(blockPattern)].map((match) => match[0]).join('\n');
+}
+
+// Top-level keys under a root Compose section (`networks:` or `volumes:`).
+function composeTopLevelKeys(text, key) {
+  const sectionPattern = new RegExp(
+    `^${key}:\\n((?: {2}[^\\n]*|\\s*#[^\\n]*|\\s*)\\n)*`,
+    'm',
+  );
+  const sectionMatch = text.match(sectionPattern);
+  assert.ok(sectionMatch, `compose file has no top-level '${key}:' section`);
+  const keyMatches = sectionMatch[0].matchAll(/^ {2}([A-Za-z0-9_-]+):/gm);
+  return [...keyMatches].map((match) => match[1]).sort();
+}
+
+// Every published port mapping across all services in docker-compose.yml.
+function allComposePorts(text) {
+  const body = composeServiceSections(text, 'ports');
+  const matches = body.matchAll(/^\s*#?\s*-\s*"([^"]+)"/gm);
+  return [...new Set([...matches].map((match) => match[1]))].sort();
+}
+
+// Every volume mapping (`source:/target`) across all services in docker-compose.yml.
+function allComposeVolumes(text) {
+  const body = composeServiceSections(text, 'volumes');
+  const matches = body.matchAll(
+    /^\s*-\s*((?:\$\{[^}]+\}|[^:\s])+):(\/[^\s:]+)/gm,
+  );
+  return [...matches].map((match) => ({ source: match[1], target: match[2] }));
+}
+
+// Every variable named in .env.example, including commented-out optional ones.
+function envExampleVariables(text) {
+  const names = new Set();
+  for (const line of text.split('\n')) {
+    const match = line.match(/^\s*#?\s*([A-Z][A-Z0-9_]*)=/);
+    if (match) {
+      names.add(match[1]);
+    }
+  }
+  return [...names].sort();
+}
+
+// Dockerfile ARG values by name.
+function dockerfileArgs(text) {
+  const args = new Map();
+  for (const line of text.split('\n')) {
+    const match = line.match(/^ARG ([A-Z0-9_]+)=(.+)$/);
+    if (match) {
+      args.set(match[1], match[2].trim());
+    }
+  }
+  return args;
+}
+
+const pinnedArgNames = [
+  'NODE_VERSION',
+  'PYTHON_VERSION',
+  'GO_VERSION',
+  'RUST_VERSION',
+  'DOTNET_SDK_VERSION',
+  'FLUTTER_VERSION',
+  'UV_VERSION',
+  'TYPESCRIPT_VERSION',
+  'GITHUB_CLI_VERSION',
+  'GLAB_VERSION',
+  'BRIGHTDATA_CLI_VERSION',
+  'CHROMIUM_DEBIAN_VERSION',
+  'NPM_VERSION',
+  'PNPM_VERSION',
+  'PLAYWRIGHT_VERSION',
+  'TTYD_MOBILE_VERSION',
+  'TMUX_VERSION',
+  'DOCKER_CLI_VERSION',
+  'DOCKER_COMPOSE_VERSION',
+  'DOCKER_BUILDX_VERSION',
+];
+
+test('every .env.example variable is documented', () => {
+  const variables = envExampleVariables(envExample);
+  assert.ok(variables.length >= 10, 'expected .env.example to define variables');
+  const missing = variables.filter((name) => !docs.includes(name));
+  assert.deepEqual(missing, [], `undocumented variables: ${missing.join(', ')}`);
+});
+
+test('every compose volume (host substitution and target) is documented', () => {
+  const volumes = composeVolumes(compose);
+  assert.equal(volumes.length, 8, 'docker-compose.yml should declare 8 bind mounts');
+  for (const { host, target } of volumes) {
+    assert.ok(docs.includes(host), `host ${host} is undocumented`);
+    assert.ok(docs.includes(target), `target ${target} is undocumented`);
+    assert.ok(docs.includes(`${host}:${target}`), `mapping ${host}:${target} is undocumented`);
+  }
+});
+
+test('every active and templated compose port is documented', () => {
+  const ports = composePorts(compose);
+  assert.ok(ports.length >= 7, 'expected the full port template');
+  for (const port of ports) {
+    assert.ok(docs.includes(port), `port mapping ${port} is undocumented`);
+  }
+});
+
+test('every pinned Dockerfile tool version appears in the README toolstack', () => {
+  const args = dockerfileArgs(dockerfile);
+  for (const name of pinnedArgNames) {
+    const value = args.get(name);
+    assert.ok(value, `Dockerfile has no ${name}= ARG`);
+    assert.ok(
+      readme.includes(value),
+      `README toolstack is missing ${name} (${value})`,
+    );
+  }
+  // The CLI version called out explicitly by the spec, and the build-time
+  // latest-version behavior for agy.
+  assert.ok(readme.includes('1.7.9'), 'README must state ttyd-mobile 1.7.9');
+  assert.match(
+    readme,
+    /agy.*latest at build/i,
+    'README must state that agy is fetched latest at build time',
+  );
+});
+
+test('the platform matrix states the honest limits', () => {
+  for (const pattern of [
+    /Rosetta/i,
+    /emulat/i,
+    /WSL2/i,
+    /Windows on Arm/i,
+    /Docker Desktop licensing/i,
+  ]) {
+    assert.match(readme, pattern, `platform matrix is missing ${pattern}`);
+  }
+});
+
+test('troubleshooting covers OAuth, CRLF, permissions, and rendering', () => {
+  for (const pattern of [
+    /OAuth/i,
+    /CRLF/i,
+    /PUID\/PGID|permissions/i,
+    /render/i,
+  ]) {
+    assert.match(readme, pattern, `troubleshooting is missing ${pattern}`);
+  }
+});
+
+test('the docs never claim the excluded tools are included', () => {
+  const excludedTools = [
+    'pandoc',
+    'ffmpeg',
+    'libvips',
+    'CloudCLI',
+    'Claude Code',
+    'antigravity-claude-proxy',
+  ];
+  const exclusionMarker =
+    /(exclud|not included|intentionally|out of scope|absent|omitted|not shipped|unsupported|never|without|no\b|not part of|not supported)/i;
+  const exclusionHeading =
+    /(out of scope|not included|excluded|intentionally|unsupported)/i;
+
+  // Track the current heading so bullets under an explicit "Out of scope" /
+  // "Intentionally not included" section count as exclusion context.
+  const mentionsByTool = new Map(excludedTools.map((tool) => [tool, []]));
+  let heading = '';
+  for (const line of docs.split('\n')) {
+    const headingMatch = line.match(/^#{1,6}\s+(.*)$/);
+    if (headingMatch) {
+      heading = headingMatch[1];
+      continue;
+    }
+    for (const tool of excludedTools) {
+      if (line.toLowerCase().includes(tool.toLowerCase())) {
+        mentionsByTool.get(tool).push({ line, inExclusionSection: exclusionHeading.test(heading) });
+      }
+    }
+  }
+
+  for (const tool of excludedTools) {
+    const mentions = mentionsByTool.get(tool);
+    assert.ok(
+      mentions.length > 0,
+      `the documentation should state that ${tool} is excluded`,
+    );
+    for (const { line, inExclusionSection } of mentions) {
+      assert.ok(
+        inExclusionSection || exclusionMarker.test(line),
+        `excluded tool '${tool}' appears without an exclusion marker: ${line}`,
+      );
+    }
+  }
+});
+
+test('every interpolated Compose variable, port, and mount across the core stack is documented', () => {
+  const composeVars = composeInterpolatedVariables(compose);
+  assert.ok(composeVars.length >= 25, 'expected Compose variables to be parsed');
+  const missingVars = composeVars.filter((name) => !docs.includes(name));
+  assert.deepEqual(
+    missingVars,
+    [],
+    `undocumented Compose variables: ${missingVars.join(', ')}`,
+  );
+
+  const ports = allComposePorts(compose);
+  assert.equal(ports.length, 17, 'expected 17 published ports across core stack');
+  const missingPorts = ports.filter((port) => !docs.includes(port));
+  assert.deepEqual(
+    missingPorts,
+    [],
+    `undocumented Compose ports: ${missingPorts.join(', ')}`,
+  );
+
+  const volumes = allComposeVolumes(compose);
+  assert.equal(volumes.length, 11, 'expected 11 volume mounts across core stack');
+  const missingVolumes = volumes
+    .map(({ source, target }) => `${source}:${target}`)
+    .filter((mapping) => !docs.includes(mapping));
+  assert.deepEqual(
+    missingVolumes,
+    [],
+    `undocumented Compose volumes: ${missingVolumes.join(', ')}`,
+  );
+});
+
+test('Compose networks and named volumes are documented', () => {
+  const networks = composeTopLevelKeys(compose, 'networks');
+  assert.deepEqual(networks, ['holygravity', 'holygravity-preview']);
+  const missingReadmeNets = networks.filter((network) => !readme.includes(network));
+  const missingConfigNets = networks.filter((network) => !configuration.includes(network));
+  assert.deepEqual(missingReadmeNets, [], `README missing networks: ${missingReadmeNets.join(', ')}`);
+  assert.deepEqual(missingConfigNets, [], `configuration.md missing networks: ${missingConfigNets.join(', ')}`);
+
+  const namedVolumes = composeTopLevelKeys(compose, 'volumes');
+  const missingVolumes = namedVolumes.filter((volume) => !configuration.includes(volume));
+  assert.deepEqual(missingVolumes, [], `configuration.md missing named volumes: ${missingVolumes.join(', ')}`);
+});
+
+test('Newbie Vibe Coder UX routes, uploads TTL, checkpoints, and root landing are documented', () => {
+  assert.match(
+    envExample,
+    /^HOLYGRAVITY_UPLOAD_TTL_DAYS=7$/m,
+    '.env.example must document HOLYGRAVITY_UPLOAD_TTL_DAYS=7',
+  );
+
+  const requiredTokens = [
+    'HOLYGRAVITY_UPLOAD_TTL_DAYS',
+    '/studio',
+    '/files',
+    '/preview/<port>/',
+    '/database',
+    '/agy',
+    '/shell',
+    'hg-checkpoint',
+    '`checkpoint`',
+    '`undo`',
+    'holygravity-preview',
+    'Dashboard',
+  ];
+  assert.deepEqual(
+    requiredTokens.filter((token) => !readme.includes(token)),
+    [],
+    'README.md is missing Newbie Vibe Coder UX tokens',
+  );
+  assert.deepEqual(
+    requiredTokens.filter((token) => !configuration.includes(token)),
+    [],
+    'docs/configuration.md is missing Newbie Vibe Coder UX tokens',
+  );
+
+  const staleRedirect = /redirects to the shell|authenticated browser -> `\/shell\/`/i;
+  assert.doesNotMatch(readme, staleRedirect, 'README.md still documents stale root redirect');
+  assert.doesNotMatch(configuration, staleRedirect, 'docs/configuration.md still documents stale root redirect');
+  assert.doesNotMatch(authDoc, staleRedirect, 'docs/antigravity-auth.md still documents stale root redirect');
+});
+
+test('docs use canonical glossary terminology and avoid forbidden synonyms', () => {
+  const canonicalTerms = [
+    /core stack/i,
+    /terminal router/i,
+    /dashboard/i,
+    /database route/i,
+    /preview route/i,
+    /studio/i,
+    /files route/i,
+    /published port/i,
+    /checkpoint/i,
+  ];
+  const missingCanonical = canonicalTerms.filter((pattern) => !pattern.test(docs));
+  assert.deepEqual(missingCanonical, [], `docs missing canonical terms: ${missingCanonical.join(', ')}`);
+
+  const avoidTerms = [
+    /\bapp stack\b/i,
+    /\bdev stack\b/i,
+    /\bhome portal\b/i,
+    /\blauncher ui\b/i,
+    /\bpgadmin port\b/i,
+    /\bdatabase url\b/i,
+    /\bapp proxy\b/i,
+    /\breverse proxy url\b/i,
+    /\bweb ide\b/i,
+    /\bsplit terminal\b/i,
+    /\bfile manager service\b/i,
+    /\bcode editor\b/i,
+    /\bexposed port\b/i,
+    /\bopen port\b/i,
+    /\bworkspace root\b/i,
+    /\brepo folder\b/i,
+    /\bbackup archive\b/i,
+    /\bsnapshot store\b/i,
+  ];
+  const combinedText = `${readme}\n${configuration}\n${envExample}`;
+  const foundAvoid = avoidTerms.filter((pattern) => pattern.test(combinedText));
+  assert.deepEqual(foundAvoid, [], `docs/env use non-canonical glossary terms: ${foundAvoid.join(', ')}`);
+});

@@ -1,0 +1,21 @@
+# Normalize text files on commit and check them out with LF unless a rule says
+# otherwise. CRLF shell scripts fail with "bad interpreter" on Linux/macOS.
+* text=auto
+
+# Repository-managed text that must stay LF across Windows checkouts.
+Dockerfile text eol=lf
+VERSION text eol=lf
+*.sh text eol=lf
+*.ps1 text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.conf text eol=lf
+*.service text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+s6-overlay/** text eol=lf
+config/** text eol=lf
+
+# Extensionless executables.
+scripts/holygravity-chromium text eol=lf

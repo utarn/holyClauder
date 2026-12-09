@@ -1,0 +1,1133 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const setupSh = join(root, 'scripts/setup.sh');
+
+function read(relativePath) {
+  return readFileSync(join(root, relativePath), 'utf8');
+}
+
+function envValue(envText, key) {
+  const line = envText
+    .split('\n')
+    .filter((entry) => entry.startsWith(`${key}=`))
+    .pop();
+  assert.ok(line, `.env missing ${key}`);
+  return line.slice(key.length + 1).trim();
+}
+
+function fixtureRepo(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'holygravity-setup-'));
+  for (const file of ['.env.example', 'docker-compose.yml', 'VERSION']) {
+    cpSync(join(root, file), join(dir, file));
+  }
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function runSetup(dir, args = [], env = {}) {
+  return execFileSync('bash', [setupSh, ...args], {
+    cwd: dir,
+    env: {
+      ...process.env,
+      HOLYGRAVITY_SETUP_ALLOW_ROOT: '1',
+      ...env,
+    },
+    encoding: 'utf8',
+    stdio: 'pipe',
+  });
+}
+
+function shellQuote(value) {
+  return `'${String(value).replace(/'/g, "'\\''")}'`;
+}
+
+// Runs a command on a pseudo-terminal so the setup scripts take their
+// interactive path, then feeds `input` (newlines accept the defaults).
+function runInPty(command, options = {}) {
+  return spawnSync('script', ['-qec', command, '/dev/null'], {
+    encoding: 'utf8',
+    input: '\n\n',
+    ...options,
+  });
+}
+
+function ptyTestsUnsupported(t) {
+  if (process.platform !== 'linux') {
+    t.skip('requires util-linux script');
+    return true;
+  }
+  if (spawnSync('script', ['--version']).error) {
+    t.skip('script is not installed');
+    return true;
+  }
+  return false;
+}
+
+test('setup.sh exposes the documented setup contract', () => {
+  const script = read('scripts/setup.sh');
+  for (const needle of [
+    '.env.example',
+    'docker compose',
+    'VERSION',
+    'registry2.zarimpun.com/ddmt/holygravity',
+    'TTYD_PASSWORD',
+    'POSTGRES_PASSWORD',
+    'HOLYGRAVITY_SETUP_DIR',
+    'HOLYGRAVITY_SETUP_REF',
+    'HOLYGRAVITY_SETUP_START',
+    'HOLYGRAVITY_SETUP_BUILD',
+    'HOLYGRAVITY_SETUP_COMPOSE',
+    'chmod 700',
+    'HOLYGRAVITY_SETUP_GIT',
+    'HOLYGRAVITY_GIT_NAME',
+    'HOLYGRAVITY_GIT_EMAIL',
+    'HOLYGRAVITY_GIT_CONFIG_DIR',
+    '--skip-git-config',
+    'git config --global',
+    'git pull --ff-only',
+    'Updated HOLYGRAVITY_IMAGE',
+  ]) {
+    assert.ok(script.includes(needle), `setup.sh missing ${needle}`);
+  }
+  execFileSync('bash', ['-n', setupSh]);
+});
+
+test('setup.sh --no-start writes the default terminal password and a generated Postgres password', (t) => {
+  const dir = fixtureRepo(t);
+  const output = runSetup(dir, ['--no-start']);
+  const envText = readFileSync(join(dir, '.env'), 'utf8');
+  const terminalPassword = envValue(envText, 'TTYD_PASSWORD');
+  assert.equal(terminalPassword, 'mdmt');
+
+  const postgresPassword = envValue(envText, 'POSTGRES_PASSWORD');
+  assert.notEqual(postgresPassword, 'replace-with-a-postgres-password');
+  assert.match(postgresPassword, /^[0-9a-f]{48}$/);
+
+  assert.equal(
+    envValue(envText, 'HOLYGRAVITY_IMAGE'),
+    'registry2.zarimpun.com/ddmt/holygravity:latest',
+  );
+
+  const uid = typeof process.getuid === 'function' ? process.getuid() : 1000;
+  const gid = typeof process.getgid === 'function' ? process.getgid() : 1000;
+  const expectedUid = uid === 0 || uid >= 65536 ? 1000 : String(uid);
+  const expectedGid = gid === 0 || gid >= 65536 ? 1000 : String(gid);
+  assert.equal(envValue(envText, 'PUID'), expectedUid);
+  assert.equal(envValue(envText, 'PGID'), expectedGid);
+
+  for (const dirName of [
+    'workspace',
+    'data/terminal',
+    'data/gh',
+    'data/glab',
+    'data/bdata',
+    'data/git',
+  ]) {
+    assert.ok(existsSync(join(dir, dirName)), `${dirName} missing`);
+  }
+  assert.ok(
+    !existsSync(join(dir, 'gemini')),
+    'the gemini Docker named volume must not be created on the host',
+  );
+  for (const dirName of ['data/gh', 'data/glab', 'data/bdata']) {
+    assert.equal(
+      statSync(join(dir, dirName)).mode & 0o777,
+      0o700,
+      `${dirName} should be 0700`,
+    );
+  }
+
+  assert.match(output, /http:\/\/127\.0\.0\.1:7681/);
+  assert.ok(output.includes(terminalPassword));
+});
+
+test('setup.sh preserves an existing CRLF .env and paths with spaces', (t) => {
+  const dir = fixtureRepo(t);
+  const original = [
+    'TTYD_PASSWORD=keep-this-password',
+    'POSTGRES_PASSWORD=keep-this-postgres',
+    'HOLYGRAVITY_WORKSPACE=./work space',
+    'HOLYGRAVITY_AGENT_DIR=./agent area',
+    '',
+  ].join('\r\n');
+  writeFileSync(join(dir, '.env'), original);
+
+  runSetup(dir, ['--no-start']);
+  runSetup(dir, ['--no-start']);
+
+  const envText = readFileSync(join(dir, '.env'), 'utf8');
+  assert.equal(envValue(envText, 'TTYD_PASSWORD'), 'keep-this-password');
+  assert.equal(envValue(envText, 'POSTGRES_PASSWORD'), 'keep-this-postgres');
+  assert.ok(existsSync(join(dir, 'work space')));
+  assert.ok(existsSync(join(dir, 'agent area')));
+  assert.equal(statSync(join(dir, 'agent area')).mode & 0o777, 0o700);
+});
+
+test('setup.sh --no-start does not require a working Docker', (t) => {
+  const dir = fixtureRepo(t);
+  const fakeBin = mkdtempSync(join(tmpdir(), 'holygravity-nodocker-'));
+  t.after(() => rmSync(fakeBin, { recursive: true, force: true }));
+  writeFileSync(join(fakeBin, 'docker'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+
+  runSetup(dir, ['--no-start'], { PATH: `${fakeBin}:${process.env.PATH}` });
+});
+
+const setupPs1 = join(root, 'scripts/setup.ps1');
+
+function hasPwsh() {
+  const probe = spawnSync('pwsh', ['-NoProfile', '-Command', 'exit 0'], {
+    encoding: 'utf8',
+  });
+  return !probe.error || probe.error.code !== 'ENOENT';
+}
+
+test('setup.ps1 exists and exposes the documented setup contract', () => {
+  const script = read('scripts/setup.ps1');
+  for (const needle of [
+    '.env.example',
+    'docker compose',
+    'VERSION',
+    'registry2.zarimpun.com/ddmt/holygravity',
+    'TTYD_PASSWORD',
+    'POSTGRES_PASSWORD',
+    'HOLYGRAVITY_SETUP_DIR',
+    'HOLYGRAVITY_SETUP_REF',
+    'HOLYGRAVITY_SETUP_START',
+    'HOLYGRAVITY_SETUP_BUILD',
+    'HOLYGRAVITY_SETUP_COMPOSE',
+    'icacls',
+    'Start-Process',
+    '-Verb RunAs',
+    '-NoExit',
+    'winget',
+    'Git.Git',
+    'Docker.DockerDesktop',
+    'Microsoft.VisualStudioCode',
+    '--backend=docker-vmm',
+    'HOLYGRAVITY_SETUP_PREREQS',
+    '-SkipPrereqs',
+    'Get-MissingPrereqs',
+    'Test-PendingReboot',
+    'Update-SessionPath',
+    'HOLYGRAVITY_SETUP_GIT',
+    'HOLYGRAVITY_GIT_NAME',
+    'HOLYGRAVITY_GIT_EMAIL',
+    'HOLYGRAVITY_GIT_CONFIG_DIR',
+    '-SkipGitConfig',
+    'git config --global',
+    'Resolve-GitIdentity',
+    'Copy-GitConfig',
+    'git pull --ff-only',
+    'Updated HOLYGRAVITY_IMAGE',
+  ]) {
+    assert.ok(script.includes(needle), `setup.ps1 missing ${needle}`);
+  }
+  assert.ok(!script.includes('??'), 'setup.ps1 must stay PS 5.1 compatible');
+  // Docker Desktop's bind-mount backend opens the source in a context that the
+  // profile's user/SYSTEM/Administrators ACEs do not cover. Without an
+  // Everyone ACE on the mount root, container create fails with "Access is
+  // denied".
+  assert.ok(
+    !/icacls[^\n]*\/inheritance:r/.test(script),
+    'setup.ps1 must not create a protected DACL on bind-mount roots',
+  );
+  assert.ok(
+    script.includes('/inheritance:e'),
+    'setup.ps1 must restore inherited ACEs on bind-mount roots',
+  );
+  assert.ok(
+    /\*S-1-1-0:\(OI\)\(CI\)F/.test(script) || script.includes('Everyone:(OI)(CI)F'),
+    'setup.ps1 must grant Everyone full control on bind-mount roots',
+  );
+});
+
+test('setup.ps1 parses when pwsh is available', (t) => {
+  if (!hasPwsh()) {
+    t.skip('pwsh not installed');
+    return;
+  }
+  const command = [
+    '$tokens = $null; $errors = $null;',
+    `[System.Management.Automation.Language.Parser]::ParseFile(${JSON.stringify(setupPs1)}, [ref]$tokens, [ref]$errors) | Out-Null;`,
+    'if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_ }; exit 1 }',
+  ].join(' ');
+  const result = spawnSync(
+    'pwsh',
+    ['-NoProfile', '-NonInteractive', '-Command', command],
+    { encoding: 'utf8' },
+  );
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('setup.ps1 -NoStart configures a fixture checkout when pwsh is available', (t) => {
+  if (!hasPwsh()) {
+    t.skip('pwsh not installed');
+    return;
+  }
+  const dir = fixtureRepo(t);
+  const result = spawnSync(
+    'pwsh',
+    ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart'],
+    { cwd: dir, env: { ...process.env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1' }, encoding: 'utf8' },
+  );
+  assert.equal(result.status, 0, result.stderr);
+
+  const envText = readFileSync(join(dir, '.env'), 'utf8');
+  assert.equal(envValue(envText, 'TTYD_PASSWORD'), 'mdmt');
+  assert.match(envValue(envText, 'POSTGRES_PASSWORD'), /^[0-9a-f]{48}$/);
+  assert.equal(
+    envValue(envText, 'HOLYGRAVITY_IMAGE'),
+    'registry2.zarimpun.com/ddmt/holygravity:latest',
+  );
+  assert.ok(existsSync(join(dir, 'workspace')));
+  assert.ok(existsSync(join(dir, 'data', 'git')));
+  assert.ok(
+    !existsSync(join(dir, 'gemini')),
+    'the gemini Docker named volume must not be created on the host',
+  );
+});
+
+test('setup.ps1 writes .env into the checkout, not the process working directory', (t) => {
+  if (!hasPwsh()) {
+    t.skip('pwsh not installed');
+    return;
+  }
+  // The README one-liner starts in the caller's directory and clones into a
+  // subdirectory. [System.IO.File] resolves relative paths against the process
+  // CWD, which Push-Location does not change, so this layout used to write the
+  // generated .env outside the checkout and leave Compose with the local tag.
+  const parent = mkdtempSync(join(tmpdir(), 'holygravity-setup-cwd-'));
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  const dir = join(parent, 'holygravity');
+  mkdirSync(join(dir, 'scripts'), { recursive: true });
+  for (const file of ['.env.example', 'docker-compose.yml', 'VERSION']) {
+    cpSync(join(root, file), join(dir, file));
+  }
+  cpSync(setupPs1, join(dir, 'scripts', 'setup.ps1'));
+
+  const result = spawnSync(
+    'pwsh',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-File',
+      join(dir, 'scripts', 'setup.ps1'),
+      '-NoStart',
+    ],
+    {
+      cwd: parent,
+      env: { ...process.env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1' },
+      encoding: 'utf8',
+    },
+  );
+  assert.equal(result.status, 0, result.stderr);
+
+  const envText = readFileSync(join(dir, '.env'), 'utf8');
+  assert.equal(
+    envValue(envText, 'HOLYGRAVITY_IMAGE'),
+    'registry2.zarimpun.com/ddmt/holygravity:latest',
+  );
+  assert.equal(envValue(envText, 'TTYD_PASSWORD'), 'mdmt');
+  assert.ok(
+    !existsSync(join(parent, '.env')),
+    '.env must not be written to the process working directory',
+  );
+});
+
+test('setup.ps1 preserves an existing CRLF .env and paths with spaces when pwsh is available', (t) => {
+  if (!hasPwsh()) {
+    t.skip('pwsh not installed');
+    return;
+  }
+  const dir = fixtureRepo(t);
+  writeFileSync(
+    join(dir, '.env'),
+    [
+      'TTYD_PASSWORD=keep-this-password',
+      'POSTGRES_PASSWORD=keep-this-postgres',
+      'HOLYGRAVITY_WORKSPACE=./work space',
+      'HOLYGRAVITY_AGENT_DIR=./agent area',
+      '',
+    ].join('\r\n'),
+  );
+
+  const result = spawnSync(
+    'pwsh',
+    ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart'],
+    { cwd: dir, env: { ...process.env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1' }, encoding: 'utf8' },
+  );
+  assert.equal(result.status, 0, result.stderr);
+
+  const envText = readFileSync(join(dir, '.env'), 'utf8');
+  assert.equal(envValue(envText, 'TTYD_PASSWORD'), 'keep-this-password');
+  assert.equal(envValue(envText, 'POSTGRES_PASSWORD'), 'keep-this-postgres');
+  assert.ok(existsSync(join(dir, 'work space')));
+  assert.ok(existsSync(join(dir, 'agent area')));
+  assert.equal(statSync(join(dir, 'agent area')).mode & 0o777, 0o700);
+});
+
+test('README puts both one-liners above the manual quick start', () => {
+  const readme = read('README.md');
+  const manual = readme.indexOf('## Manual quick start');
+  assert.notEqual(manual, -1, 'README must have a Manual quick start section');
+
+  const bashLine =
+    'curl -fsSL https://raw.githubusercontent.com/utarn/holygravity/main/scripts/setup.sh | bash';
+  const psLine =
+    'irm https://raw.githubusercontent.com/utarn/holygravity/main/scripts/setup.ps1 | iex';
+
+  const bashAt = readme.indexOf(bashLine);
+  const psAt = readme.indexOf(psLine);
+  assert.ok(bashAt > -1 && bashAt < manual, 'bash one-liner must precede manual steps');
+  assert.ok(psAt > -1 && psAt < manual, 'PowerShell one-liner must precede manual steps');
+
+  const firstThirtyLines = readme.split('\n').slice(0, 30).join('\n');
+  assert.ok(firstThirtyLines.includes(bashLine), 'bash one-liner must be in the top 30 lines');
+  assert.ok(firstThirtyLines.includes(psLine), 'PowerShell one-liner must be in the top 30 lines');
+
+  for (const name of [
+    'HOLYGRAVITY_SETUP_DIR',
+    'HOLYGRAVITY_SETUP_REF',
+    'HOLYGRAVITY_SETUP_START',
+    'HOLYGRAVITY_SETUP_BUILD',
+    'HOLYGRAVITY_SETUP_COMPOSE',
+    'HOLYGRAVITY_SETUP_PREREQS',
+    'HOLYGRAVITY_SETUP_GIT',
+    'HOLYGRAVITY_GIT_CONFIG_DIR',
+  ]) {
+    assert.ok(readme.includes(name), `README must document ${name}`);
+  }
+});
+
+function fakeRootBin(t) {
+  const bin = mkdtempSync(join(tmpdir(), 'holygravity-root-'));
+  t.after(() => rmSync(bin, { recursive: true, force: true }));
+  writeFileSync(
+    join(bin, 'id'),
+    '#!/bin/sh\nif [ "$1" = "-u" ]; then echo 0; elif [ "$1" = "-g" ]; then echo 0; else exit 1; fi\n',
+    { mode: 0o755 },
+  );
+  return bin;
+}
+
+test('setup.sh treats empty .env values as Compose defaults and never chmods the repo root', (t) => {
+  const dir = fixtureRepo(t);
+  chmodSync(dir, 0o755);
+  writeFileSync(
+    join(dir, '.env'),
+    [
+      'TTYD_PASSWORD=',
+      'POSTGRES_PASSWORD=',
+      'HOLYGRAVITY_AGENT_DIR=',
+      'HOLYGRAVITY_TERMINAL_PORT=',
+      '',
+    ].join('\n'),
+  );
+
+  const output = runSetup(dir, ['--no-start']);
+
+  assert.equal(statSync(dir).mode & 0o777, 0o755, 'repo root must not be chmodded');
+  assert.ok(
+    !existsSync(join(dir, 'data/agent')),
+    'the gemini Docker named volume must not be created on the host',
+  );
+  assert.match(output, /http:\/\/127\.0\.0\.1:7681/);
+  assert.match(output, /Password: mdmt/);
+});
+
+test('setup.sh refuses to use the repository root as a credential mount', (t) => {
+  const dir = fixtureRepo(t);
+  chmodSync(dir, 0o755);
+  writeFileSync(join(dir, '.env'), 'HOLYGRAVITY_AGENT_DIR=.\n');
+
+  assert.throws(() => runSetup(dir, ['--no-start']), /repository root|credential/i);
+  assert.equal(statSync(dir).mode & 0o777, 0o755);
+});
+
+test('setup.sh parses inline comments and trailing whitespace like Compose', (t) => {
+  const dir = fixtureRepo(t);
+  writeFileSync(
+    join(dir, '.env'),
+    [
+      'TTYD_PASSWORD=keep-this-password   # old value',
+      'HOLYGRAVITY_WORKSPACE=./work space   # projects',
+      'HOLYGRAVITY_AGENT_DIR=./agent   # creds',
+      'HOLYGRAVITY_GH_CONFIG_DIR="./gh dir"   # gh',
+      '',
+    ].join('\n'),
+  );
+
+  const output = runSetup(dir, ['--no-start']);
+
+  assert.ok(existsSync(join(dir, 'work space')));
+  assert.ok(existsSync(join(dir, 'agent')));
+  assert.ok(!existsSync(join(dir, 'agent   # creds')));
+  assert.ok(existsSync(join(dir, 'gh dir')));
+  assert.equal(statSync(join(dir, 'agent')).mode & 0o777, 0o700);
+  assert.match(output, /Password: keep-this-password/);
+});
+
+test('setup.sh refuses to run as root unless HOLYGRAVITY_SETUP_ALLOW_ROOT=1', (t) => {
+  const dir = fixtureRepo(t);
+  const bin = fakeRootBin(t);
+  const env = { PATH: `${bin}:${process.env.PATH}` };
+
+  assert.throws(
+    () => runSetup(dir, ['--no-start'], { ...env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '0' }),
+    /root/i,
+  );
+
+  const output = runSetup(dir, ['--no-start'], { ...env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1' });
+  assert.match(output, /http:\/\/127\.0\.0\.1:7681/);
+});
+
+test('setup.ps1 treats empty .env values as Compose defaults and never chmods the repo root when pwsh is available', (t) => {
+  if (!hasPwsh()) {
+    t.skip('pwsh not installed');
+    return;
+  }
+  const dir = fixtureRepo(t);
+  chmodSync(dir, 0o755);
+  writeFileSync(
+    join(dir, '.env'),
+    [
+      'TTYD_PASSWORD=',
+      'POSTGRES_PASSWORD=',
+      'HOLYGRAVITY_AGENT_DIR=',
+      'HOLYGRAVITY_TERMINAL_PORT=',
+      '',
+    ].join('\n'),
+  );
+
+  const result = spawnSync(
+    'pwsh',
+    ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart'],
+    { cwd: dir, env: { ...process.env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1' }, encoding: 'utf8' },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(statSync(dir).mode & 0o777, 0o755, 'repo root must not be chmodded');
+  assert.ok(
+    !existsSync(join(dir, 'data/agent')),
+    'the gemini Docker named volume must not be created on the host',
+  );
+  assert.match(result.stdout, /URL:.*7681/);
+  assert.match(result.stdout, /Password: mdmt/);
+});
+
+test('setup.ps1 parses inline comments and trailing whitespace like Compose when pwsh is available', (t) => {
+  if (!hasPwsh()) {
+    t.skip('pwsh not installed');
+    return;
+  }
+  const dir = fixtureRepo(t);
+  writeFileSync(
+    join(dir, '.env'),
+    [
+      'TTYD_PASSWORD=keep-this-password   # old value',
+      'HOLYGRAVITY_WORKSPACE=./work space   # projects',
+      'HOLYGRAVITY_AGENT_DIR=./agent   # creds',
+      'HOLYGRAVITY_GH_CONFIG_DIR="./gh dir"   # gh',
+      '',
+    ].join('\n'),
+  );
+
+  const result = spawnSync(
+    'pwsh',
+    ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart'],
+    { cwd: dir, env: { ...process.env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1' }, encoding: 'utf8' },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(existsSync(join(dir, 'work space')));
+  assert.ok(existsSync(join(dir, 'agent')));
+  assert.ok(!existsSync(join(dir, 'agent   # creds')));
+  assert.ok(existsSync(join(dir, 'gh dir')));
+  assert.equal(statSync(join(dir, 'agent')).mode & 0o777, 0o700);
+});
+
+test('setup.ps1 refuses to run as root unless HOLYGRAVITY_SETUP_ALLOW_ROOT=1 when pwsh is available', (t) => {
+  if (!hasPwsh()) {
+    t.skip('pwsh not installed');
+    return;
+  }
+  if (process.platform === 'win32') {
+    t.skip('no root guard on Windows');
+    return;
+  }
+  const dir = fixtureRepo(t);
+  const bin = fakeRootBin(t);
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+
+  const refused = spawnSync(
+    'pwsh',
+    ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart'],
+    { cwd: dir, env: { ...env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '0' }, encoding: 'utf8' },
+  );
+  assert.notEqual(refused.status, 0);
+
+  const allowed = spawnSync(
+    'pwsh',
+    ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart'],
+    { cwd: dir, env: { ...env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1' }, encoding: 'utf8' },
+  );
+  assert.equal(allowed.status, 0, allowed.stderr);
+});
+
+test('setup.ps1 accepts -SkipPrereqs on non-Windows when pwsh is available', (t) => {
+  if (!hasPwsh()) {
+    t.skip('pwsh not installed');
+    return;
+  }
+  const dir = fixtureRepo(t);
+  const result = spawnSync(
+    'pwsh',
+    ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart', '-SkipPrereqs'],
+    { cwd: dir, env: { ...process.env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1' }, encoding: 'utf8' },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(existsSync(join(dir, 'workspace')));
+});
+
+test('setup.ps1 does not leak state when invoked through iex when pwsh is available', (t) => {
+  if (!hasPwsh()) {
+    t.skip('pwsh not installed');
+    return;
+  }
+  const dir = fixtureRepo(t);
+  const pathLiteral = `'${setupPs1.replace(/'/g, "''")}'`;
+  const command = [
+    '$before = $ErrorActionPreference',
+    `$content = Get-Content -LiteralPath ${pathLiteral} -Raw`,
+    'Invoke-Expression $content',
+    '$after = $ErrorActionPreference',
+    'if ($before -ne $after) { Write-Error "preference leaked: $before -> $after"; exit 1 }',
+    "$leaked = @('RepoUrl','ImageRepo','ScriptRoot','SetupDir','SetupRef','SetupStart','SetupBuild','SetupCompose','repoRoot','exitCode','pushed') | Where-Object { Get-Variable -Name $_ -ErrorAction SilentlyContinue }",
+    'if ($leaked) { Write-Error "variables leaked: $($leaked -join \', \')"; exit 1 }',
+    "$leakedFunctions = @('Get-EnvValue','New-MountRoot','Get-RepoRoot') | Where-Object { Get-Command $_ -ErrorAction SilentlyContinue }",
+    'if ($leakedFunctions) { Write-Error "functions leaked: $($leakedFunctions -join \', \')"; exit 1 }',
+  ].join('; ');
+
+  const result = spawnSync(
+    'pwsh',
+    ['-NoProfile', '-NonInteractive', '-Command', command],
+    {
+      cwd: dir,
+      env: {
+        ...process.env,
+        HOLYGRAVITY_SETUP_START: '0',
+        HOLYGRAVITY_SETUP_ALLOW_ROOT: '1',
+      },
+      encoding: 'utf8',
+    },
+  );
+  assert.equal(result.status, 0, result.stderr);
+});
+
+// Runs selected function definitions from setup.ps1 without executing the
+// script's main body. The Windows-only paths cannot run end to end on the Linux
+// test host, so this exercises the pure decision logic directly.
+function runSetupFunctions(functionNames, body) {
+  const quotedNames = functionNames.map((name) => JSON.stringify(name)).join(', ');
+  const command = [
+    '$tokens = $null; $errors = $null;',
+    `$ast = [System.Management.Automation.Language.Parser]::ParseFile(${JSON.stringify(setupPs1)}, [ref]$tokens, [ref]$errors);`,
+    'if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_ }; exit 1 }',
+    `$names = @(${quotedNames});`,
+    '$defs = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | Where-Object { $names -contains $_.Name };',
+    'foreach ($def in $defs) { Invoke-Expression $def.Extent.Text }',
+    body,
+  ].join('\n');
+  return spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command], {
+    encoding: 'utf8',
+  });
+}
+
+test('setup.ps1 elevated relaunch preserves the working directory when pwsh is available', (t) => {
+  if (!hasPwsh()) {
+    t.skip('pwsh not installed');
+    return;
+  }
+  const work = mkdtempSync(join(tmpdir(), 'holygravity-cwd-'));
+  t.after(() => rmSync(work, { recursive: true, force: true }));
+
+  const result = runSetupFunctions(['Format-ArgumentToken', 'Get-ElevatedCommand'], [
+    "$SetupSourceUrl = ''",
+    "$SetupRef = 'main'",
+    `Set-Location -LiteralPath ${JSON.stringify(work)}`,
+    "$command = Get-ElevatedCommand -ForwardArgs @() -WorkingDirectory (Get-Location).ProviderPath -ScriptPath ''",
+    '[Console]::Out.Write($command)',
+  ].join('\n'));
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(
+    result.stdout.includes(`Set-Location -LiteralPath '${work}'`),
+    `elevated command must preserve the caller directory: ${result.stdout}`,
+  );
+  assert.ok(
+    result.stdout.includes(
+      "irm 'https://raw.githubusercontent.com/utarn/holygravity/main/scripts/setup.ps1'",
+    ),
+    result.stdout,
+  );
+  assert.ok(result.stdout.startsWith('-NoProfile'), result.stdout);
+});
+
+test('setup.ps1 elevated relaunch forwards file runs and spaced arguments when pwsh is available', (t) => {
+  if (!hasPwsh()) {
+    t.skip('pwsh not installed');
+    return;
+  }
+
+  const result = runSetupFunctions(['Format-ArgumentToken', 'Get-ElevatedCommand'], [
+    "$SetupSourceUrl = ''",
+    "$SetupRef = 'main'",
+    "$command = Get-ElevatedCommand -ForwardArgs @('-NoStart', '-Dir', 'C:\\a b', '-Ref', 'x$y') -WorkingDirectory 'C:\\work' -ScriptPath 'C:\\fake\\setup.ps1'",
+    '[Console]::Out.Write($command)',
+  ].join('\n'));
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.stdout.includes("Set-Location -LiteralPath 'C:\\work'"), result.stdout);
+  assert.ok(
+    result.stdout.includes("& 'C:\\fake\\setup.ps1' -NoStart -Dir 'C:\\a b' -Ref 'x$y'"),
+    result.stdout,
+  );
+});
+
+test('setup.ps1 treats per-user Git and VS Code installs as present when pwsh is available', (t) => {
+  if (!hasPwsh()) {
+    t.skip('pwsh not installed');
+    return;
+  }
+  const root = mkdtempSync(join(tmpdir(), 'holygravity-peruser-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const emptyBin = join(root, 'empty-bin');
+  const local = join(root, 'local');
+  mkdirSync(emptyBin, { recursive: true });
+  mkdirSync(join(local, 'Programs', 'Git', 'cmd'), { recursive: true });
+  writeFileSync(join(local, 'Programs', 'Git', 'cmd', 'git.exe'), '');
+  mkdirSync(join(local, 'Programs', 'Microsoft VS Code'), { recursive: true });
+  writeFileSync(join(local, 'Programs', 'Microsoft VS Code', 'Code.exe'), '');
+
+  const result = runSetupFunctions(['Get-DockerDesktopPath', 'Test-PrereqMissing'], [
+    `$env:PATH = ${JSON.stringify(emptyBin)}`,
+    `$env:LOCALAPPDATA = ${JSON.stringify(local)}`,
+    "$env:ProgramFiles = ''",
+    '$gitMissing = Test-PrereqMissing -Tool Git',
+    '$codeMissing = Test-PrereqMissing -Tool VSCode',
+    '[Console]::Out.Write("$gitMissing,$codeMissing")',
+  ].join('\n'));
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), 'False,False');
+});
+
+test('setup.ps1 treats reboot-required installer exit codes as success when pwsh is available', (t) => {
+  if (!hasPwsh()) {
+    t.skip('pwsh not installed');
+    return;
+  }
+
+  const result = runSetupFunctions(['Test-InstallerSuccess'], [
+    '$results = @((Test-InstallerSuccess 0), (Test-InstallerSuccess 1641), (Test-InstallerSuccess 3010), (Test-InstallerSuccess 1))',
+    '[Console]::Out.Write(($results -join \',\'))',
+  ].join('\n'));
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), 'True,True,True,False');
+});
+
+test('setup.sh sets a missing Git identity and copies the global config', (t) => {
+  const dir = fixtureRepo(t);
+  const home = mkdtempSync(join(tmpdir(), 'holygravity-home-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+
+  runSetup(dir, ['--no-start'], {
+    HOME: home,
+    HOLYGRAVITY_GIT_NAME: 'Test User',
+    HOLYGRAVITY_GIT_EMAIL: 'test@example.com',
+  });
+
+  const globalConfig = readFileSync(join(home, '.gitconfig'), 'utf8');
+  assert.match(globalConfig, /name = Test User/);
+  assert.match(globalConfig, /email = test@example.com/);
+  assert.equal(readFileSync(join(dir, 'data', 'git', 'config'), 'utf8'), globalConfig);
+});
+
+test('setup.sh does not overwrite an existing Git identity', (t) => {
+  const dir = fixtureRepo(t);
+  const home = mkdtempSync(join(tmpdir(), 'holygravity-home-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  writeFileSync(
+    join(home, '.gitconfig'),
+    '[user]\n\tname = Existing Name\n\temail = existing@example.com\n',
+  );
+
+  runSetup(dir, ['--no-start'], {
+    HOME: home,
+    HOLYGRAVITY_GIT_NAME: 'Ignored',
+    HOLYGRAVITY_GIT_EMAIL: 'ignored@example.com',
+  });
+
+  const globalConfig = readFileSync(join(home, '.gitconfig'), 'utf8');
+  assert.match(globalConfig, /name = Existing Name/);
+  assert.match(globalConfig, /email = existing@example.com/);
+  assert.ok(!globalConfig.includes('Ignored'));
+  assert.equal(readFileSync(join(dir, 'data', 'git', 'config'), 'utf8'), globalConfig);
+});
+
+test('setup.sh fills only the missing Git identity field', (t) => {
+  const dir = fixtureRepo(t);
+  const home = mkdtempSync(join(tmpdir(), 'holygravity-home-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  writeFileSync(join(home, '.gitconfig'), '[user]\n\tname = Existing Name\n');
+
+  runSetup(dir, ['--no-start'], {
+    HOME: home,
+    HOLYGRAVITY_GIT_NAME: 'Ignored',
+    HOLYGRAVITY_GIT_EMAIL: 'new@example.com',
+  });
+
+  const globalConfig = readFileSync(join(home, '.gitconfig'), 'utf8');
+  assert.match(globalConfig, /name = Existing Name/);
+  assert.match(globalConfig, /email = new@example.com/);
+  assert.ok(!globalConfig.includes('Ignored'));
+});
+
+test('setup.sh does not block when the Git identity is missing and no terminal is available', (t) => {
+  if (spawnSync('setsid', ['true']).error) {
+    t.skip('setsid not installed');
+    return;
+  }
+  const dir = fixtureRepo(t);
+  const home = mkdtempSync(join(tmpdir(), 'holygravity-home-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+
+  const result = spawnSync('setsid', ['bash', setupSh, '--no-start'], {
+    cwd: dir,
+    env: { ...process.env, HOME: home, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1' },
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /Git user\.name is unset|Git user\.email is unset/);
+  const combined = `${result.stdout}\n${result.stderr}`;
+  assert.match(combined, /git config --global user\.name/);
+  assert.match(combined, /git config --global user\.email/);
+  assert.match(combined, /Author identity unknown/);
+  assert.ok(!existsSync(join(dir, 'data', 'git', 'config')));
+});
+
+test('setup.sh uses the default Git identity when the prompts are empty', (t) => {
+  if (ptyTestsUnsupported(t)) {
+    return;
+  }
+  const dir = fixtureRepo(t);
+  const home = mkdtempSync(join(tmpdir(), 'holygravity-home-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+
+  const command = [
+    'env',
+    `HOME=${shellQuote(home)}`,
+    'HOLYGRAVITY_SETUP_ALLOW_ROOT=1',
+    `bash ${shellQuote(setupSh)} --no-start`,
+  ].join(' ');
+  const result = runInPty(command, { cwd: dir, env: process.env });
+
+  assert.equal(result.status, 0, result.stderr);
+  const globalConfig = readFileSync(join(home, '.gitconfig'), 'utf8');
+  assert.match(globalConfig, /name = HolyGravity User/);
+  assert.match(globalConfig, /email = mdmt@scigrad\.com/);
+});
+
+test('setup.ps1 sets a missing Git identity and copies the global config when pwsh is available', (t) => {
+  if (!hasPwsh()) {
+    t.skip('pwsh not installed');
+    return;
+  }
+  const dir = fixtureRepo(t);
+  const home = mkdtempSync(join(tmpdir(), 'holygravity-home-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+
+  const result = spawnSync(
+    'pwsh',
+    ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart'],
+    {
+      cwd: dir,
+      env: {
+        ...process.env,
+        HOME: home,
+        HOLYGRAVITY_SETUP_ALLOW_ROOT: '1',
+        HOLYGRAVITY_GIT_NAME: 'Test User',
+        HOLYGRAVITY_GIT_EMAIL: 'test@example.com',
+      },
+      encoding: 'utf8',
+    },
+  );
+
+  assert.equal(result.status, 0, result.stderr);
+  const globalConfig = readFileSync(join(home, '.gitconfig'), 'utf8');
+  assert.match(globalConfig, /name = Test User/);
+  assert.match(globalConfig, /email = test@example.com/);
+  assert.equal(readFileSync(join(dir, 'data', 'git', 'config'), 'utf8'), globalConfig);
+});
+
+test('setup.ps1 does not overwrite an existing Git identity when pwsh is available', (t) => {
+  if (!hasPwsh()) {
+    t.skip('pwsh not installed');
+    return;
+  }
+  const dir = fixtureRepo(t);
+  const home = mkdtempSync(join(tmpdir(), 'holygravity-home-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  writeFileSync(
+    join(home, '.gitconfig'),
+    '[user]\n\tname = Existing Name\n\temail = existing@example.com\n',
+  );
+
+  const result = spawnSync(
+    'pwsh',
+    ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart'],
+    {
+      cwd: dir,
+      env: {
+        ...process.env,
+        HOME: home,
+        HOLYGRAVITY_SETUP_ALLOW_ROOT: '1',
+        HOLYGRAVITY_GIT_NAME: 'Ignored',
+        HOLYGRAVITY_GIT_EMAIL: 'ignored@example.com',
+      },
+      encoding: 'utf8',
+    },
+  );
+
+  assert.equal(result.status, 0, result.stderr);
+  const globalConfig = readFileSync(join(home, '.gitconfig'), 'utf8');
+  assert.match(globalConfig, /name = Existing Name/);
+  assert.match(globalConfig, /email = existing@example.com/);
+  assert.ok(!globalConfig.includes('Ignored'));
+  assert.equal(readFileSync(join(dir, 'data', 'git', 'config'), 'utf8'), globalConfig);
+});
+
+test('setup.ps1 warns without prompting when stdin is redirected and the identity is missing', (t) => {
+  if (!hasPwsh()) {
+    t.skip('pwsh not installed');
+    return;
+  }
+  const dir = fixtureRepo(t);
+  const home = mkdtempSync(join(tmpdir(), 'holygravity-home-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+
+  const result = spawnSync(
+    'pwsh',
+    ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart'],
+    {
+      cwd: dir,
+      env: { ...process.env, HOME: home, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1' },
+      encoding: 'utf8',
+      timeout: 30000,
+    },
+  );
+
+  assert.equal(result.status, 0, result.stderr);
+  const combined = `${result.stdout}\n${result.stderr}`;
+  assert.match(combined, /Git user\.name is unset|Git user\.email is unset/);
+  assert.match(combined, /git config --global user\.name/);
+  assert.match(combined, /git config --global user\.email/);
+  assert.match(combined, /Author identity unknown/);
+  assert.ok(!existsSync(join(dir, 'data', 'git', 'config')));
+});
+
+test('setup.ps1 uses the default Git identity when the prompts are empty when pwsh is available', (t) => {
+  if (!hasPwsh()) {
+    t.skip('pwsh not installed');
+    return;
+  }
+  if (ptyTestsUnsupported(t)) {
+    return;
+  }
+  const dir = fixtureRepo(t);
+  const home = mkdtempSync(join(tmpdir(), 'holygravity-home-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+
+  const command = [
+    'env',
+    `HOME=${shellQuote(home)}`,
+    'HOLYGRAVITY_SETUP_ALLOW_ROOT=1',
+    `pwsh -NoProfile -File ${shellQuote(setupPs1)} -NoStart`,
+  ].join(' ');
+  const result = runInPty(command, { cwd: dir, env: process.env });
+
+  assert.equal(result.status, 0, result.stderr);
+  const globalConfig = readFileSync(join(home, '.gitconfig'), 'utf8');
+  assert.match(globalConfig, /name = HolyGravity User/);
+  assert.match(globalConfig, /email = mdmt@scigrad\.com/);
+});
+
+function checkoutFixture(t) {
+  const origin = mkdtempSync(join(tmpdir(), 'holygravity-origin-'));
+  const parent = mkdtempSync(join(tmpdir(), 'holygravity-clone-'));
+  const dir = join(parent, 'holygravity');
+  t.after(() => {
+    rmSync(origin, { recursive: true, force: true });
+    rmSync(parent, { recursive: true, force: true });
+  });
+  for (const file of ['.env.example', 'docker-compose.yml', 'VERSION']) {
+    cpSync(join(root, file), join(origin, file));
+  }
+  const git = (args) =>
+    execFileSync(
+      'git',
+      ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args],
+      { cwd: origin, encoding: 'utf8' },
+    );
+  git(['init', '-q']);
+  git(['add', '.']);
+  git(['commit', '-qm', 'initial']);
+  execFileSync('git', ['clone', '-q', origin, dir], { encoding: 'utf8' });
+  writeFileSync(join(origin, 'refresh-marker.txt'), 'refreshed\n');
+  git(['add', 'refresh-marker.txt']);
+  git(['commit', '-qm', 'refresh']);
+  return dir;
+}
+
+test('setup.sh refreshes an existing checkout with git pull --ff-only', (t) => {
+  const dir = checkoutFixture(t);
+
+  runSetup(dir, ['--no-start'], { HOLYGRAVITY_SETUP_GIT: '0' });
+
+  assert.ok(existsSync(join(dir, 'refresh-marker.txt')), 'setup.sh must pull the checkout');
+});
+
+test('setup.sh updates a non-latest HOLYGRAVITY_IMAGE in an existing .env', (t) => {
+  const dir = fixtureRepo(t);
+  writeFileSync(
+    join(dir, '.env'),
+    [
+      'TTYD_PASSWORD=keep-me',
+      'HOLYGRAVITY_IMAGE=registry2.zarimpun.com/ddmt/holygravity:1.0.0',
+      '',
+    ].join('\n'),
+  );
+
+  runSetup(dir, ['--no-start'], { HOLYGRAVITY_SETUP_GIT: '0' });
+
+  const envText = readFileSync(join(dir, '.env'), 'utf8');
+  assert.equal(
+    envValue(envText, 'HOLYGRAVITY_IMAGE'),
+    'registry2.zarimpun.com/ddmt/holygravity:latest',
+  );
+  assert.equal(envValue(envText, 'TTYD_PASSWORD'), 'keep-me');
+});
+
+test('setup.sh leaves an existing latest HOLYGRAVITY_IMAGE untouched', (t) => {
+  const dir = fixtureRepo(t);
+  const original = [
+    'TTYD_PASSWORD=keep-me',
+    'HOLYGRAVITY_IMAGE=registry2.zarimpun.com/ddmt/holygravity:latest',
+    '',
+  ].join('\n');
+  writeFileSync(join(dir, '.env'), original);
+
+  runSetup(dir, ['--no-start'], { HOLYGRAVITY_SETUP_GIT: '0' });
+
+  assert.equal(readFileSync(join(dir, '.env'), 'utf8'), original);
+});
+
+test('setup.ps1 refreshes an existing checkout with git pull --ff-only when pwsh is available', (t) => {
+  if (!hasPwsh()) {
+    t.skip('pwsh not installed');
+    return;
+  }
+  const dir = checkoutFixture(t);
+
+  const result = spawnSync(
+    'pwsh',
+    ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart'],
+    {
+      cwd: dir,
+      env: { ...process.env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1', HOLYGRAVITY_SETUP_GIT: '0' },
+      encoding: 'utf8',
+    },
+  );
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(existsSync(join(dir, 'refresh-marker.txt')), 'setup.ps1 must pull the checkout');
+});
+
+test('setup.ps1 updates a non-latest HOLYGRAVITY_IMAGE in an existing .env when pwsh is available', (t) => {
+  if (!hasPwsh()) {
+    t.skip('pwsh not installed');
+    return;
+  }
+  const dir = fixtureRepo(t);
+  writeFileSync(
+    join(dir, '.env'),
+    [
+      'TTYD_PASSWORD=keep-me',
+      'HOLYGRAVITY_IMAGE=registry2.zarimpun.com/ddmt/holygravity:1.0.0',
+      '',
+    ].join('\n'),
+  );
+
+  const result = spawnSync(
+    'pwsh',
+    ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart'],
+    {
+      cwd: dir,
+      env: { ...process.env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1', HOLYGRAVITY_SETUP_GIT: '0' },
+      encoding: 'utf8',
+    },
+  );
+
+  assert.equal(result.status, 0, result.stderr);
+  const envText = readFileSync(join(dir, '.env'), 'utf8');
+  assert.equal(
+    envValue(envText, 'HOLYGRAVITY_IMAGE'),
+    'registry2.zarimpun.com/ddmt/holygravity:latest',
+  );
+  assert.equal(envValue(envText, 'TTYD_PASSWORD'), 'keep-me');
+});
+
+test('setup.ps1 leaves an existing latest HOLYGRAVITY_IMAGE untouched when pwsh is available', (t) => {
+  if (!hasPwsh()) {
+    t.skip('pwsh not installed');
+    return;
+  }
+  const dir = fixtureRepo(t);
+  const original = [
+    'TTYD_PASSWORD=keep-me',
+    'HOLYGRAVITY_IMAGE=registry2.zarimpun.com/ddmt/holygravity:latest',
+    '',
+  ].join('\n');
+  writeFileSync(join(dir, '.env'), original);
+
+  const result = spawnSync(
+    'pwsh',
+    ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart'],
+    {
+      cwd: dir,
+      env: { ...process.env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1', HOLYGRAVITY_SETUP_GIT: '0' },
+      encoding: 'utf8',
+    },
+  );
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(join(dir, '.env'), 'utf8'), original);
+});

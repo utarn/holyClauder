@@ -1,0 +1,321 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# HolyGravity — release verification gate self-test
+#
+# Exercises the always-run mechanics of scripts/release-verify.sh without
+# building an image or starting a container:
+#   - IMAGE_TAG resolution (default, HOLYGRAVITY_IMAGE, positional override)
+#   - build decision (auto / force / reuse) and flag validation
+#   - budget defaults, arithmetic, overrides, and the allow-over-budget warning
+#   - --print-config and --dry-run never invoke Docker
+#   - usage errors exit non-zero
+#
+# Run with the repository-wide 4-vCPU cap:
+#   taskset -c 0-3 tests/release_verify_unit.sh
+# ==============================================================================
+set -Eeuo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+GATE="$REPO_ROOT/scripts/release-verify.sh"
+TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/holygravity-rv-unit.XXXXXX")"
+FAKEBIN="$TMP_ROOT/fakebin"
+FAKE_MARKER="$TMP_ROOT/docker-was-called"
+
+PASSES=0
+FAILURES=0
+STATUS=0
+OUTPUT=""
+
+# shellcheck disable=SC2329  # invoked through the EXIT trap
+cleanup() {
+    local status=$?
+    trap - EXIT
+    rm -rf "$TMP_ROOT"
+    exit "$status"
+}
+trap cleanup EXIT
+
+mkdir -p "$FAKEBIN"
+cat > "$FAKEBIN/docker" <<'FAKE'
+#!/usr/bin/env bash
+printf 'called\n' >> "${FAKE_DOCKER_MARKER:?}"
+exit 99
+FAKE
+chmod +x "$FAKEBIN/docker"
+
+[ -f "$GATE" ] || { printf 'missing gate: %s\n' "$GATE" >&2; exit 1; }
+
+# The gate caps itself at four vCPUs, narrowing the mask on smaller hosts.
+AVAILABLE_CPUS="$(nproc 2>/dev/null || printf '4')"
+case "$AVAILABLE_CPUS" in
+    ''|*[!0-9]*) AVAILABLE_CPUS=4 ;;
+esac
+if [ "$AVAILABLE_CPUS" -ge 4 ]; then
+    EXPECTED_CPU_MASK="0-3"
+else
+    EXPECTED_CPU_MASK="0-$((AVAILABLE_CPUS - 1))"
+fi
+
+# Run with every gate-relevant variable cleared unless the caller sets it.
+# shellcheck disable=SC2329  # invoked indirectly as run_script's command
+clean_env() {
+    env \
+        -u HOLYGRAVITY_IMAGE \
+        -u HOLYGRAVITY_FORCE_BUILD \
+        -u HOLYGRAVITY_SKIP_BUILD \
+        -u HOLYGRAVITY_MAX_IMAGE_BYTES \
+        -u HOLYGRAVITY_MAX_BUILD_SECONDS \
+        -u HOLYGRAVITY_ALLOW_OVER_BUDGET \
+        -u HOLYGRAVITY_EVIDENCE_DIR \
+        -u HOLYGRAVITY_CPU_MASK \
+        -u HOLYGRAVITY_CPU_CAPPED \
+        -u PUID \
+        -u PGID \
+        "$@"
+}
+
+run_script() {
+    set +e
+    OUTPUT="$("$@" 2>&1)"
+    STATUS=$?
+    set -e
+}
+
+pass() {
+    PASSES=$((PASSES + 1))
+    printf 'ok   %s\n' "$1"
+}
+
+fail() {
+    FAILURES=$((FAILURES + 1))
+    printf 'FAIL %s\n' "$1" >&2
+    if [ -n "${OUTPUT:-}" ]; then
+        printf '%s\n' "$OUTPUT" | sed 's/^/       /' >&2
+    fi
+}
+
+assert_status() {
+    local expected="$1"
+    local label="$2"
+    if [ "$STATUS" -eq "$expected" ]; then
+        pass "$label (exit $STATUS)"
+    else
+        fail "$label: expected exit $expected, got $STATUS"
+    fi
+}
+
+assert_line() {
+    local expected="$1"
+    local label="$2"
+    if printf '%s\n' "$OUTPUT" | grep -Fxq -- "$expected"; then
+        pass "$label ($expected)"
+    else
+        fail "$label: missing line '$expected'"
+    fi
+}
+
+assert_contains() {
+    local needle="$1"
+    local label="$2"
+    if printf '%s\n' "$OUTPUT" | grep -Fq -- "$needle"; then
+        pass "$label"
+    else
+        fail "$label: output does not contain '$needle'"
+    fi
+}
+
+assert_no_docker() {
+    local label="$1"
+    if [ -e "$FAKE_MARKER" ]; then
+        fail "$label: gate invoked docker"
+    else
+        pass "$label: docker was not invoked"
+    fi
+}
+
+# ------------------------------------------------------------------------------
+# 1. Defaults and environment/argument resolution.
+# ------------------------------------------------------------------------------
+run_script clean_env bash "$GATE" --print-config
+assert_status 0 "print-config default"
+assert_line "MODE=print-config" "print-config mode"
+assert_line "IMAGE_TAG=holygravity:release-verify" "default image tag"
+assert_line "BUILD_MODE=auto" "default build decision"
+assert_line "MAX_IMAGE_BYTES=12884901888" "default 12 GiB image budget"
+assert_line "MAX_BUILD_SECONDS=3600" "default 3600 s build budget"
+assert_line "ALLOW_OVER_BUDGET=0" "default over-budget policy"
+assert_line "CPU_MASK=$EXPECTED_CPU_MASK" "auto CPU mask (at most four vCPUs)"
+assert_line "SUITE_COUNT=6" "six suites are registered"
+assert_contains "EVIDENCE_DIR=" "evidence directory resolved"
+assert_contains "release-evidence" "default evidence directory"
+
+run_script clean_env HOLYGRAVITY_IMAGE=env/img:tag bash "$GATE" --print-config
+assert_status 0 "print-config env image"
+assert_line "IMAGE_TAG=env/img:tag" "HOLYGRAVITY_IMAGE is honored"
+
+run_script clean_env HOLYGRAVITY_IMAGE=env/img:tag bash "$GATE" --print-config arg/img:tag
+assert_status 0 "print-config positional image"
+assert_line "IMAGE_TAG=arg/img:tag" "positional IMAGE_TAG overrides the environment"
+
+run_script clean_env HOLYGRAVITY_FORCE_BUILD=1 bash "$GATE" --print-config
+assert_status 0 "print-config force"
+assert_line "BUILD_MODE=force" "FORCE_BUILD selects a build"
+
+run_script clean_env HOLYGRAVITY_SKIP_BUILD=1 bash "$GATE" --print-config
+assert_status 0 "print-config reuse"
+assert_line "BUILD_MODE=reuse" "SKIP_BUILD selects reuse"
+
+run_script clean_env HOLYGRAVITY_FORCE_BUILD=1 HOLYGRAVITY_SKIP_BUILD=1 \
+    bash "$GATE" --print-config
+assert_status 2 "force+skip is rejected"
+assert_contains "mutually exclusive" "force+skip error is explained"
+
+run_script clean_env \
+    HOLYGRAVITY_MAX_IMAGE_BYTES=500 \
+    HOLYGRAVITY_MAX_BUILD_SECONDS=7 \
+    HOLYGRAVITY_ALLOW_OVER_BUDGET=1 \
+    bash "$GATE" --print-config
+assert_status 0 "print-config overrides"
+assert_line "MAX_IMAGE_BYTES=500" "custom image budget"
+assert_line "MAX_BUILD_SECONDS=7" "custom build budget"
+assert_line "ALLOW_OVER_BUDGET=1" "custom over-budget policy"
+
+# ------------------------------------------------------------------------------
+# 2. Budget arithmetic.
+# ------------------------------------------------------------------------------
+run_script clean_env bash "$GATE" --check-budget 1000 10
+assert_status 0 "budget within limits"
+assert_line "MODE=check-budget" "check-budget mode"
+assert_line "IMAGE_BUDGET=pass" "image budget passes"
+assert_line "BUILD_BUDGET=pass" "build budget passes"
+assert_line "OVER_BUDGET=0" "over-budget flag is clear"
+assert_line "VERDICT=pass" "verdict passes"
+
+run_script clean_env bash "$GATE" --check-budget 12884901889 10
+assert_status 1 "image over budget fails"
+assert_line "IMAGE_BUDGET=fail" "image budget fails"
+assert_line "OVER_BUDGET=1" "over-budget flag is set"
+assert_line "VERDICT=fail" "verdict fails"
+assert_contains "BUDGET FAIL" "over-budget failure is reported"
+
+run_script clean_env bash "$GATE" --check-budget 1000 3601
+assert_status 1 "build over budget fails"
+assert_line "BUILD_BUDGET=fail" "build budget fails"
+assert_line "VERDICT=fail" "build verdict fails"
+
+run_script clean_env HOLYGRAVITY_ALLOW_OVER_BUDGET=1 \
+    bash "$GATE" --check-budget 12884901889 10
+assert_status 0 "allowed over budget exits zero"
+assert_line "VERDICT=warn" "allowed over budget downgrades to warn"
+assert_line "OVER_BUDGET=1" "allowed over budget still reports the overage"
+assert_contains "BUDGET WARNING" "allowed over budget warns"
+
+run_script clean_env bash "$GATE" --check-budget 1000 -
+assert_status 0 "skipped build time passes"
+assert_line "BUILD_SECONDS=-" "skipped build time is reported"
+assert_line "BUILD_BUDGET=skipped" "skipped build budget"
+assert_line "VERDICT=pass" "skipped build verdict passes"
+
+run_script clean_env HOLYGRAVITY_MAX_IMAGE_BYTES=500 \
+    bash "$GATE" --check-budget 501 0
+assert_status 1 "custom image threshold is enforced"
+assert_line "IMAGE_BUDGET=fail" "custom image threshold fails"
+
+run_script clean_env HOLYGRAVITY_MAX_BUILD_SECONDS=5 \
+    bash "$GATE" --check-budget 1000 6
+assert_status 1 "custom build threshold is enforced"
+assert_line "BUILD_BUDGET=fail" "custom build threshold fails"
+
+run_script clean_env bash "$GATE" --check-budget not-a-number 10
+assert_status 2 "non-numeric bytes rejected"
+assert_contains "non-negative integer" "non-numeric budget error is explained"
+
+run_script clean_env bash "$GATE" --check-budget 1000 nope
+assert_status 2 "non-numeric seconds rejected"
+
+# ------------------------------------------------------------------------------
+# 3. Diagnostic modes never invoke Docker.
+# ------------------------------------------------------------------------------
+rm -f "$FAKE_MARKER"
+run_script clean_env PATH="$FAKEBIN:$PATH" FAKE_DOCKER_MARKER="$FAKE_MARKER" \
+    bash "$GATE" --print-config
+assert_status 0 "print-config with a poisoned docker on PATH"
+assert_no_docker "print-config"
+
+rm -f "$FAKE_MARKER"
+run_script clean_env PATH="$FAKEBIN:$PATH" FAKE_DOCKER_MARKER="$FAKE_MARKER" \
+    bash "$GATE" --dry-run
+assert_status 0 "dry-run"
+assert_contains "mode: dry-run" "dry-run mode is reported"
+assert_contains "no Docker commands were run" "dry-run states Docker is untouched"
+assert_contains "tests/compose_contract_smoke.sh" "dry-run lists every suite"
+assert_no_docker "dry-run"
+
+# ------------------------------------------------------------------------------
+# 4. Usage.
+# ------------------------------------------------------------------------------
+run_script clean_env bash "$GATE" --help
+assert_status 0 "help exits zero"
+assert_contains "Usage:" "help prints usage"
+
+run_script clean_env bash "$GATE" --bogus
+assert_status 2 "unknown option rejected"
+assert_contains "unknown option" "unknown option error is explained"
+
+run_script clean_env bash "$GATE" one:tag two:tag
+assert_status 2 "multiple image tags rejected"
+
+run_script clean_env bash "$GATE" --check-budget 1000
+assert_status 2 "check-budget requires two values"
+
+run_script clean_env HOLYGRAVITY_FORCE_BUILD=maybe bash "$GATE" --print-config
+assert_status 2 "invalid boolean rejected"
+
+# ------------------------------------------------------------------------------
+# 5. Every suite that starts the Compose stack overrides all bind-mount roots.
+#    A missing override makes Compose fall back to ./data/* inside the repo;
+#    the Docker engine creates the parent ./data as root, and on a persistent
+#    self-hosted runner that root-owned directory then breaks actions/checkout's
+#    `git clean -ffdx` (see the publish run failure on 2026-12-05).
+# ------------------------------------------------------------------------------
+compose_suites=(
+    docker_lifecycle_smoke.sh
+    toolchains_smoke.sh
+    developer_tools_smoke.sh
+    agy_session_smoke.sh
+    host_integration_smoke.sh
+    compose_contract_smoke.sh
+)
+mount_vars=(
+    HOLYGRAVITY_WORKSPACE
+    HOLYGRAVITY_AGENT_DIR
+    HOLYGRAVITY_TERMINAL_STATE
+    HOLYGRAVITY_GH_CONFIG_DIR
+    HOLYGRAVITY_GLAB_CONFIG_DIR
+    HOLYGRAVITY_BDATA_CONFIG_DIR
+)
+for suite in "${compose_suites[@]}"; do
+    suite_path="$REPO_ROOT/tests/$suite"
+    if [ ! -f "$suite_path" ]; then
+        OUTPUT="missing suite: $suite_path"
+        fail "compose suite exists: $suite"
+        continue
+    fi
+    missing=()
+    for var in "${mount_vars[@]}"; do
+        grep -Fq "$var" "$suite_path" || missing+=("$var")
+    done
+    if [ "${#missing[@]}" -eq 0 ]; then
+        pass "compose suite overrides every bind-mount root: $suite"
+    else
+        OUTPUT="missing in $suite: ${missing[*]}"
+        fail "compose suite overrides every bind-mount root: $suite"
+    fi
+done
+
+# ------------------------------------------------------------------------------
+# Summary.
+# ------------------------------------------------------------------------------
+printf '\n[release-verify-unit] %s passed, %s failed\n' "$PASSES" "$FAILURES"
+[ "$FAILURES" -eq 0 ] || exit 1
+exit 0

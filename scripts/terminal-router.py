@@ -1,0 +1,592 @@
+#!/usr/bin/env python3
+# ==============================================================================
+# HolyGravity — terminal router
+#
+# ttyd serves exactly one command per process, so HolyGravity runs two ttyd
+# instances on loopback and exposes a single public port:
+#
+#   0.0.0.0:7681 (this router)
+#     /                   -> Variant A Dashboard HTML (after authentication)
+#     /studio             -> Split-screen Agent (/agy) & live Preview workspace
+#     /files              -> Lightweight workspace file browser & .env editor
+#     /api/files/*        -> Workspace-contained file & .env API endpoints
+#     /api/apps           -> Active in-container & sibling Docker web apps
+#     /api/projects       -> Workspace project status & checkpoint metadata
+#     /api/checkpoints/*  -> Git-backed Time Machine checkpoint endpoints
+#     /shell[/...]        -> 127.0.0.1:7682  ttyd -b /shell bash -l
+#     /agy[/...]          -> 127.0.0.1:7683  ttyd -b /agy  tmux new -A -s agy agy
+#     /database[/...]     -> pgadmin:80       pgAdmin 4 (server mode, SCRIPT_NAME)
+#     /preview/<port>/... -> Streaming HTTP/WS preview proxy (in-container & sibling)
+#
+# Every request is authenticated here with HTTP Basic auth (username empty,
+# password TTYD_PASSWORD) before it is proxied. Each ttyd keeps its own
+# credential as defense in depth. The original Host and Origin headers are
+# preserved so ttyd's --check-origin WebSocket guard keeps working behind the
+# router. WebSocket upgrades are proxied frame by frame.
+# ==============================================================================
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import sys
+from typing import Optional
+
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+from aiohttp import ClientSession, ClientTimeout, web
+from multidict import CIMultiDict
+
+from holygravity_router.apps import AppsService
+from holygravity_router.config import (
+    PGADMIN_PREFIX,
+    WWW_AUTHENTICATE,
+    RouterConfig,
+    load_password,
+)
+from holygravity_router.proxy import (
+    HOP_BY_HOP,
+    PGADMIN_HEADER_OVERRIDES,
+    REQUEST_EXCLUDE,
+    RESPONSE_EXCLUDE,
+    WS_EXCLUDE,
+    forward_request_headers,
+    forward_websocket_headers,
+    is_websocket_upgrade,
+    pgadmin_headers,
+    proxy_websocket as _proxy_websocket,
+    websocket_protocols,
+)
+from holygravity_router.dashboard import render_dashboard_html
+from holygravity_router.files import (
+    MAX_TEXT_FILE_BYTES,
+    MAX_ZIP_BYTES,
+    handle_files_api_request,
+)
+from holygravity_router.files_ui import render_files_html
+from holygravity_router.studio import render_studio_html
+from holygravity_router.preview import (
+    PreviewService,
+    handle_preview_fallback_request,
+    handle_preview_request,
+    is_root_hmr_websocket,
+)
+from holygravity_router.projects import (
+    handle_checkpoints_api_request,
+    handle_projects_api_request,
+)
+from holygravity_router.routing import (
+    is_apps_api_path,
+    is_checkpoints_api_path,
+    is_dashboard_path,
+    is_files_api_path,
+    is_files_page_path,
+    is_preview_path,
+    is_projects_api_path,
+    is_router_owned_path,
+    is_status_api_path,
+    is_studio_page_path,
+    is_upload_path,
+    resolve_proxy_route,
+    upload_target_for_path,
+)
+from holygravity_router.security import (
+    expected_basic_credentials,
+    is_request_authenticated,
+)
+from holygravity_router.status import StatusService
+from holygravity_router.uploads import (
+    MAX_UPLOAD_FILE_BYTES,
+    MAX_UPLOAD_REQUEST_BYTES,
+    handle_upload_request,
+)
+from terminal_router_html import is_terminal_index, rewrite_response
+
+LOGGER = logging.getLogger("terminal-router")
+
+CONFIG = RouterConfig.from_env()
+
+SHELL_BACKEND = CONFIG.shell_backend
+AGY_BACKEND = CONFIG.agy_backend
+# pgAdmin is a sibling container on the `holygravity` bridge network. It is
+# never published to the host; the authenticated router is the only way in.
+PGADMIN_BACKEND = CONFIG.pgadmin_backend
+
+LISTEN_HOST = CONFIG.listen_host
+LISTEN_PORT = CONFIG.listen_port
+
+EXPECTED_CREDENTIALS = expected_basic_credentials(CONFIG.password)
+
+
+def _password() -> bytes:
+    return load_password()
+
+
+def is_authenticated(request: web.Request) -> bool:
+    """Validate an HTTP Basic credential exactly like ttyd's ``-c :password``."""
+    return is_request_authenticated(request, EXPECTED_CREDENTIALS)
+
+
+def route(raw_path: str) -> Optional[tuple[str, str]]:
+    """Map a request path (including query string) to a backend and target URL.
+
+    ``raw_path`` is the encoded request target, e.g. ``/agy/ws?arg=x``.
+    """
+    return resolve_proxy_route(
+        raw_path,
+        shell_backend=SHELL_BACKEND,
+        agy_backend=AGY_BACKEND,
+        pgadmin_backend=PGADMIN_BACKEND,
+    )
+
+
+async def proxy_http(
+    session: ClientSession, request: web.Request, backend: str, target: str
+) -> web.StreamResponse:
+    url = backend + target
+    body = await request.read()
+    headers = forward_request_headers(request)
+    app = getattr(request, "app", None)
+    cfg = app.get("config") if hasattr(app, "get") else None
+    pgadmin_backend = (
+        cfg.pgadmin_backend
+        if cfg is not None and cfg is not CONFIG
+        else PGADMIN_BACKEND
+    )
+    pgadmin_prefix = cfg.pgadmin_prefix if cfg is not None else PGADMIN_PREFIX
+    if backend == pgadmin_backend:
+        headers = pgadmin_headers(request, headers, prefix=pgadmin_prefix)
+    index_request = is_terminal_index(request.method, target)
+    if index_request:
+        # The client may accept gzip, but the index must reach us uncompressed
+        # so the keyboard toggle can be injected. Strip its header and tell
+        # aiohttp not to add its own default Accept-Encoding.
+        headers = {
+            name: value
+            for name, value in headers.items()
+            if name.lower() != "accept-encoding"
+        }
+
+    try:
+        async with session.request(
+            request.method,
+            url,
+            headers=headers,
+            data=body,
+            allow_redirects=False,
+            skip_auto_headers=("Accept-Encoding",) if index_request else (),
+        ) as upstream:
+            response_headers = CIMultiDict()
+            for name, value in upstream.headers.items():
+                if name.lower() in RESPONSE_EXCLUDE:
+                    continue
+                response_headers.add(name, value)
+            payload = await upstream.read()
+            payload, encoding_removed = rewrite_response(
+                request.method,
+                target,
+                payload,
+                upstream.headers.get("Content-Type", ""),
+                upstream.headers.get("Content-Encoding", ""),
+            )
+            if encoding_removed and "Content-Encoding" in response_headers:
+                del response_headers["Content-Encoding"]
+            return web.Response(
+                status=upstream.status,
+                headers=response_headers,
+                body=payload,
+            )
+    except asyncio.CancelledError:
+        raise
+    except Exception as error:  # noqa: BLE001 - surface as 502 to the client
+        LOGGER.warning("upstream %s failed: %s", url, error)
+        return web.Response(status=502, text="Bad Gateway\n")
+
+
+async def proxy_websocket(
+    session: ClientSession, request: web.Request, backend: str, target: str
+) -> web.StreamResponse:
+    return await _proxy_websocket(
+        session, request, backend, target, logger=LOGGER
+    )
+
+
+def _get_preview_service(app: object) -> PreviewService:
+    service = app.get("preview_service") if hasattr(app, "get") else None
+    if service is not None:
+        return service
+    cfg = app.get("config") if hasattr(app, "get") else None
+    effective_cfg = cfg if cfg is not None else CONFIG
+    apps_service = app.get("apps_service") if hasattr(app, "get") else None
+    if apps_service is None:
+        apps_service = AppsService(
+            workspace_root=effective_cfg.workspace_root,
+            router_port=effective_cfg.listen_port,
+        )
+    return PreviewService(
+        apps_service,
+        router_port=effective_cfg.listen_port,
+    )
+
+
+async def handle(request: web.Request) -> web.StreamResponse:
+    app = getattr(request, "app", None)
+    expected_credentials = (
+        app.get("expected_credentials")
+        if hasattr(app, "get")
+        else None
+    )
+    authenticated = (
+        is_request_authenticated(request, expected_credentials)
+        if expected_credentials is not None
+        else is_authenticated(request)
+    )
+    if not authenticated:
+        return web.Response(
+            status=401,
+            headers={"WWW-Authenticate": WWW_AUTHENTICATE},
+            text="401: Unauthorized\n",
+        )
+
+    if is_status_api_path(request.raw_path):
+        method = request.method.upper()
+        if method == "GET":
+            status_service = (
+                app.get("status_service") if hasattr(app, "get") else None
+            )
+            if status_service is None:
+                status_service = StatusService()
+            refresh_raw = (request.query.get("refresh") or "").strip().lower()
+            refresh = refresh_raw in ("1", "true", "yes")
+            payload = await status_service.get_status(refresh=refresh)
+            return web.json_response(
+                payload,
+                headers={"Cache-Control": "no-store"},
+            )
+        if method == "HEAD":
+            return web.Response(
+                status=200,
+                body=b"",
+                content_type="application/json",
+                charset="utf-8",
+                headers={"Cache-Control": "no-store"},
+            )
+        return web.Response(
+            status=405,
+            headers={"Allow": "GET, HEAD"},
+            text="Method Not Allowed\n",
+        )
+
+    if is_apps_api_path(request.raw_path):
+        method = request.method.upper()
+        if method == "GET":
+            apps_service = (
+                app.get("apps_service") if hasattr(app, "get") else None
+            )
+            if apps_service is None:
+                cfg = app.get("config") if hasattr(app, "get") else None
+                effective_cfg = cfg if cfg is not None else CONFIG
+                apps_service = AppsService(
+                    workspace_root=effective_cfg.workspace_root,
+                    router_port=effective_cfg.listen_port,
+                )
+            refresh_raw = (request.query.get("refresh") or "").strip().lower()
+            refresh = refresh_raw in ("1", "true", "yes")
+            payload = await apps_service.get_apps(refresh=refresh)
+            return web.json_response(
+                payload,
+                headers={"Cache-Control": "no-store"},
+            )
+        if method == "HEAD":
+            return web.Response(
+                status=200,
+                body=b"",
+                content_type="application/json",
+                charset="utf-8",
+                headers={"Cache-Control": "no-store"},
+            )
+        return web.Response(
+            status=405,
+            headers={"Allow": "GET, HEAD"},
+            text="Method Not Allowed\n",
+        )
+
+    if is_upload_path(request.raw_path):
+        cfg = app.get("config") if hasattr(app, "get") else None
+        effective_cfg = cfg if cfg is not None else CONFIG
+        max_file_bytes = (
+            app.get("max_upload_file_bytes", MAX_UPLOAD_FILE_BYTES)
+            if hasattr(app, "get")
+            else MAX_UPLOAD_FILE_BYTES
+        )
+        max_request_bytes = (
+            app.get("max_upload_request_bytes", MAX_UPLOAD_REQUEST_BYTES)
+            if hasattr(app, "get")
+            else MAX_UPLOAD_REQUEST_BYTES
+        )
+        target = upload_target_for_path(request.raw_path) or "agy"
+        return await handle_upload_request(
+            request,
+            target=target,
+            workspace_root=effective_cfg.workspace_root,
+            ttl_days=effective_cfg.upload_ttl_days,
+            max_file_bytes=max_file_bytes,
+            max_request_bytes=max_request_bytes,
+        )
+
+    if is_projects_api_path(request.raw_path):
+        cfg = app.get("config") if hasattr(app, "get") else None
+        effective_cfg = cfg if cfg is not None else CONFIG
+        checkpoint_env = app.get("checkpoint_env") if hasattr(app, "get") else None
+        return await handle_projects_api_request(
+            request,
+            workspace_root=effective_cfg.workspace_root,
+            env=checkpoint_env,
+        )
+
+    if is_checkpoints_api_path(request.raw_path):
+        cfg = app.get("config") if hasattr(app, "get") else None
+        effective_cfg = cfg if cfg is not None else CONFIG
+        project_locks = app.get("project_locks") if hasattr(app, "get") else None
+        checkpoint_env = app.get("checkpoint_env") if hasattr(app, "get") else None
+        return await handle_checkpoints_api_request(
+            request,
+            workspace_root=effective_cfg.workspace_root,
+            project_locks=project_locks,
+            env=checkpoint_env,
+        )
+
+    if is_files_api_path(request.raw_path):
+        cfg = app.get("config") if hasattr(app, "get") else None
+        effective_cfg = cfg if cfg is not None else CONFIG
+        max_file_bytes = (
+            app.get("max_upload_file_bytes", MAX_UPLOAD_FILE_BYTES)
+            if hasattr(app, "get")
+            else MAX_UPLOAD_FILE_BYTES
+        )
+        max_request_bytes = (
+            app.get("max_upload_request_bytes", MAX_UPLOAD_REQUEST_BYTES)
+            if hasattr(app, "get")
+            else MAX_UPLOAD_REQUEST_BYTES
+        )
+        max_text_bytes = (
+            app.get("max_text_file_bytes", MAX_TEXT_FILE_BYTES)
+            if hasattr(app, "get")
+            else MAX_TEXT_FILE_BYTES
+        )
+        max_zip_bytes = (
+            app.get("max_zip_bytes", MAX_ZIP_BYTES)
+            if hasattr(app, "get")
+            else MAX_ZIP_BYTES
+        )
+        zip_temp_dir = app.get("zip_temp_dir") if hasattr(app, "get") else None
+        return await handle_files_api_request(
+            request,
+            workspace_root=effective_cfg.workspace_root,
+            max_file_bytes=max_file_bytes,
+            max_request_bytes=max_request_bytes,
+            max_text_bytes=max_text_bytes,
+            max_zip_bytes=max_zip_bytes,
+            zip_temp_dir=zip_temp_dir,
+        )
+
+    if is_files_page_path(request.raw_path):
+        method = request.method.upper()
+        if method == "GET":
+            return web.Response(
+                status=200,
+                text=render_files_html(),
+                content_type="text/html",
+                charset="utf-8",
+                headers={"Cache-Control": "no-store"},
+            )
+        if method == "HEAD":
+            return web.Response(
+                status=200,
+                body=b"",
+                content_type="text/html",
+                charset="utf-8",
+                headers={"Cache-Control": "no-store"},
+            )
+        return web.Response(
+            status=405,
+            headers={"Allow": "GET, HEAD"},
+            text="Method Not Allowed\n",
+        )
+
+    if is_studio_page_path(request.raw_path):
+        method = request.method.upper()
+        if method == "GET":
+            return web.Response(
+                status=200,
+                text=render_studio_html(),
+                content_type="text/html",
+                charset="utf-8",
+                headers={"Cache-Control": "no-store"},
+            )
+        if method == "HEAD":
+            return web.Response(
+                status=200,
+                body=b"",
+                content_type="text/html",
+                charset="utf-8",
+                headers={"Cache-Control": "no-store"},
+            )
+        return web.Response(
+            status=405,
+            headers={"Allow": "GET, HEAD"},
+            text="Method Not Allowed\n",
+        )
+
+    effective_expected_creds = (
+        expected_credentials
+        if expected_credentials is not None
+        else EXPECTED_CREDENTIALS
+    )
+
+    if is_preview_path(request.raw_path):
+        session = app.get("session") if hasattr(app, "get") else None
+        return await handle_preview_request(
+            session,
+            request,
+            preview_service=_get_preview_service(app),
+            expected_credentials=effective_expected_creds,
+            logger=LOGGER,
+        )
+
+    if is_root_hmr_websocket(request):
+        session = app.get("session") if hasattr(app, "get") else None
+        hmr_response = await handle_preview_fallback_request(
+            session,
+            request,
+            preview_service=_get_preview_service(app),
+            expected_credentials=effective_expected_creds,
+            logger=LOGGER,
+        )
+        if hmr_response is not None:
+            return hmr_response
+
+    if is_dashboard_path(request.raw_path):
+        method = request.method.upper()
+        if method == "GET":
+            return web.Response(
+                status=200,
+                text=render_dashboard_html(),
+                content_type="text/html",
+                charset="utf-8",
+                headers={"Cache-Control": "no-store"},
+            )
+        if method == "HEAD":
+            return web.Response(
+                status=200,
+                body=b"",
+                content_type="text/html",
+                charset="utf-8",
+                headers={"Cache-Control": "no-store"},
+            )
+        return web.Response(
+            status=405,
+            headers={"Allow": "GET, HEAD"},
+            text="Method Not Allowed\n",
+        )
+
+    cfg = app.get("config") if hasattr(app, "get") else None
+    if cfg is not None and cfg is not CONFIG:
+        destination = resolve_proxy_route(
+            request.raw_path,
+            shell_backend=cfg.shell_backend,
+            agy_backend=cfg.agy_backend,
+            pgadmin_backend=cfg.pgadmin_backend,
+        )
+    else:
+        destination = route(request.raw_path)
+    if destination is None:
+        if not is_router_owned_path(request.raw_path):
+            session = request.app.get("session") if hasattr(request.app, "get") else None
+            if session is not None:
+                fallback_response = await handle_preview_fallback_request(
+                    session,
+                    request,
+                    preview_service=_get_preview_service(app),
+                    expected_credentials=effective_expected_creds,
+                    logger=LOGGER,
+                )
+                if fallback_response is not None:
+                    return fallback_response
+        return web.Response(status=404, text="Not Found\n")
+
+    backend, target = destination
+    session = request.app["session"]
+    if is_websocket_upgrade(request):
+        return await proxy_websocket(session, request, backend, target)
+    return await proxy_http(session, request, backend, target)
+
+
+async def session_startup(app: web.Application) -> None:
+    app["session"] = ClientSession(
+        auto_decompress=False,
+        timeout=ClientTimeout(total=None, connect=10, sock_connect=10),
+    )
+
+
+async def session_cleanup(app: web.Application) -> None:
+    await app["session"].close()
+
+
+def create_app(
+    config: RouterConfig | None = None,
+    *,
+    status_service: StatusService | None = None,
+    apps_service: AppsService | None = None,
+    preview_service: PreviewService | None = None,
+) -> web.Application:
+    effective_config = config or CONFIG
+    app = web.Application(client_max_size=16 * 1024 * 1024)
+    app["config"] = effective_config
+    app["expected_credentials"] = expected_basic_credentials(
+        effective_config.password
+    )
+    app["status_service"] = status_service or StatusService()
+    resolved_apps_service = apps_service or AppsService(
+        workspace_root=effective_config.workspace_root,
+        router_port=effective_config.listen_port,
+    )
+    app["apps_service"] = resolved_apps_service
+    app["preview_service"] = preview_service or PreviewService(
+        resolved_apps_service,
+        router_port=effective_config.listen_port,
+    )
+    app["project_locks"] = {}
+    app.router.add_route("*", "/{tail:.*}", handle)
+    app.on_startup.append(session_startup)
+    app.on_cleanup.append(session_cleanup)
+    return app
+
+
+def main() -> None:
+    logging.basicConfig(
+        level=logging.INFO,
+        stream=sys.stderr,
+        format="[terminal-router] %(levelname)s %(message)s",
+    )
+    LOGGER.info(
+        "listening on %s:%s (shell=%s, agy=%s, database=%s)",
+        LISTEN_HOST,
+        LISTEN_PORT,
+        SHELL_BACKEND,
+        AGY_BACKEND,
+        PGADMIN_BACKEND,
+    )
+    web.run_app(
+        create_app(),
+        host=LISTEN_HOST,
+        port=LISTEN_PORT,
+        access_log=None,
+        print=None,
+    )
+
+
+if __name__ == "__main__":
+    main()

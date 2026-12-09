@@ -1,0 +1,7 @@
+{
+  // Reference tables and copy-paste command blocks are intentionally wide.
+  // Every other markdownlint rule stays enabled.
+  "config": {
+    "MD013": false
+  }
+}

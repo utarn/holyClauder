@@ -1,0 +1,88 @@
+name: Publish Debian dev base image
+
+# Publishes registry2.zarimpun.com/ddmt/debian-dev, the prebuilt Debian build
+# layer (apt build dependencies + tmux 3.8) consumed by the app Dockerfile.
+#
+# The tag is the Debian point release (major.minor, currently 12.15). A daily
+# schedule checks the upstream base; scripts/publish-debian-dev.mjs skips the
+# build when the tag already exists, so an unchanged point release is a no-op.
+# Manual dispatch can force a rebuild.
+#
+# Required repository secrets:
+#   REGISTRY_USERNAME  registry2.zarimpun.com account with push access.
+#   REGISTRY_PASSWORD  password or access token for that account.
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Rebuild even when the Debian point-release tag exists"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: holygravity-debian-dev-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: registry2.zarimpun.com
+  IMAGE_NAME: registry2.zarimpun.com/ddmt/debian-dev
+
+jobs:
+  publish:
+    name: build, verify, and push linux/amd64
+    runs-on: holygravity-linux
+    timeout-minutes: 60
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify native linux/amd64
+        shell: bash
+        run: test "$(uname -m)" = x86_64
+
+      - name: Isolate Docker credentials
+        shell: bash
+        run: echo "DOCKER_CONFIG=${RUNNER_TEMP}/docker-config" >> "$GITHUB_ENV"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          # Stable name + keep-state persist the BuildKit state volume across
+          # runs on the self-hosted runner, so the Dockerfile's cache mounts
+          # survive between scheduled rebuilds.
+          name: holygravity-linux
+          keep-state: true
+
+      - name: Log in to the internal registry
+        shell: bash
+        env:
+          REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${REGISTRY_USERNAME:?missing REGISTRY_USERNAME secret}"
+          : "${REGISTRY_PASSWORD:?missing REGISTRY_PASSWORD secret}"
+          printf '%s' "$REGISTRY_PASSWORD" | docker login "$REGISTRY" \
+            --username "$REGISTRY_USERNAME" --password-stdin
+
+      - name: Publish Debian dev base
+        shell: bash
+        env:
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "${FORCE:-false}" = "true" ]; then args+=(--force); fi
+          node scripts/publish-debian-dev.mjs --image "$IMAGE_NAME" "${args[@]}"

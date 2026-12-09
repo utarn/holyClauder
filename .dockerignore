@@ -1,0 +1,36 @@
+# Git
+.git
+.gitignore
+.gitattributes
+
+# Agent and documentation files (not needed to build the image)
+.claude/
+docs/
+tests/
+README.md
+LICENSE
+
+# Runtime data that must never enter the build context
+data/
+workspace/
+release-evidence/
+*.log
+*.pid
+
+# Environment and credentials
+.env
+.env.*
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*~
+*.swp
+*.swo
+
+# Python / Node caches
+__pycache__/
+*.py[cod]
+node_modules/

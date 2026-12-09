@@ -1,0 +1,303 @@
+#!/usr/bin/env python3
+"""HolyGravity Time Machine checkpoint CLI (ADR-0003).
+
+Usage:
+    hg-checkpoint [--dir PATH] [--json] <command> [options]
+
+Commands:
+    status                    Show checkpoint status, unsaved changes, and undo/redo readiness
+    init                      Initialize Git on main with safe .gitignore defaults
+    save [MESSAGE...]         Save a named checkpoint (auto-initializes if needed)
+    list [--limit N]          List recent checkpoints
+    undo [--to SHA]           Non-destructively undo dirty edits or restore an earlier checkpoint
+    redo                      Restore the latest undo safety snapshot
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from typing import Any
+
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+from holygravity_router.checkpoints import (
+    DEFAULT_LIST_LIMIT,
+    CheckpointError,
+    checkpoint_init,
+    checkpoint_list,
+    checkpoint_redo,
+    checkpoint_save,
+    checkpoint_status,
+    checkpoint_undo,
+)
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument(
+        "--dir",
+        dest="project_dir",
+        default=argparse.SUPPRESS,
+        help="Target project directory (default: current working directory)",
+    )
+    common.add_argument(
+        "--json",
+        dest="json_output",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Emit machine-readable JSON output",
+    )
+
+    parser = argparse.ArgumentParser(
+        prog="hg-checkpoint",
+        description="Git-backed Time Machine checkpoints with non-destructive undo and redo.",
+    )
+    parser.add_argument(
+        "--dir",
+        dest="project_dir",
+        default=None,
+        help="Target project directory (default: current working directory)",
+    )
+    parser.add_argument(
+        "--json",
+        dest="json_output",
+        action="store_true",
+        default=False,
+        help="Emit machine-readable JSON output",
+    )
+
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    subparsers.add_parser(
+        "status",
+        parents=[common],
+        help="Show checkpoint status and undo/redo availability",
+    )
+    subparsers.add_parser(
+        "init",
+        parents=[common],
+        help="Initialize checkpoints on branch main with safe .gitignore defaults",
+    )
+
+    save_parser = subparsers.add_parser(
+        "save",
+        parents=[common],
+        help="Save a named checkpoint (auto-initializes Git if needed)",
+    )
+    save_parser.add_argument(
+        "-m",
+        "--message",
+        dest="message_flag",
+        default=None,
+        help="Description for this checkpoint",
+    )
+    save_parser.add_argument(
+        "message_words",
+        nargs="*",
+        help="Optional description for this checkpoint",
+    )
+
+    list_parser = subparsers.add_parser(
+        "list",
+        parents=[common],
+        help="List recent checkpoints",
+    )
+    list_parser.add_argument(
+        "--limit",
+        type=int,
+        default=DEFAULT_LIST_LIMIT,
+        help=f"Maximum checkpoints to show (default: {DEFAULT_LIST_LIMIT})",
+    )
+
+    undo_parser = subparsers.add_parser(
+        "undo",
+        parents=[common],
+        help="Non-destructively undo unsaved edits or restore an earlier checkpoint",
+    )
+    undo_parser.add_argument(
+        "--to",
+        dest="to_sha",
+        default=None,
+        help="Restore a specific earlier checkpoint by ID",
+    )
+
+    subparsers.add_parser(
+        "redo",
+        parents=[common],
+        help="Restore the most recent pre-undo safety snapshot",
+    )
+
+    return parser
+
+
+def _format_human(result: dict[str, Any]) -> str:
+    action = result.get("action")
+
+    if action == "init":
+        lines = []
+        if result.get("initialized"):
+            lines.append(
+                f"Initialized checkpoints in {result['repo_root']} (branch {result.get('branch') or 'main'})."
+            )
+        else:
+            lines.append(f"Checkpoints already initialized in {result['repo_root']}.")
+        if result.get("gitignore_created"):
+            lines.append("Created safe default .gitignore.")
+        elif result.get("gitignore_added"):
+            lines.append(
+                f"Added {len(result['gitignore_added'])} safe default rule(s) to .gitignore."
+            )
+        if result.get("fallback_identity_applied"):
+            lines.append("Configured local committer fallback identity for this project.")
+        return "\n".join(lines)
+
+    if action == "status":
+        if not result.get("initialized"):
+            return (
+                f"Project: {result['path']}\n"
+                "Checkpoints: not initialized yet (run 'checkpoint' to save your first restore point)."
+            )
+        lines = [f"Project: {result['repo_root']}"]
+        dirty_count = int(result.get("dirty_count") or 0)
+        if dirty_count > 0:
+            lines.append(f"Working files: {dirty_count} unsaved change(s)")
+        else:
+            lines.append("Working files: clean (all changes saved)")
+        latest = result.get("latest_checkpoint")
+        if latest:
+            lines.append(
+                f"Latest checkpoint: {latest['short_sha']} ({latest['timestamp']}) — {latest['message']}"
+            )
+        else:
+            lines.append("Latest checkpoint: none saved yet")
+        lines.append(
+            f"Undo available: {'yes' if result.get('can_undo') else 'no'} | "
+            f"Redo available: {'yes' if result.get('can_redo') else 'no'}"
+        )
+        return "\n".join(lines)
+
+    if action == "save":
+        lines = []
+        if result.get("auto_initialized"):
+            lines.append(
+                f"Initialized checkpoints in {result['repo_root']} with safe .gitignore defaults."
+            )
+        ignored = result.get("ignored_secrets") or []
+        if ignored:
+            lines.append(
+                f"Protected secret file(s) via .gitignore (not saved): {', '.join(ignored)}"
+            )
+        cp = result.get("checkpoint")
+        if result.get("created") and cp:
+            lines.append(f"Saved checkpoint {cp['short_sha']}: {cp['message']}")
+        else:
+            lines.append("No changes to save — your project already matches the latest checkpoint.")
+        return "\n".join(lines)
+
+    if action == "list":
+        checkpoints = result.get("checkpoints") or []
+        if not checkpoints:
+            return "No checkpoints saved yet."
+        lines = [
+            f"{cp['short_sha']}  {cp['timestamp']}  {cp['message']}"
+            for cp in checkpoints
+        ]
+        total = int(result.get("total") or len(checkpoints))
+        if total > len(checkpoints):
+            lines.append(f"... showing {len(checkpoints)} of {total} checkpoints")
+        return "\n".join(lines)
+
+    if action == "undo":
+        lines = []
+        ignored = result.get("ignored_secrets") or []
+        if ignored:
+            lines.append(
+                f"Protected secret file(s) via .gitignore: {', '.join(ignored)}"
+            )
+        restored = result.get("restored_to") or {}
+        mode = result.get("mode")
+        if not result.get("changed"):
+            lines.append(
+                f"Project is already at checkpoint {restored.get('short_sha', '')} — {restored.get('message', '')}."
+            )
+        elif mode == "dirty_restore_head":
+            lines.append(
+                f"Restored unsaved changes back to checkpoint {restored.get('short_sha', '')} — {restored.get('message', '')}."
+            )
+            lines.append(
+                "Your previous unsaved work was backed up safely; run 'hg-checkpoint redo' to bring it back."
+            )
+        else:
+            cp = result.get("checkpoint") or {}
+            lines.append(
+                f"Restored project to {restored.get('short_sha', '')} — {restored.get('message', '')} (saved as {cp.get('short_sha', '')})."
+            )
+            lines.append(
+                "Previous state was backed up safely; run 'hg-checkpoint redo' to bring it back."
+            )
+        return "\n".join(lines)
+
+    if action == "redo":
+        cp = result.get("checkpoint") or {}
+        if result.get("created"):
+            return f"Restored previous state as checkpoint {cp.get('short_sha', '')}: {cp.get('message', '')}"
+        return f"Redo completed (project matches {cp.get('short_sha', '')})."
+
+    return json.dumps(result)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    target_dir = args.project_dir if args.project_dir is not None else os.getcwd()
+    json_output = bool(args.json_output)
+
+    try:
+        if args.command == "status":
+            result = checkpoint_status(target_dir)
+        elif args.command == "init":
+            result = checkpoint_init(target_dir)
+        elif args.command == "save":
+            if args.message_flag is not None:
+                msg = args.message_flag
+            elif args.message_words:
+                msg = " ".join(args.message_words)
+            else:
+                msg = None
+            result = checkpoint_save(target_dir, msg)
+        elif args.command == "list":
+            result = checkpoint_list(target_dir, limit=args.limit)
+        elif args.command == "undo":
+            result = checkpoint_undo(target_dir, to_sha=args.to_sha)
+        elif args.command == "redo":
+            result = checkpoint_redo(target_dir)
+        else:  # pragma: no cover - argparse enforces required subcommand
+            raise CheckpointError(f"Unknown command: {args.command}", code="unknown_command")
+    except CheckpointError as exc:
+        if json_output:
+            print(
+                json.dumps(
+                    {
+                        "ok": False,
+                        "code": exc.code,
+                        "error": str(exc),
+                    }
+                )
+            )
+        else:
+            print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    if json_output:
+        print(json.dumps(result))
+    else:
+        print(_format_human(result))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

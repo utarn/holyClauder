@@ -1,0 +1,35 @@
+# HolyGravity runtime data and local state
+.claude/worktrees/
+data/
+workspace/
+!workspace/.gitkeep
+
+# Environment files with secrets (never commit a real .env)
+.env
+.env.*
+!.env.example
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*~
+*.swp
+*.swo
+
+# Node / Python caches
+node_modules/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Docker local artifacts
+docker-compose.override.yaml
+docker-compose.override.yml
+*.pid
+*.log
+
+# Release verification evidence (reports and suite logs)
+release-evidence/

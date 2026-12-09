@@ -1,0 +1,46 @@
+# syntax=docker/dockerfile:1
+# HolyGravity Debian build base: apt build dependencies, document/PDF tooling,
+# and tmux 3.8. Rebuilt only when Debian's point release changes.
+ARG DEBIAN_BASE=debian:12
+FROM --platform=linux/amd64 ${DEBIAN_BASE}
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    HOLYGRAVITY_DOWNLOAD_CACHE=/var/cache/holygravity/downloads
+
+ARG TMUX_VERSION=3.8
+ARG TMUX_SHA256=e79c699c7e949dccd0a4a125e17b8d1261e311b16979dbc8eb34542f3966d82e
+ARG DEBIAN_VERSION=unknown
+
+RUN --mount=type=cache,id=holygravity-apt-debian-dev,target=/var/cache/apt,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean \
+    && apt-get update && apt-get install -y --no-install-recommends \
+    -o APT::Keep-Downloaded-Packages=true \
+    ca-certificates curl jq xz-utils bison build-essential libevent-dev libncurses-dev pkg-config \
+    cmake libwebsockets-dev libuv1-dev libjson-c-dev zlib1g-dev libssl-dev \
+    poppler-utils qpdf mupdf-tools gnupg openssl \
+    catdoc antiword docx2txt xlsx2csv odt2txt \
+    python3-pypdf2 python3-pypdf python3-pdfminer python3-openpyxl python3-docx \
+    python3-xlrd python3-olefile python3-xlsxwriter python3-odf python3-msoffcrypto-tool \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --chmod=0755 scripts/download.sh /usr/local/bin/download.sh
+
+RUN --mount=type=cache,target=/var/cache/holygravity,sharing=locked \
+    set -eux; \
+    download.sh \
+      "https://github.com/tmux/tmux/releases/download/${TMUX_VERSION}/tmux-${TMUX_VERSION}.tar.gz" \
+      "$TMUX_SHA256" /tmp/tmux.tar.gz; \
+    mkdir -p /tmp/tmux-src; \
+    tar -xzf /tmp/tmux.tar.gz -C /tmp/tmux-src --strip-components=1; \
+    cd /tmp/tmux-src; \
+    ./configure --prefix=/usr/local; \
+    make -j"$(nproc)"; \
+    make install; \
+    strip /usr/local/bin/tmux; \
+    test "$(/usr/local/bin/tmux -V)" = "tmux ${TMUX_VERSION}"; \
+    rm -rf /tmp/tmux-src /tmp/tmux.tar.gz
+
+LABEL org.opencontainers.image.title="HolyGravity Debian dev base" \
+      org.opencontainers.image.description="Debian build base for HolyGravity" \
+      org.opencontainers.image.version="${DEBIAN_VERSION}" \
+      com.holygravity.tmux.version="${TMUX_VERSION}"

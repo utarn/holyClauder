@@ -1,0 +1,726 @@
+"""Tests for the Running Apps detector API (GET /api/apps)."""
+from __future__ import annotations
+
+import asyncio
+import base64
+import importlib.util
+import ipaddress
+import json
+import os
+import stat
+import struct
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = REPO_ROOT / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from holygravity_router.apps import (  # noqa: E402
+    APPS_CACHE_TTL_SECONDS,
+    AppsService,
+    DetectedApp,
+    detect_in_container_apps,
+    detect_sibling_apps,
+    parse_docker_containers_json,
+    parse_proc_net_tcp,
+)
+from holygravity_router.config import RouterConfig  # noqa: E402
+from holygravity_router.routing import is_apps_api_path  # noqa: E402
+
+try:
+    import aiohttp
+    from aiohttp import ClientSession, web
+
+    HAS_AIOHTTP = True
+except ImportError:
+    HAS_AIOHTTP = False
+
+
+def _basic_header(password: str) -> str:
+    token = base64.b64encode(f":{password}".encode("utf-8")).decode("ascii")
+    return f"Basic {token}"
+
+
+def _encode_proc_ipv4(ip_str: str) -> str:
+    packed = ipaddress.IPv4Address(ip_str).packed
+    word = struct.unpack("=I", packed)[0]
+    return f"{word:08X}"
+
+
+def _encode_proc_ipv6(ip_str: str) -> str:
+    packed = ipaddress.IPv6Address(ip_str).packed
+    words = struct.unpack("=4I", packed)
+    return "".join(f"{w:08X}" for w in words)
+
+
+def _proc_tcp_line(
+    sl: int,
+    ip_str: str,
+    port: int,
+    *,
+    ipv6: bool = False,
+    state: int = 0x0A,
+    uid: int = 1000,
+    inode: int = 10001,
+) -> str:
+    ip_hex = _encode_proc_ipv6(ip_str) if ipv6 else _encode_proc_ipv4(ip_str)
+    rem_hex = ("0" * 32) if ipv6 else ("0" * 8)
+    return (
+        f"  {sl}: {ip_hex}:{port:04X} {rem_hex}:0000 {state:02X} "
+        f"00000000:00000000 00:00000000 00000000  {uid}  0 {inode} 1 00000000 100 0 0 10 0"
+    )
+
+
+def _create_fake_pid(
+    proc_root: Path,
+    pid: int,
+    *,
+    inodes: list[int],
+    argv: list[str],
+    comm: str,
+    cwd: str,
+) -> None:
+    pid_dir = proc_root / str(pid)
+    fd_dir = pid_dir / "fd"
+    fd_dir.mkdir(parents=True, exist_ok=True)
+    for idx, inode in enumerate(inodes, start=3):
+        os.symlink(f"socket:[{inode}]", fd_dir / str(idx))
+    (pid_dir / "cmdline").write_bytes(b"\x00".join(a.encode("utf-8") for a in argv) + b"\x00")
+    (pid_dir / "comm").write_text(f"{comm}\n", encoding="utf-8")
+    os.symlink(cwd, pid_dir / "cwd")
+
+
+class TestInContainerDetector(unittest.TestCase):
+    def test_parses_ipv4_ipv6_dual_stack_labels_projects_and_excludes_reserved_and_db_ports(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory(prefix="hg-proc-test-") as tmp:
+            proc_root = Path(tmp) / "proc"
+            (proc_root / "net").mkdir(parents=True)
+
+            tcp4_lines = [
+                "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode",
+                # Included: IPv4 Vite dev server (dual-stack with tcp6 below)
+                _proc_tcp_line(0, "0.0.0.0", 5173, uid=1000, inode=20001),
+                # Included: IPv4-only Python uvicorn server on 127.0.0.1
+                _proc_tcp_line(1, "127.0.0.1", 8000, uid=1000, inode=20002),
+                # Excluded: non-LISTEN (ESTABLISHED = 01)
+                _proc_tcp_line(2, "127.0.0.1", 8080, state=0x01, uid=1000, inode=20003),
+                # Excluded: root-owned process (uid=0)
+                _proc_tcp_line(3, "0.0.0.0", 8081, uid=0, inode=20004),
+                # Excluded: reserved core ports (22, 7681, 7682, 7683)
+                _proc_tcp_line(4, "0.0.0.0", 22, uid=1000, inode=20005),
+                _proc_tcp_line(5, "0.0.0.0", 7681, uid=1000, inode=20006),
+                _proc_tcp_line(6, "127.0.0.1", 7682, uid=1000, inode=20007),
+                _proc_tcp_line(7, "127.0.0.1", 7683, uid=1000, inode=20008),
+                # Excluded: common DB/debug ports
+                _proc_tcp_line(8, "127.0.0.1", 5432, uid=1000, inode=20009),
+                _proc_tcp_line(9, "127.0.0.1", 3306, uid=1000, inode=20010),
+                _proc_tcp_line(10, "127.0.0.1", 6379, uid=1000, inode=20011),
+                _proc_tcp_line(11, "127.0.0.1", 27017, uid=1000, inode=20012),
+                _proc_tcp_line(12, "127.0.0.1", 5672, uid=1000, inode=20013),
+                _proc_tcp_line(13, "127.0.0.1", 9229, uid=1000, inode=20014),
+            ]
+            tcp6_lines = [
+                "  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode",
+                # Dual-stack partner for port 5173
+                _proc_tcp_line(0, "::", 5173, ipv6=True, uid=1000, inode=20021),
+                # IPv6-only loopback server on [::1]:4321
+                _proc_tcp_line(1, "::1", 4321, ipv6=True, uid=1000, inode=20022),
+                # IPv4-mapped IPv6 server (::ffff:127.0.0.1:3000)
+                _proc_tcp_line(2, "::ffff:127.0.0.1", 3000, ipv6=True, uid=1000, inode=20023),
+                # IPv6 wildcard server on [::]:3001 (no tcp4 entry)
+                _proc_tcp_line(3, "::", 3001, ipv6=True, uid=1000, inode=20024),
+                # Excluded DB port on IPv6
+                _proc_tcp_line(4, "::1", 6379, ipv6=True, uid=1000, inode=20025),
+            ]
+
+            (proc_root / "net" / "tcp").write_text("\n".join(tcp4_lines) + "\n", encoding="utf-8")
+            (proc_root / "net" / "tcp6").write_text("\n".join(tcp6_lines) + "\n", encoding="utf-8")
+
+            # Fake /proc/<pid> entries (including secret CLI flags that must NEVER leak!)
+            _create_fake_pid(
+                proc_root,
+                101,
+                inodes=[20001, 20021],
+                argv=[
+                    "/usr/local/bin/node",
+                    "/workspace/todo-web/node_modules/.bin/vite",
+                    "--host",
+                    "0.0.0.0",
+                    "--secret-token=TOP_SECRET_123",
+                ],
+                comm="node",
+                cwd="/workspace/todo-web",
+            )
+            _create_fake_pid(
+                proc_root,
+                102,
+                inodes=[20002],
+                argv=["python3", "-m", "uvicorn", "app.main:app", "--port", "8000"],
+                comm="python3",
+                cwd="/workspace/api-backend/src",
+            )
+            _create_fake_pid(
+                proc_root,
+                103,
+                inodes=[20022],
+                argv=["node", "/workspace/astro-blog/node_modules/.bin/astro", "dev"],
+                comm="node",
+                cwd="/workspace/astro-blog",
+            )
+            _create_fake_pid(
+                proc_root,
+                104,
+                inodes=[20023],
+                argv=["node", "/workspace/shop/node_modules/next/dist/bin/next", "dev"],
+                comm="node",
+                cwd="/workspace",
+            )
+            _create_fake_pid(
+                proc_root,
+                105,
+                inodes=[20024],
+                argv=["python3", "-m", "http.server", "3001"],
+                comm="python3",
+                cwd="/workspace/.uploads",
+            )
+
+            apps = detect_in_container_apps(
+                proc_root=proc_root,
+                workspace_root="/workspace",
+                owner_uid=1000,
+            )
+
+            by_port = {a.port: a for a in apps}
+            self.assertEqual(sorted(by_port.keys()), [3000, 3001, 4321, 5173, 8000])
+
+            # 5173: dual-stack Vite in /workspace/todo-web, zero secret leakage
+            vite = by_port[5173]
+            self.assertEqual(vite.source, "container")
+            self.assertEqual(vite.family, "dual")
+            self.assertEqual(vite.target_host, "127.0.0.1")
+            self.assertFalse(vite.ipv6_only)
+            self.assertEqual(vite.project, "todo-web")
+            self.assertEqual(vite.process, "vite")
+            self.assertEqual(vite.label, "todo-web (vite)")
+            self.assertEqual(vite.preview_url, "/preview/5173/")
+            self.assertEqual(vite.studio_url, "/studio?port=5173")
+            self.assertEqual(vite.direct_url, "http://127.0.0.1:5173")
+            self.assertNotIn("TOP_SECRET_123", json.dumps(vite.to_public_dict()))
+
+            # 8000: IPv4-only uvicorn in /workspace/api-backend/src -> project api-backend
+            api = by_port[8000]
+            self.assertEqual(api.family, "ipv4")
+            self.assertEqual(api.target_host, "127.0.0.1")
+            self.assertEqual(api.project, "api-backend")
+            self.assertEqual(api.process, "uvicorn")
+            self.assertEqual(api.label, "api-backend (uvicorn)")
+
+            # 4321: IPv6-only loopback [::1] Astro dev server
+            astro = by_port[4321]
+            self.assertEqual(astro.family, "ipv6")
+            self.assertEqual(astro.bind, "::1")
+            self.assertEqual(astro.target_host, "::1")
+            self.assertTrue(astro.ipv6_only)
+            self.assertEqual(astro.project, "astro-blog")
+            self.assertEqual(astro.process, "astro")
+            self.assertEqual(astro.label, "astro-blog (astro)")
+            self.assertTrue(astro.to_public_dict().get("ipv6_only"))
+
+            # 3000: IPv4-mapped IPv6 ::ffff:127.0.0.1 -> treated as ipv4, project from script argv
+            nextjs = by_port[3000]
+            self.assertEqual(nextjs.family, "ipv4")
+            self.assertEqual(nextjs.target_host, "127.0.0.1")
+            self.assertEqual(nextjs.project, "shop")
+            self.assertEqual(nextjs.process, "next")
+            self.assertEqual(nextjs.label, "shop (next)")
+
+            # 3001: IPv6 wildcard [::] in hidden .uploads dir -> project is None, process http.server
+            py_srv = by_port[3001]
+            self.assertEqual(py_srv.family, "ipv6")
+            self.assertEqual(py_srv.bind, "::")
+            self.assertEqual(py_srv.target_host, "::1")
+            self.assertIsNone(py_srv.project)
+            self.assertEqual(py_srv.process, "http.server")
+            self.assertEqual(py_srv.label, "http.server")
+
+    def test_parse_proc_net_tcp_handles_malformed_lines_cleanly(self) -> None:
+        garbage = "\n".join(
+            [
+                "sl local_address rem_address st",
+                "short line",
+                "0: ZZZZZZZZ:1435 00000000:0000 0A 0:0 0:0 0 1000 0 12345",
+                "1: 0100007F:ZZZZ 00000000:0000 0A 0:0 0:0 0 1000 0 12345",
+                "2: 0100007F:1435 00000000:0000 ZZ 0:0 0:0 0 1000 0 12345",
+                "3: 0100007F:1435 00000000:0000 0A 0:0 0:0 0 1000 0 0",
+            ]
+        )
+        self.assertEqual(parse_proc_net_tcp(garbage, ipv6=False, owner_uid=1000), [])
+
+
+class TestSiblingDockerDetector(unittest.TestCase):
+    def test_parse_docker_containers_excludes_core_stack_and_db_brokers_and_deduplicates_ports(
+        self,
+    ) -> None:
+        containers = [
+            # Excluded: HolyGravity core container itself
+            {
+                "Id": "aaaa11112222333344445555",
+                "Names": ["/holygravity"],
+                "Image": "holygravity:local",
+                "State": "running",
+                "Labels": {
+                    "com.docker.compose.project": "holygravity",
+                    "com.docker.compose.service": "holygravity",
+                },
+                "Ports": [
+                    {"IP": "127.0.0.1", "PrivatePort": 7681, "PublicPort": 7681, "Type": "tcp"},
+                    {"IP": "127.0.0.1", "PrivatePort": 3000, "PublicPort": 3000, "Type": "tcp"},
+                ],
+            },
+            # Excluded: core postgres
+            {
+                "Id": "bbbb11112222333344445555",
+                "Names": ["/holygravity-postgres-1"],
+                "Image": "postgres:19.0-trixie",
+                "State": "running",
+                "Labels": {
+                    "com.docker.compose.project": "holygravity",
+                    "com.docker.compose.service": "postgres",
+                },
+                "Ports": [
+                    {"IP": "127.0.0.1", "PrivatePort": 5432, "PublicPort": 5432, "Type": "tcp"}
+                ],
+            },
+            # Excluded: core pgadmin
+            {
+                "Id": "cccc11112222333344445555",
+                "Names": ["/holygravity-pgadmin-1"],
+                "Image": "dpage/pgadmin4:9.12",
+                "State": "running",
+                "Labels": {
+                    "com.docker.compose.project": "holygravity",
+                    "com.docker.compose.service": "pgadmin",
+                },
+                "Ports": [
+                    {"IP": "127.0.0.1", "PrivatePort": 80, "PublicPort": 5050, "Type": "tcp"}
+                ],
+            },
+            # Excluded: sibling app's own Redis cache (even if named "cache" via image)
+            {
+                "Id": "dddd11112222333344445555",
+                "Names": ["/shop-cache-1"],
+                "Image": "redis:7-alpine",
+                "State": "running",
+                "Labels": {
+                    "com.docker.compose.project": "shop",
+                    "com.docker.compose.service": "cache",
+                },
+                "Ports": [
+                    {"IP": "127.0.0.1", "PrivatePort": 6379, "PublicPort": 16379, "Type": "tcp"}
+                ],
+            },
+            # Excluded: sibling app's RabbitMQ broker
+            {
+                "Id": "eeee11112222333344445555",
+                "Names": ["/shop-mq-1"],
+                "Image": "rabbitmq:3-management",
+                "State": "running",
+                "Labels": {
+                    "com.docker.compose.project": "shop",
+                    "com.docker.compose.service": "rabbitmq",
+                },
+                "Ports": [
+                    {"IP": "127.0.0.1", "PrivatePort": 15672, "PublicPort": 15672, "Type": "tcp"}
+                ],
+            },
+            # Included: sibling web app with duplicate IPv4 + IPv6 entries, UDP, and unpublished port
+            {
+                "Id": "ffff11112222333344445555",
+                "Names": ["/shop-web-1"],
+                "Image": "shop-web:latest",
+                "State": "running",
+                "Labels": {
+                    "com.docker.compose.project": "shop",
+                    "com.docker.compose.service": "web",
+                },
+                "NetworkSettings": {
+                    "Networks": {
+                        "shop_default": {"IPAddress": "172.25.0.4"},
+                        "holygravity-preview": {"IPAddress": "172.26.0.2"},
+                    }
+                },
+                "Ports": [
+                    {"IP": "0.0.0.0", "PrivatePort": 3000, "PublicPort": 9000, "Type": "tcp"},
+                    {"IP": "::", "PrivatePort": 3000, "PublicPort": 9000, "Type": "tcp"},
+                    {"IP": "0.0.0.0", "PrivatePort": 3000, "PublicPort": 9000, "Type": "udp"},
+                    {"PrivatePort": 9001, "Type": "tcp"},  # unpublished
+                    {"IP": "127.0.0.1", "PrivatePort": 9229, "PublicPort": 9229, "Type": "tcp"},  # debug port
+                ],
+            },
+            # Included: sibling IPv6-only loopback web app without compose labels
+            {
+                "Id": "1111aaaa2222bbbb3333cccc",
+                "Names": ["/my-dashboard"],
+                "Image": "nginx:1.27-alpine",
+                "State": "running",
+                "Labels": {},
+                "NetworkSettings": {
+                    "Networks": {
+                        "bridge": {"IPAddress": "172.17.0.9"},
+                    }
+                },
+                "Ports": [
+                    {"IP": "::1", "PrivatePort": 80, "PublicPort": 9080, "Type": "tcp"},
+                ],
+            },
+        ]
+
+        apps = parse_docker_containers_json(
+            containers,
+            self_hostname="aaaa11112222",
+            self_container_name="holygravity",
+        )
+        self.assertEqual(len(apps), 2)
+
+        by_port = {a.port: a for a in apps}
+        web_app = by_port[9000]
+        self.assertEqual(web_app.source, "docker")
+        self.assertEqual(web_app.family, "dual")
+        self.assertEqual(web_app.label, "shop (web)")
+        self.assertEqual(web_app.project, "shop")
+        self.assertEqual(web_app.service, "web")
+        self.assertEqual(web_app.container_name, "shop-web-1")
+        self.assertEqual(web_app.private_port, 3000)
+        self.assertEqual(web_app.public_port, 9000)
+        self.assertEqual(web_app.preview_url, "/preview/9000/")
+        self.assertEqual(web_app.studio_url, "/studio?port=9000")
+        self.assertEqual(web_app.direct_url, "http://127.0.0.1:9000")
+        # Internal networks are retained on DetectedApp for #50, not leaked in public dict
+        self.assertEqual(web_app.networks.get("holygravity-preview"), "172.26.0.2")
+        self.assertNotIn("networks", web_app.to_public_dict())
+
+        dash_app = by_port[9080]
+        self.assertEqual(dash_app.source, "docker")
+        self.assertEqual(dash_app.family, "ipv6")
+        self.assertEqual(dash_app.label, "my-dashboard")
+        self.assertEqual(dash_app.direct_url, "http://[::1]:9080")
+
+    @unittest.skipUnless(HAS_AIOHTTP, "aiohttp not installed")
+    def test_detect_sibling_apps_over_real_unix_socket_and_graceful_degradation(
+        self,
+    ) -> None:
+        async def scenario() -> None:
+            with tempfile.TemporaryDirectory(prefix="hg-dockersock-") as tmp:
+                # 1. Missing socket -> graceful empty list, status="unmounted"
+                missing = str(Path(tmp) / "does-not-exist.sock")
+                apps_missing, status_missing = await detect_sibling_apps(
+                    env={}, default_socket=missing
+                )
+                self.assertEqual(apps_missing, [])
+                self.assertEqual(status_missing, "unmounted")
+
+                # 2. Regular file instead of socket -> graceful empty list, status="error"
+                reg_file = Path(tmp) / "not-a-sock"
+                reg_file.write_text("hi", encoding="utf-8")
+                apps_reg, status_reg = await detect_sibling_apps(
+                    env={"DOCKER_HOST": f"unix://{reg_file}"}
+                )
+                self.assertEqual(apps_reg, [])
+                self.assertEqual(status_reg, "error")
+
+                # 3. External TCP DOCKER_HOST -> graceful empty list, status="external_host"
+                apps_ext, status_ext = await detect_sibling_apps(
+                    env={"DOCKER_HOST": "tcp://192.0.2.10:2375"}
+                )
+                self.assertEqual(apps_ext, [])
+                self.assertEqual(status_ext, "external_host")
+
+                # 4. Real Unix socket serving GET /containers/json
+                sock_path = str(Path(tmp) / "docker.sock")
+                requested_paths: list[str] = []
+
+                async def containers_handler(request: web.Request) -> web.Response:
+                    requested_paths.append(request.raw_path)
+                    return web.json_response(
+                        [
+                            {
+                                "Id": "9999000011112222",
+                                "Names": ["/demo-frontend-1"],
+                                "Image": "demo-frontend:dev",
+                                "State": "running",
+                                "Labels": {
+                                    "com.docker.compose.project": "demo",
+                                    "com.docker.compose.service": "frontend",
+                                },
+                                "Ports": [
+                                    {
+                                        "IP": "127.0.0.1",
+                                        "PrivatePort": 5173,
+                                        "PublicPort": 9100,
+                                        "Type": "tcp",
+                                    },
+                                    {
+                                        "IP": "::1",
+                                        "PrivatePort": 5173,
+                                        "PublicPort": 9100,
+                                        "Type": "tcp",
+                                    },
+                                ],
+                            }
+                        ]
+                    )
+
+                mock_docker = web.Application()
+                mock_docker.router.add_get("/containers/json", containers_handler)
+                runner = web.AppRunner(mock_docker)
+                await runner.setup()
+                site = web.UnixSite(runner, sock_path)
+                await site.start()
+                try:
+                    apps_ok, status_ok = await detect_sibling_apps(
+                        env={"DOCKER_HOST": f"unix://{sock_path}"}
+                    )
+                    self.assertEqual(status_ok, "ok")
+                    self.assertEqual(requested_paths, ["/containers/json"])
+                    self.assertEqual(len(apps_ok), 1)
+                    self.assertEqual(apps_ok[0].port, 9100)
+                    self.assertEqual(apps_ok[0].family, "dual")
+                    self.assertEqual(apps_ok[0].label, "demo (frontend)")
+
+                    # 5. Unreadable/unwritable socket (when non-root) -> permission_denied
+                    if os.geteuid() != 0:
+                        os.chmod(sock_path, 0o000)
+                        try:
+                            apps_perm, status_perm = await detect_sibling_apps(
+                                env={"DOCKER_HOST": f"unix://{sock_path}"}
+                            )
+                            self.assertEqual(apps_perm, [])
+                            self.assertEqual(status_perm, "permission_denied")
+                        finally:
+                            os.chmod(sock_path, stat.S_IRUSR | stat.S_IWUSR)
+                finally:
+                    await runner.cleanup()
+
+        asyncio.run(scenario())
+
+
+class TestAppsServiceAndHttpApi(unittest.TestCase):
+    def test_ttl_cache_single_flight_refresh_fault_isolation_and_port_lookup(
+        self,
+    ) -> None:
+        async def scenario() -> None:
+            self.assertEqual(APPS_CACHE_TTL_SECONDS, 2.0)
+            now_mono = [50.0]
+            counts = {"container": 0, "sibling": 0}
+            sibling_should_fail = [False]
+
+            def fake_container() -> list[DetectedApp]:
+                counts["container"] += 1
+                return [
+                    DetectedApp(
+                        port=5173,
+                        source="container",
+                        label="todo (vite)",
+                        family="ipv4",
+                        target_host="127.0.0.1",
+                        preview_url="/preview/5173/",
+                        studio_url="/studio?port=5173",
+                        direct_url="http://127.0.0.1:5173",
+                        project="todo",
+                        process="vite",
+                        bind="0.0.0.0",
+                    )
+                ]
+
+            async def fake_sibling() -> tuple[list[DetectedApp], str]:
+                counts["sibling"] += 1
+                await asyncio.sleep(0.03)
+                if sibling_should_fail[0]:
+                    raise RuntimeError("docker_socket_boom")
+                return (
+                    [
+                        DetectedApp(
+                            port=9000,
+                            source="docker",
+                            label="shop (web)",
+                            family="dual",
+                            target_host="127.0.0.1",
+                            preview_url="/preview/9000/",
+                            studio_url="/studio?port=9000",
+                            direct_url="http://127.0.0.1:9000",
+                            project="shop",
+                            service="web",
+                            container_id="abc123def456",
+                            container_name="shop-web-1",
+                            private_port=3000,
+                            public_port=9000,
+                            host_ip="127.0.0.1",
+                            networks={"holygravity-preview": "172.26.0.2"},
+                        )
+                    ],
+                    "ok",
+                )
+
+            service = AppsService(
+                container_detector=fake_container,
+                sibling_detector=fake_sibling,
+                ttl_seconds=APPS_CACHE_TTL_SECONDS,
+                clock=lambda: now_mono[0],
+            )
+
+            # Single-flight: concurrent calls execute detectors only once
+            r1, r2 = await asyncio.gather(service.get_apps(), service.get_apps())
+            self.assertEqual(r1, r2)
+            self.assertEqual(counts, {"container": 1, "sibling": 1})
+            self.assertTrue(r1["ok"])
+            self.assertTrue(r1["docker"]["available"])
+            self.assertEqual([a["port"] for a in r1["apps"]], [5173, 9000])
+
+            # Reusable lookup for /preview/<port>/ reuses cache
+            target = await service.find_app_by_port(9000)
+            self.assertIsNotNone(target)
+            assert target is not None
+            self.assertEqual(target.private_port, 3000)
+            self.assertEqual(target.networks.get("holygravity-preview"), "172.26.0.2")
+            self.assertEqual(counts, {"container": 1, "sibling": 1})
+            self.assertIsNone(await service.find_app_by_port(9999))
+
+            # Within 2s TTL -> still cached
+            now_mono[0] = 51.9
+            await service.get_apps()
+            self.assertEqual(counts, {"container": 1, "sibling": 1})
+
+            # Explicit refresh bypasses TTL immediately
+            await service.get_apps(refresh=True)
+            self.assertEqual(counts, {"container": 2, "sibling": 2})
+
+            # After 2s TTL expires -> re-detects; fault isolation preserves container apps
+            sibling_should_fail[0] = True
+            now_mono[0] = 54.5
+            r3 = await service.get_apps()
+            self.assertEqual(counts, {"container": 3, "sibling": 3})
+            self.assertFalse(r3["docker"]["available"])
+            self.assertEqual(r3["docker"]["status"], "error")
+            self.assertEqual([a["port"] for a in r3["apps"]], [5173])
+
+        asyncio.run(scenario())
+
+    @unittest.skipUnless(HAS_AIOHTTP, "aiohttp not installed")
+    def test_http_api_apps_auth_caching_refresh_and_methods(self) -> None:
+        self.assertTrue(is_apps_api_path("/api/apps"))
+        self.assertTrue(is_apps_api_path("/api/apps?refresh=1"))
+        self.assertFalse(is_apps_api_path("/api/apps/extra"))
+
+        async def scenario() -> None:
+            previous_pw = os.environ.get("TTYD_PASSWORD")
+            os.environ["TTYD_PASSWORD"] = "apps-pass"
+            try:
+                spec = importlib.util.spec_from_file_location(
+                    "terminal_router_apps_http_test",
+                    SCRIPTS_DIR / "terminal-router.py",
+                )
+                assert spec is not None and spec.loader is not None
+                router_mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(router_mod)
+            finally:
+                if previous_pw is None:
+                    os.environ.pop("TTYD_PASSWORD", None)
+                else:
+                    os.environ["TTYD_PASSWORD"] = previous_pw
+
+            detect_hits = 0
+
+            def fake_container() -> list[DetectedApp]:
+                nonlocal detect_hits
+                detect_hits += 1
+                return [
+                    DetectedApp(
+                        port=5173,
+                        source="container",
+                        label="vibe-app (vite)",
+                        family="ipv4",
+                        target_host="127.0.0.1",
+                        preview_url="/preview/5173/",
+                        studio_url="/studio?port=5173",
+                        direct_url="http://127.0.0.1:5173",
+                        project="vibe-app",
+                        process="vite",
+                        bind="0.0.0.0",
+                    )
+                ]
+
+            async def fake_sibling() -> tuple[list[DetectedApp], str]:
+                return [], "unmounted"
+
+            service = AppsService(
+                container_detector=fake_container,
+                sibling_detector=fake_sibling,
+                ttl_seconds=2.0,
+            )
+
+            cfg = RouterConfig(password=b"apps-pass")
+            app = router_mod.create_app(cfg, apps_service=service)
+            runner = web.AppRunner(app)
+            await runner.setup()
+            site = web.TCPSite(runner, "127.0.0.1", 0)
+            await site.start()
+            port = site._server.sockets[0].getsockname()[1]  # type: ignore[union-attr]
+            base_url = f"http://127.0.0.1:{port}"
+            auth = {"Authorization": _basic_header("apps-pass")}
+
+            try:
+                async with ClientSession() as client:
+                    # Unauthenticated -> 401
+                    async with client.get(base_url + "/api/apps") as resp:
+                        self.assertEqual(resp.status, 401)
+                        self.assertEqual(
+                            resp.headers.get("WWW-Authenticate"),
+                            'Basic realm="holygravity"',
+                        )
+
+                    # Authenticated GET -> 200 JSON, Cache-Control: no-store
+                    async with client.get(base_url + "/api/apps", headers=auth) as resp:
+                        self.assertEqual(resp.status, 200)
+                        self.assertEqual(resp.headers.get("Cache-Control"), "no-store")
+                        data = await resp.json()
+                        self.assertTrue(data["ok"])
+                        self.assertEqual(data["docker"]["status"], "unmounted")
+                        self.assertFalse(data["docker"]["available"])
+                        self.assertEqual(len(data["apps"]), 1)
+                        self.assertEqual(data["apps"][0]["port"], 5173)
+                        self.assertEqual(data["apps"][0]["label"], "vibe-app (vite)")
+                    self.assertEqual(detect_hits, 1)
+
+                    # Second GET hits 2s TTL cache
+                    async with client.get(base_url + "/api/apps", headers=auth) as resp:
+                        self.assertEqual(resp.status, 200)
+                    self.assertEqual(detect_hits, 1)
+
+                    # ?refresh=1 bypasses cache
+                    async with client.get(
+                        base_url + "/api/apps?refresh=1", headers=auth
+                    ) as resp:
+                        self.assertEqual(resp.status, 200)
+                    self.assertEqual(detect_hits, 2)
+
+                    # HEAD -> 200 empty; POST -> 405
+                    async with client.head(base_url + "/api/apps", headers=auth) as resp:
+                        self.assertEqual(resp.status, 200)
+                        self.assertEqual(await resp.read(), b"")
+                    async with client.post(base_url + "/api/apps", headers=auth) as resp:
+                        self.assertEqual(resp.status, 405)
+                        self.assertEqual(resp.headers.get("Allow"), "GET, HEAD")
+            finally:
+                await runner.cleanup()
+
+        asyncio.run(scenario())
+
+
+if __name__ == "__main__":
+    unittest.main()

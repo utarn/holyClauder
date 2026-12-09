@@ -1,0 +1,35 @@
+#!/command/with-contenv sh
+# shellcheck shell=sh
+# HolyGravity shell endpoint: ttyd-mobile 1.7.9 behind HTTP Basic auth.
+# Serves a login shell at /workspace as the non-root dev user. The public
+# router (terminal-router) exposes this at /shell on port 7681; this instance
+# only listens on loopback. s6 restarts it on crash.
+set -eu
+
+if [ -z "${TTYD_PASSWORD:-}" ]; then
+  echo "[terminal-shell] ERROR: TTYD_PASSWORD is empty; Compose defaults it to mdmt." >&2
+  exit 1
+fi
+
+# Files created through the terminal inherit this umask. They are still owned
+# by the mapped PUID/PGID because ttyd and its children run as dev.
+umask 0022
+
+export HOME=/home/dev
+export TERM=xterm-256color
+cd /workspace || exit 1
+
+# -W writable, -O reject cross-origin websockets, -m 4 cap clients,
+# -d 1 suppresses the notice log that would print the base64 credential.
+# -b /shell mounts ttyd at /shell/ (websocket /shell/ws).
+exec /command/s6-setuidgid dev /usr/local/bin/ttyd \
+  -p 7682 \
+  -i 127.0.0.1 \
+  -W \
+  -O \
+  -m 4 \
+  -w /workspace \
+  -d 1 \
+  -c ":${TTYD_PASSWORD}" \
+  -b /shell \
+  bash -l
