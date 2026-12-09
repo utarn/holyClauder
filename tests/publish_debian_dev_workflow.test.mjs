@@ -17,8 +17,8 @@ test('runs daily and by manual dispatch with a force input', () => {
 });
 
 test('targets the dedicated runner and is serialized', () => {
-  assert.match(workflow, /^ {4}runs-on: holygravity-linux$/m);
-  assert.match(workflow, /^ {2}group: holygravity-debian-dev-publish$/m);
+  assert.match(workflow, /^ {4}runs-on: holyclauder-linux$/m);
+  assert.match(workflow, /^ {2}group: holyclauder-debian-dev-publish$/m);
   assert.match(workflow, /^ {2}cancel-in-progress: false$/m);
 });
 
@@ -41,7 +41,7 @@ test('runs the publisher and wires the force input', () => {
 });
 
 test('persists the buildx state and verifies the native host', () => {
-  assert.match(workflow, /^ {10}name: holygravity-linux$/m);
+  assert.match(workflow, /^ {10}name: holyclauder-linux$/m);
   assert.match(workflow, /^ {10}keep-state: true$/m);
   assert.match(workflow, /run: test "\$\(uname -m\)" = x86_64/);
 });

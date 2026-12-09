@@ -1,15 +1,15 @@
-"""Git-backed Time Machine checkpoint engine for HolyGravity (ADR-0003).
+"""Git-backed Time Machine checkpoint engine for HolyClauder (ADR-0003).
 
 Every checkpoint is a standard Git commit inside a project directory.
 Undo is always non-destructive:
 - Before restoring, any dirty working-tree edits and non-ignored untracked
   files (or clean ``HEAD``) are snapshotted onto a hidden Git ref under
-  ``refs/holygravity/undo-backups/<timestamp>`` via a temporary
+  ``refs/holyclauder/undo-backups/<timestamp>`` via a temporary
   ``GIT_INDEX_FILE`` without mutating ``HEAD`` or the real index.
 - Dirty-tree ``undo`` restores ``HEAD`` cleanly while preserving ignored files.
 - Clean-tree ``undo`` and ``undo --to <sha>`` create an append-only restore
   commit so branch history is never rewritten.
-- ``redo`` restores the latest ``refs/holygravity/undo-backups/*`` snapshot
+- ``redo`` restores the latest ``refs/holyclauder/undo-backups/*`` snapshot
   via an append-only commit and deletes the consumed backup ref.
 - Before every stage, untracked ``.env``, ``.env*.local``, ``*.pem``, and
   ``*.key`` files (excluding ``.env.example``, ``.env.sample``, and
@@ -17,7 +17,7 @@ Undo is always non-destructive:
   staged or deleted.
 
 This module uses the Python standard library only so it can be imported both by
-the standalone ``hg-checkpoint`` CLI and by the terminal router HTTP API.
+the standalone ``hc-checkpoint`` CLI and by the terminal router HTTP API.
 """
 from __future__ import annotations
 
@@ -32,14 +32,14 @@ import subprocess
 import tempfile
 from typing import Any
 
-UNDO_BACKUP_REF_PREFIX = "refs/holygravity/undo-backups/"
+UNDO_BACKUP_REF_PREFIX = "refs/holyclauder/undo-backups/"
 DEFAULT_BRANCH = "main"
 DEFAULT_LIST_LIMIT = 20
 MAX_LIST_LIMIT = 200
 GIT_TIMEOUT_SECONDS = 30.0
 
-FALLBACK_COMMITTER_NAME = "HolyGravity Checkpoint"
-FALLBACK_COMMITTER_EMAIL = "checkpoint@holygravity.local"
+FALLBACK_COMMITTER_NAME = "HolyClauder Checkpoint"
+FALLBACK_COMMITTER_EMAIL = "checkpoint@holyclauder.local"
 
 ALLOWED_ENV_TEMPLATES: frozenset[str] = frozenset(
     {
@@ -73,7 +73,7 @@ DEFAULT_GITIGNORE_ENTRIES: tuple[str, ...] = (
     ".uploads/",
 )
 
-DEFAULT_GITIGNORE_TEMPLATE = """# Secrets & private keys (protected by HolyGravity checkpoints)
+DEFAULT_GITIGNORE_TEMPLATE = """# Secrets & private keys (protected by HolyClauder checkpoints)
 .env
 .env.local
 .env.*.local
@@ -98,7 +98,7 @@ dist/
 build/
 target/
 
-# OS & HolyGravity transient uploads
+# OS & HolyClauder transient uploads
 .DS_Store
 .uploads/
 """
@@ -736,7 +736,7 @@ def _snapshot_to_backup_ref(
         else None
     )
 
-    tmp_dir = tempfile.mkdtemp(prefix="hg-checkpoint-index-")
+    tmp_dir = tempfile.mkdtemp(prefix="hc-checkpoint-index-")
     # Do not pre-create the file: Git treats a 0-byte file as a corrupt index.
     tmp_index = os.path.join(tmp_dir, "index")
     try:
@@ -1260,7 +1260,7 @@ def checkpoint_redo(
     env: Mapping[str, str] | None = None,
     git_bin: str = "git",
 ) -> dict[str, Any]:
-    """Restore the latest ``refs/holygravity/undo-backups/*`` snapshot and consume it."""
+    """Restore the latest ``refs/holyclauder/undo-backups/*`` snapshot and consume it."""
     target = _validate_project_dir(project_dir)
     repo_root = _find_repo_root(target, env=env, git_bin=git_bin)
     if repo_root is None or not _has_head(repo_root, env=env, git_bin=git_bin):

@@ -10,30 +10,30 @@ const dockerfile = readFileSync(
   'utf8',
 );
 
-test('Dockerfile installs holygravity_router alongside terminal-router.py and verifies non-root import', () => {
+test('Dockerfile installs holyclauder_router alongside terminal-router.py and verifies non-root import', () => {
   assert.match(
     dockerfile,
-    /COPY scripts\/holygravity_router\/ \/usr\/local\/bin\/holygravity_router\//,
-    'Dockerfile must copy scripts/holygravity_router/ into /usr/local/bin/holygravity_router/',
+    /COPY scripts\/holyclauder_router\/ \/usr\/local\/bin\/holyclauder_router\//,
+    'Dockerfile must copy scripts/holyclauder_router/ into /usr/local/bin/holyclauder_router/',
   );
   assert.match(
     dockerfile,
-    /find \/usr\/local\/bin\/holygravity_router -type d -exec chmod 0755/,
-    'Dockerfile must make holygravity_router package directories traversable by non-root dev',
+    /find \/usr\/local\/bin\/holyclauder_router -type d -exec chmod 0755/,
+    'Dockerfile must make holyclauder_router package directories traversable by non-root dev',
   );
   assert.match(
     dockerfile,
-    /find \/usr\/local\/bin\/holygravity_router -type f -exec chmod 0644/,
-    'Dockerfile must make holygravity_router module files readable by non-root dev',
+    /find \/usr\/local\/bin\/holyclauder_router -type f -exec chmod 0644/,
+    'Dockerfile must make holyclauder_router module files readable by non-root dev',
   );
   assert.match(
     dockerfile,
-    /runuser -u dev -- .*import holygravity_router, holygravity_router\.security/,
-    'Dockerfile must verify non-root dev can import holygravity_router at build time',
+    /runuser -u dev -- .*import holyclauder_router, holyclauder_router\.security/,
+    'Dockerfile must verify non-root dev can import holyclauder_router at build time',
   );
 });
 
-test('terminal-router.py entrypoint authenticates, serves Dashboard at /, and preserves /shell, /agy, and /database routes', () => {
+test('terminal-router.py entrypoint authenticates, serves Dashboard at /, and preserves /shell, /claude, and /database routes', () => {
   const source = `
 import asyncio
 import base64
@@ -107,12 +107,12 @@ print(json.dumps({
     "root_unauth_challenge": unauth_resp.headers.get("WWW-Authenticate"),
     "root_auth_status": auth_resp.status,
     "root_auth_type": auth_resp.content_type,
-    "root_has_dashboard": "hg-dashboard" in (auth_resp.text or ""),
-    "root_has_bar": "hg-mc-bar" in (auth_resp.text or ""),
+    "root_has_dashboard": "hc-dashboard" in (auth_resp.text or ""),
+    "root_has_bar": "hc-mc-bar" in (auth_resp.text or ""),
     "shell": router.route("/shell"),
     "shell_ws": router.route("/shell/ws"),
     "shell_token": router.route("/shell/token"),
-    "agy": router.route("/agy"),
+    "claude": router.route("/claude"),
     "database": router.route("/database"),
     "unknown": router.route("/does-not-exist"),
 }))
@@ -127,7 +127,7 @@ print(json.dumps({
   assert.equal(parsed.auth_bad, false);
   assert.equal(parsed.root_proxy, null);
   assert.equal(parsed.root_unauth_status, 401);
-  assert.equal(parsed.root_unauth_challenge, 'Basic realm="holygravity"');
+  assert.equal(parsed.root_unauth_challenge, 'Basic realm="holyclauder"');
   assert.equal(parsed.root_auth_status, 200);
   assert.equal(parsed.root_auth_type, 'text/html');
   assert.equal(parsed.root_has_dashboard, true);
@@ -135,7 +135,7 @@ print(json.dumps({
   assert.deepEqual(parsed.shell, ['http://127.0.0.1:7682', '/shell/']);
   assert.deepEqual(parsed.shell_ws, ['http://127.0.0.1:7682', '/shell/ws']);
   assert.deepEqual(parsed.shell_token, ['http://127.0.0.1:7682', '/shell/token']);
-  assert.deepEqual(parsed.agy, ['http://127.0.0.1:7683', '/agy/']);
+  assert.deepEqual(parsed.claude, ['http://127.0.0.1:7683', '/claude/']);
   assert.deepEqual(parsed.database, ['http://pgadmin:80', '/database/']);
   assert.equal(parsed.unknown, null);
 });

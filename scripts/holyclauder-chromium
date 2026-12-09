@@ -1,15 +1,15 @@
 #!/bin/sh
-# HolyGravity — Chromium launcher for containers.
+# HolyClauder — Chromium launcher for containers.
 #
 # The container has no SYS_ADMIN and no usable sandbox, so every launch runs
 # with --no-sandbox and container-safe /dev/shm handling. Extra flags can be
 # supplied through CHROMIUM_FLAGS.
 set -eu
 
-BROWSER_BIN="${HOLYGRAVITY_CHROMIUM_BINARY:-/usr/lib/chromium/chromium}"
+BROWSER_BIN="${HOLYCLAUDER_CHROMIUM_BINARY:-/usr/lib/chromium/chromium}"
 
 if [ ! -x "$BROWSER_BIN" ]; then
-    echo "holygravity-chromium: Debian Chromium executable not found at $BROWSER_BIN" >&2
+    echo "holyclauder-chromium: Debian Chromium executable not found at $BROWSER_BIN" >&2
     exit 127
 fi
 

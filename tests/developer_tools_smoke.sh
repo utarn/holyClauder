@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# HolyGravity — developer CLI, Chromium/Playwright, and package smoke check
+# HolyClauder — developer CLI, Chromium/Playwright, and package smoke check
 #
 # Starts the already-built image via Compose (plus a throwaway TTYD_PASSWORD)
 # and asserts, as the non-root `dev` user:
@@ -14,7 +14,7 @@
 # Build the image first, then run with a 4-vCPU cap:
 #   taskset -c 0-3 docker buildx build --platform linux/amd64 \
 #     --resource cpu-quota=400000 --resource cpu-period=100000 \
-#     --load -t holygravity:local .
+#     --load -t holyclauder:local .
 #   taskset -c 0-3 tests/developer_tools_smoke.sh
 #
 # Every container, network, and temporary directory created here is removed.
@@ -22,19 +22,19 @@
 set -Eeuo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-COMPOSE_FILE="${HOLYGRAVITY_COMPOSE_FILE:-$REPO_ROOT/docker-compose.yml}"
-PROJECT="${HOLYGRAVITY_SMOKE_PROJECT:-holygravity-devtools-$$}"
-PORT="${HOLYGRAVITY_SMOKE_PORT:-17683}"
-PASSWORD="${HOLYGRAVITY_SMOKE_PASSWORD:-smoke-$(date +%s)-$$-$$}"
-TIMEOUT="${HOLYGRAVITY_SMOKE_TIMEOUT:-300}"
-CPU_MASK="${HOLYGRAVITY_CPU_MASK:-0-3}"
-IMAGE="${HOLYGRAVITY_IMAGE:-holygravity:local}"
-SERVICE="holygravity"
+COMPOSE_FILE="${HOLYCLAUDER_COMPOSE_FILE:-$REPO_ROOT/docker-compose.yml}"
+PROJECT="${HOLYCLAUDER_SMOKE_PROJECT:-holyclauder-devtools-$$}"
+PORT="${HOLYCLAUDER_SMOKE_PORT:-17683}"
+PASSWORD="${HOLYCLAUDER_SMOKE_PASSWORD:-smoke-$(date +%s)-$$-$$}"
+TIMEOUT="${HOLYCLAUDER_SMOKE_TIMEOUT:-300}"
+CPU_MASK="${HOLYCLAUDER_CPU_MASK:-0-3}"
+IMAGE="${HOLYCLAUDER_IMAGE:-holyclauder:local}"
+SERVICE="holyclauder"
 # CLI state (gh/glab/bdata) goes to a container-only home so the test never
 # writes root/other-UID-owned files into the bind-mounted state directories.
-DEVTOOLS_HOME="/tmp/hg-devtools-home"
+DEVTOOLS_HOME="/tmp/hc-devtools-home"
 
-TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/holygravity-devtools.XXXXXX")"
+TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/holyclauder-devtools.XXXXXX")"
 WORKSPACE_DIR="$TMP_ROOT/workspace"
 AGENT_DIR="$TMP_ROOT/agent"
 TERMINAL_DIR="$TMP_ROOT/terminal"
@@ -50,15 +50,15 @@ export TTYD_PASSWORD="$PASSWORD"
 # by the test is host-owned and cleans up without permission errors.
 export PUID="${PUID:-$(id -u)}"
 export PGID="${PGID:-$(id -g)}"
-export HOLYGRAVITY_TERMINAL_PORT="$PORT"
-export HOLYGRAVITY_WORKSPACE="$WORKSPACE_DIR"
-export HOLYGRAVITY_AGENT_DIR="$AGENT_DIR"
-export HOLYGRAVITY_TERMINAL_STATE="$TERMINAL_DIR"
-export HOLYGRAVITY_GH_CONFIG_DIR="$GH_DIR"
-export HOLYGRAVITY_GLAB_CONFIG_DIR="$GLAB_DIR"
-export HOLYGRAVITY_BDATA_CONFIG_DIR="$BDATA_DIR"
-export HOLYGRAVITY_CONTAINER_NAME="holygravity-devtools-$$"
-export HOLYGRAVITY_IMAGE="$IMAGE"
+export HOLYCLAUDER_TERMINAL_PORT="$PORT"
+export HOLYCLAUDER_WORKSPACE="$WORKSPACE_DIR"
+export HOLYCLAUDER_AGENT_DIR="$AGENT_DIR"
+export HOLYCLAUDER_TERMINAL_STATE="$TERMINAL_DIR"
+export HOLYCLAUDER_GH_CONFIG_DIR="$GH_DIR"
+export HOLYCLAUDER_GLAB_CONFIG_DIR="$GLAB_DIR"
+export HOLYCLAUDER_BDATA_CONFIG_DIR="$BDATA_DIR"
+export HOLYCLAUDER_CONTAINER_NAME="holyclauder-devtools-$$"
+export HOLYCLAUDER_IMAGE="$IMAGE"
 export COMPOSE_PROJECT_NAME="$PROJECT"
 
 run_capped() {
@@ -162,10 +162,10 @@ dev_exec bash -c "for cmd in $PATHTools $MonitoringTools; do command -v \"\$cmd\
 dev_exec bash -lc "for cmd in $PATHTools $MonitoringTools; do command -v \"\$cmd\" >/dev/null || { echo \"missing \$cmd\" >&2; exit 1; }; done" \
     || fail "one or more developer commands are missing from the login PATH"
 
-alias_line="$(dev_exec bash -lc 'alias agyy' | tr -d '\r')"
-[ "$alias_line" = "alias agyy='agy --dangerously-skip-permissions'" ] \
-    || fail "login shell agyy alias is '${alias_line}', expected agy --dangerously-skip-permissions"
-printf '[devtools] %-20s %s\n' "agyy alias" "$alias_line"
+alias_line="$(dev_exec bash -lc 'alias claudey' | tr -d '\r')"
+[ "$alias_line" = "alias claudey='claude --dangerously-skip-permissions'" ] \
+    || fail "login shell claudey alias is '${alias_line}', expected claude --dangerously-skip-permissions"
+printf '[devtools] %-20s %s\n' "claudey alias" "$alias_line"
 
 # ---------- Versions ----------
 check_contains "docker --version" "29.10.1" "$(dev_exec docker --version | head -n 1 | tr -d '\r')"
@@ -227,7 +227,7 @@ printf '[devtools] %-20s %s\n' "in-container env" \
     || fail "NODE_PATH is not /usr/local/lib/node_modules"
 
 # ---------- Node Playwright headless ----------
-compose exec -T -u dev -e HOME="$DEVTOOLS_HOME" "$SERVICE" tee /tmp/hg-playwright-node.cjs >/dev/null <<'NODE'
+compose exec -T -u dev -e HOME="$DEVTOOLS_HOME" "$SERVICE" tee /tmp/hc-playwright-node.cjs >/dev/null <<'NODE'
 const { chromium } = require('playwright');
 
 (async () => {
@@ -237,10 +237,10 @@ const { chromium } = require('playwright');
     args: ['--no-sandbox', '--disable-dev-shm-usage'],
   });
   const page = await browser.newPage();
-  await page.setContent('<html><body><h1>HolyGravity</h1></body></html>');
+  await page.setContent('<html><body><h1>HolyClauder</h1></body></html>');
   const text = await page.textContent('h1');
   await browser.close();
-  if (text !== 'HolyGravity') {
+  if (text !== 'HolyClauder') {
     throw new Error(`unexpected text: ${text}`);
   }
   console.log(`node-playwright-ok:${text}`);
@@ -253,14 +253,14 @@ NODE
 node_playwright_out="$(
     compose exec -T -u dev -e HOME="$DEVTOOLS_HOME" \
         -e NODE_PATH=/usr/local/lib/node_modules \
-        "$SERVICE" node /tmp/hg-playwright-node.cjs 2>&1 | tr -d '\r'
+        "$SERVICE" node /tmp/hc-playwright-node.cjs 2>&1 | tr -d '\r'
 )"
 printf '[devtools] %-20s %s\n' "node playwright" "$node_playwright_out"
-printf '%s\n' "$node_playwright_out" | grep -q 'node-playwright-ok:HolyGravity' \
+printf '%s\n' "$node_playwright_out" | grep -q 'node-playwright-ok:HolyClauder' \
     || fail "Node Playwright headless test failed"
 
 # ---------- Python Playwright headless ----------
-compose exec -T -u dev -e HOME="$DEVTOOLS_HOME" "$SERVICE" tee /tmp/hg-playwright-python.py >/dev/null <<'PY'
+compose exec -T -u dev -e HOME="$DEVTOOLS_HOME" "$SERVICE" tee /tmp/hc-playwright-python.py >/dev/null <<'PY'
 from playwright.sync_api import sync_playwright
 
 with sync_playwright() as playwright:
@@ -270,20 +270,20 @@ with sync_playwright() as playwright:
         args=["--no-sandbox", "--disable-dev-shm-usage"],
     )
     page = browser.new_page()
-    page.set_content("<html><body><h1>HolyGravity</h1></body></html>")
+    page.set_content("<html><body><h1>HolyClauder</h1></body></html>")
     text = page.text_content("h1")
     browser.close()
 
-assert text == "HolyGravity", text
+assert text == "HolyClauder", text
 print(f"python-playwright-ok:{text}")
 PY
 
-python_playwright_out="$(dev_exec python3 /tmp/hg-playwright-python.py 2>&1 | tr -d '\r')"
+python_playwright_out="$(dev_exec python3 /tmp/hc-playwright-python.py 2>&1 | tr -d '\r')"
 printf '[devtools] %-20s %s\n' "python playwright" "$python_playwright_out"
-printf '%s\n' "$python_playwright_out" | grep -q 'python-playwright-ok:HolyGravity' \
+printf '%s\n' "$python_playwright_out" | grep -q 'python-playwright-ok:HolyClauder' \
     || fail "Python Playwright headless test failed"
 
-dev_exec rm -f /tmp/hg-playwright-node.cjs /tmp/hg-playwright-python.py || true
+dev_exec rm -f /tmp/hc-playwright-node.cjs /tmp/hc-playwright-python.py || true
 
 # ---------- Document tooling: PDF, signatures, Office readers ----------
 for cmd in pdftotext pdfinfo pdfimages pdfsig qpdf mutool gpg openssl \
@@ -304,29 +304,29 @@ from openpyxl import Workbook
 from pypdf import PdfWriter
 
 document = Document()
-document.add_paragraph("HolyGravity docx")
-document.save("/tmp/hg-devtools.docx")
+document.add_paragraph("HolyClauder docx")
+document.save("/tmp/hc-devtools.docx")
 
 workbook = Workbook()
-workbook.active["A1"] = "HolyGravity xlsx"
-workbook.save("/tmp/hg-devtools.xlsx")
+workbook.active["A1"] = "HolyClauder xlsx"
+workbook.save("/tmp/hc-devtools.xlsx")
 
 writer = PdfWriter()
 writer.add_blank_page(width=200, height=200)
-with open("/tmp/hg-devtools.pdf", "wb") as handle:
+with open("/tmp/hc-devtools.pdf", "wb") as handle:
     writer.write(handle)
 PY
 
-check_contains "docx2txt" "HolyGravity docx" "$(dev_exec docx2txt /tmp/hg-devtools.docx - | tr -d '\r')"
-check_contains "xlsx2csv" "HolyGravity xlsx" "$(dev_exec xlsx2csv /tmp/hg-devtools.xlsx | tr -d '\r')"
+check_contains "docx2txt" "HolyClauder docx" "$(dev_exec docx2txt /tmp/hc-devtools.docx - | tr -d '\r')"
+check_contains "xlsx2csv" "HolyClauder xlsx" "$(dev_exec xlsx2csv /tmp/hc-devtools.xlsx | tr -d '\r')"
 check_contains "qpdf --check" "No syntax or stream encoding errors found" \
-    "$(dev_exec qpdf --check /tmp/hg-devtools.pdf 2>&1 | tr -d '\r')"
+    "$(dev_exec qpdf --check /tmp/hc-devtools.pdf 2>&1 | tr -d '\r')"
 check_contains "mutool info" "Pages: 1" \
-    "$(dev_exec mutool info /tmp/hg-devtools.pdf 2>&1 | tr -d '\r')"
+    "$(dev_exec mutool info /tmp/hc-devtools.pdf 2>&1 | tr -d '\r')"
 check_contains "pdfsig" "does not contain any signatures" \
-    "$(dev_exec pdfsig /tmp/hg-devtools.pdf 2>&1 | tr -d '\r')"
-dev_exec pdftotext /tmp/hg-devtools.pdf - >/dev/null || fail "pdftotext failed"
-dev_exec rm -f /tmp/hg-devtools.docx /tmp/hg-devtools.xlsx /tmp/hg-devtools.pdf || true
+    "$(dev_exec pdfsig /tmp/hc-devtools.pdf 2>&1 | tr -d '\r')"
+dev_exec pdftotext /tmp/hc-devtools.pdf - >/dev/null || fail "pdftotext failed"
+dev_exec rm -f /tmp/hc-devtools.docx /tmp/hc-devtools.xlsx /tmp/hc-devtools.pdf || true
 printf '[devtools] %-20s %s\n' "document round-trip" "docx/xlsx/PDF readers OK"
 
 # ---------- Negative checks: no media/imaging extras ----------

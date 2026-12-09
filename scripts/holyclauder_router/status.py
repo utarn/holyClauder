@@ -1,7 +1,7 @@
 """Read-only, offline-safe local status probes for the First-Run Status Checklist.
 
 Every probe runs concurrently with fault isolation, makes zero external network
-calls, never spawns ``agy`` or ``gh``, never places credentials in subprocess
+calls, never spawns ``claude`` or ``gh``, never places credentials in subprocess
 ``argv``, and emits only structured non-secret metadata.
 """
 from __future__ import annotations
@@ -32,7 +32,7 @@ STATUS_CACHE_TTL_SECONDS = 5.0
 PG_SSL_REQUEST = b"\x00\x00\x00\x08\x04\xd2\x16\x2f"
 DEFAULT_DOCKER_SOCKET = "/var/run/docker.sock"
 
-GIT_PLACEHOLDER_NAMES = frozenset({"HolyGravity User"})
+GIT_PLACEHOLDER_NAMES = frozenset({"HolyClauder User"})
 GIT_PLACEHOLDER_EMAILS = frozenset({"mdmt@scigrad.com"})
 
 ProbeFunc = Callable[[], Awaitable[dict[str, Any]]]
@@ -95,189 +95,54 @@ def _read_json_object(path: Path) -> tuple[dict[str, Any] | None, str | None]:
     return parsed, None
 
 
-async def probe_agy(
+async def probe_claude(
     *,
     env: Mapping[str, str] | None = None,
     home: str | Path | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Inspect ``agy`` authentication state in pure Python without spawning ``agy``."""
+    """Report whether a Claude Code credential is configured, without a model call.
+
+    The check is local only: it reads the rendered ``settings.json`` env block,
+    a ``CLAUDE_CODE_OAUTH_TOKEN``, or the OAuth credentials file. It never
+    validates the token against a provider and never spawns ``claude``.
+    """
+    del now  # retained for API compatibility
     source_env = _resolve_env(env)
     home_dir = _resolve_home(source_env, home)
-    agy_dir = home_dir / ".gemini" / "antigravity-cli"
-    settings_path = agy_dir / "settings.json"
-    token_path = agy_dir / "antigravity-oauth-token"
+    raw_config = (source_env.get("CLAUDE_CONFIG_DIR") or "").strip()
+    config_dir = Path(raw_config).expanduser() if raw_config else home_dir / ".claude"
+    settings_path = config_dir / "settings.json"
+    credentials_path = config_dir / ".credentials.json"
 
-    settings, _settings_err = _read_json_object(settings_path)
-    model_provider: str | None = None
-    if settings is not None and _is_nonempty_str(settings.get("modelProvider")):
-        model_provider = str(settings["modelProvider"]).strip()
+    settings, settings_err = _read_json_object(settings_path)
+    env_block = settings.get("env") if isinstance(settings, dict) else None
+    token = env_block.get("ANTHROPIC_AUTH_TOKEN") if isinstance(env_block, dict) else None
+    api_key = env_block.get("ANTHROPIC_API_KEY") if isinstance(env_block, dict) else None
 
-    has_gemini_api_key = _is_nonempty_str(source_env.get("GEMINI_API_KEY"))
-
-    # Mode A: Gemini API key (requires both modelProvider == "gemini" AND GEMINI_API_KEY)
-    if model_provider == "gemini":
-        if has_gemini_api_key:
-            return {
-                "status": "ok",
-                "mode": "gemini_api_key",
-                "detail_code": "gemini_api_key_configured",
-            }
-        return {
-            "status": "misconfigured",
-            "mode": "gemini_api_key",
-            "detail_code": "missing_gemini_api_key",
-        }
-
-    key_mismatch_warning = (
-        "gemini_api_key_ignored_without_provider" if has_gemini_api_key else None
-    )
-
-    # Mode B: Application Default Credentials (AGY_ADC_AUTH=true)
-    adc_enabled = (source_env.get("AGY_ADC_AUTH") or "").strip().lower() == "true"
-    if adc_enabled:
-        gac = (source_env.get("GOOGLE_APPLICATION_CREDENTIALS") or "").strip()
-        if gac:
-            adc_path = Path(gac)
-        else:
-            cloudsdk_config = (source_env.get("CLOUDSDK_CONFIG") or "").strip()
-            if cloudsdk_config:
-                adc_path = Path(cloudsdk_config) / "application_default_credentials.json"
-            else:
-                adc_path = (
-                    home_dir
-                    / ".config"
-                    / "gcloud"
-                    / "application_default_credentials.json"
-                )
-
-        adc_data, adc_err = _read_json_object(adc_path)
-        if adc_err is None and adc_data is not None and _is_nonempty_str(adc_data.get("type")):
-            result: dict[str, Any] = {
-                "status": "ok",
-                "mode": "adc",
-                "detail_code": "adc_configured",
-                "credential_type": str(adc_data["type"]).strip(),
-            }
-            if key_mismatch_warning:
-                result["warning_code"] = key_mismatch_warning
-            return result
-
-        result = {
-            "status": "misconfigured",
-            "mode": "adc",
-            "detail_code": "adc_credentials_missing_or_invalid",
-        }
-        if key_mismatch_warning:
-            result["warning_code"] = key_mismatch_warning
-        return result
-
-    # Mode C: Interactive Google OAuth token file (default)
+    if _is_nonempty_str(token) and str(token).strip() != "[PLACEHOLDER]":
+        return {"status": "ok", "mode": "auth_token", "detail_code": "configured"}
+    if _is_nonempty_str(api_key):
+        return {"status": "ok", "mode": "api_key", "detail_code": "configured"}
+    if _is_nonempty_str(source_env.get("CLAUDE_CODE_OAUTH_TOKEN")):
+        return {"status": "ok", "mode": "oauth", "detail_code": "configured"}
     try:
-        st = token_path.stat()
-    except FileNotFoundError:
-        if has_gemini_api_key:
-            return {
-                "status": "misconfigured",
-                "mode": "gemini_api_key",
-                "detail_code": "gemini_api_key_ignored_without_provider",
-            }
-        return {
-            "status": "unconfigured",
-            "mode": "oauth",
-            "detail_code": "token_missing",
-        }
+        if credentials_path.is_file():
+            return {"status": "ok", "mode": "oauth", "detail_code": "configured"}
     except OSError:
-        result = {
-            "status": "corrupted",
-            "mode": "oauth",
-            "detail_code": "token_unreadable_or_invalid",
-        }
-        if key_mismatch_warning:
-            result["warning_code"] = key_mismatch_warning
-        return result
+        pass
 
-    if not stat.S_ISREG(st.st_mode):
-        result = {
-            "status": "corrupted",
-            "mode": "oauth",
-            "detail_code": "token_unreadable_or_invalid",
-        }
-        if key_mismatch_warning:
-            result["warning_code"] = key_mismatch_warning
-        return result
-
-    permissions_ok = (stat.S_IMODE(st.st_mode) & 0o077) == 0
-
-    token_data, token_err = _read_json_object(token_path)
-    if token_err is not None or token_data is None:
-        result = {
-            "status": "corrupted",
-            "mode": "oauth",
-            "detail_code": "token_unreadable_or_invalid",
-        }
-        if key_mismatch_warning:
-            result["warning_code"] = key_mismatch_warning
-        return result
-
-    token_obj = token_data.get("token")
-    if token_obj is None or not isinstance(token_obj, dict):
-        result = {
-            "status": "corrupted",
-            "mode": "oauth",
-            "detail_code": "token_null_race",
-        }
-        if key_mismatch_warning:
-            result["warning_code"] = key_mismatch_warning
-        return result
-
-    has_refresh = _is_nonempty_str(token_obj.get("refresh_token"))
-    has_access = _is_nonempty_str(token_obj.get("access_token"))
-    auth_method = (
-        str(token_data["auth_method"]).strip()
-        if _is_nonempty_str(token_data.get("auth_method"))
-        else None
-    )
-
-    if has_refresh:
-        # Short-lived access tokens expire ~1h after login; a non-empty
-        # refresh_token lets agy refresh silently, so the token is healthy.
-        status = "ok"
-        detail_code = "oauth_configured"
-    elif has_access:
-        expiry_raw = token_obj.get("expiry")
-        status = "ok"
-        detail_code = "oauth_configured"
-        if _is_nonempty_str(expiry_raw):
-            try:
-                expiry_dt = datetime.fromisoformat(str(expiry_raw).strip())
-                if expiry_dt.tzinfo is None:
-                    expiry_dt = expiry_dt.replace(tzinfo=timezone.utc)
-                now_utc = now if now is not None else datetime.now(timezone.utc)
-                if now_utc.tzinfo is None:
-                    now_utc = now_utc.replace(tzinfo=timezone.utc)
-                if expiry_dt <= now_utc:
-                    status = "expired"
-                    detail_code = "access_token_expired_no_refresh"
-            except ValueError:
-                pass
-    else:
-        status = "corrupted"
-        detail_code = "token_empty"
-
-    result = {
-        "status": status,
-        "mode": "oauth",
-        "detail_code": detail_code,
-        "permissions_ok": permissions_ok,
-    }
-    if not permissions_ok:
-        result["permissions_warning"] = "permissions_too_open"
-    if auth_method is not None:
-        result["auth_method"] = auth_method
-    if key_mismatch_warning:
-        result["warning_code"] = key_mismatch_warning
-    return result
+    if settings_err == "invalid":
+        return {"status": "corrupted", "mode": "none", "detail_code": "unreadable"}
+    if settings_err == "missing":
+        return {"status": "unconfigured", "mode": "none", "detail_code": "missing"}
+    if not isinstance(env_block, dict):
+        return {"status": "unconfigured", "mode": "none", "detail_code": "missing"}
+    if token is not None and (
+        not _is_nonempty_str(token) or str(token).strip() == "[PLACEHOLDER]"
+    ):
+        return {"status": "unconfigured", "mode": "none", "detail_code": "placeholder"}
+    return {"status": "unconfigured", "mode": "none", "detail_code": "missing"}
 
 
 def _is_enterprise_gh_host(host: str) -> bool:
@@ -1042,7 +907,7 @@ async def probe_docker(
 def default_probes() -> dict[str, ProbeFunc]:
     """Return the five default read-only probe callables."""
     return {
-        "agy": probe_agy,
+        "claude": probe_claude,
         "postgres": probe_postgres,
         "gh": probe_gh,
         "git": probe_git,
@@ -1109,7 +974,7 @@ class StatusService:
                     }
 
             required_ready = (
-                checks.get("agy", {}).get("status") == "ok"
+                checks.get("claude", {}).get("status") == "ok"
                 and checks.get("postgres", {}).get("status") == "ok"
             )
             payload: dict[str, Any] = {

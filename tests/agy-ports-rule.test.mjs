@@ -21,18 +21,18 @@ import { test } from 'node:test';
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const dockerfilePath = join(repoRoot, 'Dockerfile');
 const entrypointScript = join(repoRoot, 'scripts', 'entrypoint.sh');
-const ruleScript = join(repoRoot, 'scripts', 'seed-agy-ports-rule.sh');
-const ruleName = 'holygravity-ports.md';
-const marker = '<!-- managed-by: holygravity -->';
+const ruleScript = join(repoRoot, 'scripts', 'seed-claude-ports-rule.sh');
+const ruleName = 'holyclauder-ports.md';
+const marker = '<!-- managed-by: holyclauder -->';
 
-function makeTempDir(prefix = 'holygravity-ports-rule-test-') {
+function makeTempDir(prefix = 'holyclauder-ports-rule-test-') {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 
 function cleanEnv(overrides = {}) {
   const env = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (key === 'HOLYGRAVITY_PUBLISHED_PORTS') {
+    if (key === 'HOLYCLAUDER_PUBLISHED_PORTS') {
       continue;
     }
     env[key] = value;
@@ -55,7 +55,7 @@ test('writes a managed rule listing preferred ports in order', () => {
     const destDir = join(root, 'rules');
     const res = runRule(
       ['--dest-dir', destDir],
-      cleanEnv({ HOLYGRAVITY_PUBLISHED_PORTS: '3000, 5173, 8000' }),
+      cleanEnv({ HOLYCLAUDER_PUBLISHED_PORTS: '3000, 5173, 8000' }),
     );
 
     assert.equal(res.status, 0, res.stderr);
@@ -77,7 +77,7 @@ test('writes a managed rule listing preferred ports in order', () => {
     assert.ok(
       content.includes('free host port outside') &&
         content.includes('port is already allocated'),
-      'ports rule must warn sibling Compose apps not to reuse HolyGravity published host ports',
+      'ports rule must warn sibling Compose apps not to reuse HolyClauder published host ports',
     );
     assert.equal(statSync(target).mode & 0o777, 0o644);
   } finally {
@@ -92,7 +92,7 @@ test('supports host:container, ip:host:container, IPv6, and protocol suffixes', 
     const res = runRule(
       ['--dest-dir', destDir],
       cleanEnv({
-        HOLYGRAVITY_PUBLISHED_PORTS: '13000:3000 127.0.0.1:8080:8080 [::1]:4321:4321/TCP 5353/udp',
+        HOLYCLAUDER_PUBLISHED_PORTS: '13000:3000 127.0.0.1:8080:8080 [::1]:4321:4321/TCP 5353/udp',
       }),
     );
 
@@ -115,7 +115,7 @@ test('deduplicates repeated entries while preserving priority order', () => {
     const res = runRule(
       ['--dest-dir', destDir],
       cleanEnv({
-        HOLYGRAVITY_PUBLISHED_PORTS: '5173, 3000, 127.0.0.1:5173:5173/tcp, 3000',
+        HOLYCLAUDER_PUBLISHED_PORTS: '5173, 3000, 127.0.0.1:5173:5173/tcp, 3000',
       }),
     );
 
@@ -137,7 +137,7 @@ test('ignores malformed entries with a warning and keeps valid ones', () => {
     const res = runRule(
       ['--dest-dir', destDir],
       cleanEnv({
-        HOLYGRAVITY_PUBLISHED_PORTS: '3000, bogus, 0, 70000, 8000/sctp, 5173',
+        HOLYCLAUDER_PUBLISHED_PORTS: '3000, bogus, 0, 70000, 8000/sctp, 5173',
       }),
     );
 
@@ -158,7 +158,7 @@ test('skips without writing when all entries are invalid', () => {
     const destDir = join(root, 'rules');
     const res = runRule(
       ['--dest-dir', destDir],
-      cleanEnv({ HOLYGRAVITY_PUBLISHED_PORTS: 'notaport, 99999, 0' }),
+      cleanEnv({ HOLYCLAUDER_PUBLISHED_PORTS: 'notaport, 99999, 0' }),
     );
 
     assert.equal(res.status, 0, res.stderr);
@@ -173,7 +173,7 @@ test('is idempotent and reports unchanged on the second run', () => {
   const root = makeTempDir();
   try {
     const destDir = join(root, 'rules');
-    const env = cleanEnv({ HOLYGRAVITY_PUBLISHED_PORTS: '3000,5173' });
+    const env = cleanEnv({ HOLYCLAUDER_PUBLISHED_PORTS: '3000,5173' });
 
     const first = runRule(['--dest-dir', destDir], env);
     assert.equal(first.status, 0, first.stderr);
@@ -197,13 +197,13 @@ test('regenerates the managed rule when published ports change', () => {
     const destDir = join(root, 'rules');
     const first = runRule(
       ['--dest-dir', destDir],
-      cleanEnv({ HOLYGRAVITY_PUBLISHED_PORTS: '3000' }),
+      cleanEnv({ HOLYCLAUDER_PUBLISHED_PORTS: '3000' }),
     );
     assert.equal(first.status, 0, first.stderr);
 
     const second = runRule(
       ['--dest-dir', destDir],
-      cleanEnv({ HOLYGRAVITY_PUBLISHED_PORTS: '8000,8080' }),
+      cleanEnv({ HOLYCLAUDER_PUBLISHED_PORTS: '8000,8080' }),
     );
     assert.equal(second.status, 0, second.stderr);
     assert.match(second.stdout, /wrote/);
@@ -218,7 +218,7 @@ test('regenerates the managed rule when published ports change', () => {
   }
 });
 
-test('removes a stale managed rule when HOLYGRAVITY_PUBLISHED_PORTS is cleared', () => {
+test('removes a stale managed rule when HOLYCLAUDER_PUBLISHED_PORTS is cleared', () => {
   const root = makeTempDir();
   try {
     const destDir = join(root, 'rules');
@@ -226,14 +226,14 @@ test('removes a stale managed rule when HOLYGRAVITY_PUBLISHED_PORTS is cleared',
 
     const first = runRule(
       ['--dest-dir', destDir],
-      cleanEnv({ HOLYGRAVITY_PUBLISHED_PORTS: '3000,5173' }),
+      cleanEnv({ HOLYCLAUDER_PUBLISHED_PORTS: '3000,5173' }),
     );
     assert.equal(first.status, 0, first.stderr);
     assert.equal(existsSync(target), true);
 
     const second = runRule(
       ['--dest-dir', destDir],
-      cleanEnv({ HOLYGRAVITY_PUBLISHED_PORTS: '' }),
+      cleanEnv({ HOLYCLAUDER_PUBLISHED_PORTS: '' }),
     );
     assert.equal(second.status, 0, second.stderr);
     assert.match(second.stdout, /removed/);
@@ -258,7 +258,7 @@ test('preserves a user-authored file without the managed marker on both update a
 
     const updateRes = runRule(
       ['--dest-dir', destDir],
-      cleanEnv({ HOLYGRAVITY_PUBLISHED_PORTS: '3000' }),
+      cleanEnv({ HOLYCLAUDER_PUBLISHED_PORTS: '3000' }),
     );
     assert.equal(updateRes.status, 0, updateRes.stderr);
     assert.match(updateRes.stderr, /WARNING:.*preserv/i);
@@ -266,7 +266,7 @@ test('preserves a user-authored file without the managed marker on both update a
 
     const clearRes = runRule(
       ['--dest-dir', destDir],
-      cleanEnv({ HOLYGRAVITY_PUBLISHED_PORTS: '' }),
+      cleanEnv({ HOLYCLAUDER_PUBLISHED_PORTS: '' }),
     );
     assert.equal(clearRes.status, 0, clearRes.stderr);
     assert.match(clearRes.stderr, /WARNING:.*preserv/i);
@@ -287,7 +287,7 @@ test('preserves a user-authored file whose prose mentions the marker', () => {
 
     const res = runRule(
       ['--dest-dir', destDir],
-      cleanEnv({ HOLYGRAVITY_PUBLISHED_PORTS: '3000' }),
+      cleanEnv({ HOLYCLAUDER_PUBLISHED_PORTS: '3000' }),
     );
 
     assert.equal(res.status, 0, res.stderr);
@@ -311,7 +311,7 @@ test('preserves a symlink and a directory at the target path', () => {
     for (const ports of ['3000', '']) {
       const res = runRule(
         ['--dest-dir', destDir],
-        cleanEnv({ HOLYGRAVITY_PUBLISHED_PORTS: ports }),
+        cleanEnv({ HOLYCLAUDER_PUBLISHED_PORTS: ports }),
       );
       assert.equal(res.status, 0, res.stderr);
       assert.ok(lstatSync(target).isSymbolicLink(), 'target should remain a symlink');
@@ -324,7 +324,7 @@ test('preserves a symlink and a directory at the target path', () => {
     for (const ports of ['3000', '']) {
       const res = runRule(
         ['--dest-dir', destDir],
-        cleanEnv({ HOLYGRAVITY_PUBLISHED_PORTS: ports }),
+        cleanEnv({ HOLYCLAUDER_PUBLISHED_PORTS: ports }),
       );
       assert.equal(res.status, 0, res.stderr);
       assert.match(res.stderr, /WARNING:.*preserv.*directory/i);
@@ -335,7 +335,7 @@ test('preserves a symlink and a directory at the target path', () => {
   }
 });
 
-test('rejects multiline HOLYGRAVITY_PUBLISHED_PORTS without writing', () => {
+test('rejects multiline HOLYCLAUDER_PUBLISHED_PORTS without writing', () => {
   const root = makeTempDir();
   try {
     const destDir = join(root, 'rules');
@@ -343,7 +343,7 @@ test('rejects multiline HOLYGRAVITY_PUBLISHED_PORTS without writing', () => {
 
     const res = runRule(
       ['--dest-dir', destDir],
-      cleanEnv({ HOLYGRAVITY_PUBLISHED_PORTS: '3000\n# injected' }),
+      cleanEnv({ HOLYCLAUDER_PUBLISHED_PORTS: '3000\n# injected' }),
     );
 
     assert.equal(res.status, 0, res.stderr);
@@ -362,7 +362,7 @@ test('warns and exits 0 when destination is a regular file or unwritable', () =>
 
     const fileRes = runRule(
       ['--dest-dir', destFile],
-      cleanEnv({ HOLYGRAVITY_PUBLISHED_PORTS: '3000' }),
+      cleanEnv({ HOLYCLAUDER_PUBLISHED_PORTS: '3000' }),
     );
     assert.equal(fileRes.status, 0, fileRes.stderr);
     assert.match(fileRes.stderr, /not a directory/);
@@ -374,7 +374,7 @@ test('warns and exits 0 when destination is a regular file or unwritable', () =>
       try {
         const roRes = runRule(
           ['--dest-dir', destDir],
-          cleanEnv({ HOLYGRAVITY_PUBLISHED_PORTS: '3000' }),
+          cleanEnv({ HOLYCLAUDER_PUBLISHED_PORTS: '3000' }),
         );
         assert.equal(roRes.status, 0, roRes.stderr);
         assert.match(roRes.stderr, /not writable/);
@@ -398,7 +398,7 @@ test('Dockerfile installs and makes the ports rule seeder executable and pins Do
 
   assert.match(
     dockerfile,
-    /COPY scripts\/seed-agy-ports-rule\.sh \/usr\/local\/bin\/seed-agy-ports-rule\.sh/,
+    /COPY scripts\/seed-claude-ports-rule\.sh \/usr\/local\/bin\/seed-claude-ports-rule\.sh/,
     'Dockerfile must copy the ports rule seeder into /usr/local/bin',
   );
   assert.match(dockerfile, /^ARG DOCKER_CLI_VERSION=/m);
@@ -424,11 +424,11 @@ test('Dockerfile installs and makes the ports rule seeder executable and pins Do
 
   const chmodRun = runSegments.find(
     (segment) =>
-      segment.includes('chmod 0755') && segment.includes('/usr/local/bin/seed-agy-skills.sh'),
+      segment.includes('chmod 0755') && segment.includes('/usr/local/bin/seed-claude-skills.sh'),
   );
   assert.ok(chmodRun, 'Dockerfile should chmod 0755 the pinned skills seeder');
   assert.ok(
-    chmodRun.includes('/usr/local/bin/seed-agy-ports-rule.sh'),
+    chmodRun.includes('/usr/local/bin/seed-claude-ports-rule.sh'),
     'the same RUN chmod 0755 segment must include the ports rule seeder',
   );
 });
@@ -441,7 +441,7 @@ test('entrypoint invokes the ports rule seeder and prepares the Docker socket gr
 
   const entrypoint = readFileSync(entrypointScript, 'utf8');
   for (const expected of [
-    'SEED_PORTS_RULE_SCRIPT="/usr/local/bin/seed-agy-ports-rule.sh"',
+    'SEED_PORTS_RULE_SCRIPT="/usr/local/bin/seed-claude-ports-rule.sh"',
     'DOCKER_SOCKET="/var/run/docker.sock"',
     'prepare_docker_socket',
   ]) {

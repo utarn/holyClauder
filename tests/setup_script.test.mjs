@@ -33,7 +33,7 @@ function envValue(envText, key) {
 }
 
 function fixtureRepo(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'holygravity-setup-'));
+  const dir = mkdtempSync(join(tmpdir(), 'holyclauder-setup-'));
   for (const file of ['.env.example', 'docker-compose.yml', 'VERSION']) {
     cpSync(join(root, file), join(dir, file));
   }
@@ -46,7 +46,7 @@ function runSetup(dir, args = [], env = {}) {
     cwd: dir,
     env: {
       ...process.env,
-      HOLYGRAVITY_SETUP_ALLOW_ROOT: '1',
+      HOLYCLAUDER_SETUP_ALLOW_ROOT: '1',
       ...env,
     },
     encoding: 'utf8',
@@ -86,23 +86,23 @@ test('setup.sh exposes the documented setup contract', () => {
     '.env.example',
     'docker compose',
     'VERSION',
-    'registry2.zarimpun.com/ddmt/holygravity',
+    'registry2.zarimpun.com/ddmt/holyclauder',
     'TTYD_PASSWORD',
     'POSTGRES_PASSWORD',
-    'HOLYGRAVITY_SETUP_DIR',
-    'HOLYGRAVITY_SETUP_REF',
-    'HOLYGRAVITY_SETUP_START',
-    'HOLYGRAVITY_SETUP_BUILD',
-    'HOLYGRAVITY_SETUP_COMPOSE',
+    'HOLYCLAUDER_SETUP_DIR',
+    'HOLYCLAUDER_SETUP_REF',
+    'HOLYCLAUDER_SETUP_START',
+    'HOLYCLAUDER_SETUP_BUILD',
+    'HOLYCLAUDER_SETUP_COMPOSE',
     'chmod 700',
-    'HOLYGRAVITY_SETUP_GIT',
-    'HOLYGRAVITY_GIT_NAME',
-    'HOLYGRAVITY_GIT_EMAIL',
-    'HOLYGRAVITY_GIT_CONFIG_DIR',
+    'HOLYCLAUDER_SETUP_GIT',
+    'HOLYCLAUDER_GIT_NAME',
+    'HOLYCLAUDER_GIT_EMAIL',
+    'HOLYCLAUDER_GIT_CONFIG_DIR',
     '--skip-git-config',
     'git config --global',
     'git pull --ff-only',
-    'Updated HOLYGRAVITY_IMAGE',
+    'Updated HOLYCLAUDER_IMAGE',
   ]) {
     assert.ok(script.includes(needle), `setup.sh missing ${needle}`);
   }
@@ -121,8 +121,8 @@ test('setup.sh --no-start writes the default terminal password and a generated P
   assert.match(postgresPassword, /^[0-9a-f]{48}$/);
 
   assert.equal(
-    envValue(envText, 'HOLYGRAVITY_IMAGE'),
-    'registry2.zarimpun.com/ddmt/holygravity:latest',
+    envValue(envText, 'HOLYCLAUDER_IMAGE'),
+    'registry2.zarimpun.com/ddmt/holyclauder:latest',
   );
 
   const uid = typeof process.getuid === 'function' ? process.getuid() : 1000;
@@ -143,8 +143,8 @@ test('setup.sh --no-start writes the default terminal password and a generated P
     assert.ok(existsSync(join(dir, dirName)), `${dirName} missing`);
   }
   assert.ok(
-    !existsSync(join(dir, 'gemini')),
-    'the gemini Docker named volume must not be created on the host',
+    !existsSync(join(dir, 'claude')),
+    'the claude Docker named volume must not be created on the host',
   );
   for (const dirName of ['data/gh', 'data/glab', 'data/bdata']) {
     assert.equal(
@@ -163,8 +163,8 @@ test('setup.sh preserves an existing CRLF .env and paths with spaces', (t) => {
   const original = [
     'TTYD_PASSWORD=keep-this-password',
     'POSTGRES_PASSWORD=keep-this-postgres',
-    'HOLYGRAVITY_WORKSPACE=./work space',
-    'HOLYGRAVITY_AGENT_DIR=./agent area',
+    'HOLYCLAUDER_WORKSPACE=./work space',
+    'HOLYCLAUDER_AGENT_DIR=./agent area',
     '',
   ].join('\r\n');
   writeFileSync(join(dir, '.env'), original);
@@ -182,7 +182,7 @@ test('setup.sh preserves an existing CRLF .env and paths with spaces', (t) => {
 
 test('setup.sh --no-start does not require a working Docker', (t) => {
   const dir = fixtureRepo(t);
-  const fakeBin = mkdtempSync(join(tmpdir(), 'holygravity-nodocker-'));
+  const fakeBin = mkdtempSync(join(tmpdir(), 'holyclauder-nodocker-'));
   t.after(() => rmSync(fakeBin, { recursive: true, force: true }));
   writeFileSync(join(fakeBin, 'docker'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
 
@@ -204,14 +204,14 @@ test('setup.ps1 exists and exposes the documented setup contract', () => {
     '.env.example',
     'docker compose',
     'VERSION',
-    'registry2.zarimpun.com/ddmt/holygravity',
+    'registry2.zarimpun.com/ddmt/holyclauder',
     'TTYD_PASSWORD',
     'POSTGRES_PASSWORD',
-    'HOLYGRAVITY_SETUP_DIR',
-    'HOLYGRAVITY_SETUP_REF',
-    'HOLYGRAVITY_SETUP_START',
-    'HOLYGRAVITY_SETUP_BUILD',
-    'HOLYGRAVITY_SETUP_COMPOSE',
+    'HOLYCLAUDER_SETUP_DIR',
+    'HOLYCLAUDER_SETUP_REF',
+    'HOLYCLAUDER_SETUP_START',
+    'HOLYCLAUDER_SETUP_BUILD',
+    'HOLYCLAUDER_SETUP_COMPOSE',
     'icacls',
     'Start-Process',
     '-Verb RunAs',
@@ -221,21 +221,21 @@ test('setup.ps1 exists and exposes the documented setup contract', () => {
     'Docker.DockerDesktop',
     'Microsoft.VisualStudioCode',
     '--backend=docker-vmm',
-    'HOLYGRAVITY_SETUP_PREREQS',
+    'HOLYCLAUDER_SETUP_PREREQS',
     '-SkipPrereqs',
     'Get-MissingPrereqs',
     'Test-PendingReboot',
     'Update-SessionPath',
-    'HOLYGRAVITY_SETUP_GIT',
-    'HOLYGRAVITY_GIT_NAME',
-    'HOLYGRAVITY_GIT_EMAIL',
-    'HOLYGRAVITY_GIT_CONFIG_DIR',
+    'HOLYCLAUDER_SETUP_GIT',
+    'HOLYCLAUDER_GIT_NAME',
+    'HOLYCLAUDER_GIT_EMAIL',
+    'HOLYCLAUDER_GIT_CONFIG_DIR',
     '-SkipGitConfig',
     'git config --global',
     'Resolve-GitIdentity',
     'Copy-GitConfig',
     'git pull --ff-only',
-    'Updated HOLYGRAVITY_IMAGE',
+    'Updated HOLYCLAUDER_IMAGE',
   ]) {
     assert.ok(script.includes(needle), `setup.ps1 missing ${needle}`);
   }
@@ -285,7 +285,7 @@ test('setup.ps1 -NoStart configures a fixture checkout when pwsh is available', 
   const result = spawnSync(
     'pwsh',
     ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart'],
-    { cwd: dir, env: { ...process.env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1' }, encoding: 'utf8' },
+    { cwd: dir, env: { ...process.env, HOLYCLAUDER_SETUP_ALLOW_ROOT: '1' }, encoding: 'utf8' },
   );
   assert.equal(result.status, 0, result.stderr);
 
@@ -293,14 +293,14 @@ test('setup.ps1 -NoStart configures a fixture checkout when pwsh is available', 
   assert.equal(envValue(envText, 'TTYD_PASSWORD'), 'mdmt');
   assert.match(envValue(envText, 'POSTGRES_PASSWORD'), /^[0-9a-f]{48}$/);
   assert.equal(
-    envValue(envText, 'HOLYGRAVITY_IMAGE'),
-    'registry2.zarimpun.com/ddmt/holygravity:latest',
+    envValue(envText, 'HOLYCLAUDER_IMAGE'),
+    'registry2.zarimpun.com/ddmt/holyclauder:latest',
   );
   assert.ok(existsSync(join(dir, 'workspace')));
   assert.ok(existsSync(join(dir, 'data', 'git')));
   assert.ok(
-    !existsSync(join(dir, 'gemini')),
-    'the gemini Docker named volume must not be created on the host',
+    !existsSync(join(dir, 'claude')),
+    'the claude Docker named volume must not be created on the host',
   );
 });
 
@@ -313,9 +313,9 @@ test('setup.ps1 writes .env into the checkout, not the process working directory
   // subdirectory. [System.IO.File] resolves relative paths against the process
   // CWD, which Push-Location does not change, so this layout used to write the
   // generated .env outside the checkout and leave Compose with the local tag.
-  const parent = mkdtempSync(join(tmpdir(), 'holygravity-setup-cwd-'));
+  const parent = mkdtempSync(join(tmpdir(), 'holyclauder-setup-cwd-'));
   t.after(() => rmSync(parent, { recursive: true, force: true }));
-  const dir = join(parent, 'holygravity');
+  const dir = join(parent, 'holyclauder');
   mkdirSync(join(dir, 'scripts'), { recursive: true });
   for (const file of ['.env.example', 'docker-compose.yml', 'VERSION']) {
     cpSync(join(root, file), join(dir, file));
@@ -333,7 +333,7 @@ test('setup.ps1 writes .env into the checkout, not the process working directory
     ],
     {
       cwd: parent,
-      env: { ...process.env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1' },
+      env: { ...process.env, HOLYCLAUDER_SETUP_ALLOW_ROOT: '1' },
       encoding: 'utf8',
     },
   );
@@ -341,8 +341,8 @@ test('setup.ps1 writes .env into the checkout, not the process working directory
 
   const envText = readFileSync(join(dir, '.env'), 'utf8');
   assert.equal(
-    envValue(envText, 'HOLYGRAVITY_IMAGE'),
-    'registry2.zarimpun.com/ddmt/holygravity:latest',
+    envValue(envText, 'HOLYCLAUDER_IMAGE'),
+    'registry2.zarimpun.com/ddmt/holyclauder:latest',
   );
   assert.equal(envValue(envText, 'TTYD_PASSWORD'), 'mdmt');
   assert.ok(
@@ -362,8 +362,8 @@ test('setup.ps1 preserves an existing CRLF .env and paths with spaces when pwsh 
     [
       'TTYD_PASSWORD=keep-this-password',
       'POSTGRES_PASSWORD=keep-this-postgres',
-      'HOLYGRAVITY_WORKSPACE=./work space',
-      'HOLYGRAVITY_AGENT_DIR=./agent area',
+      'HOLYCLAUDER_WORKSPACE=./work space',
+      'HOLYCLAUDER_AGENT_DIR=./agent area',
       '',
     ].join('\r\n'),
   );
@@ -371,7 +371,7 @@ test('setup.ps1 preserves an existing CRLF .env and paths with spaces when pwsh 
   const result = spawnSync(
     'pwsh',
     ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart'],
-    { cwd: dir, env: { ...process.env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1' }, encoding: 'utf8' },
+    { cwd: dir, env: { ...process.env, HOLYCLAUDER_SETUP_ALLOW_ROOT: '1' }, encoding: 'utf8' },
   );
   assert.equal(result.status, 0, result.stderr);
 
@@ -389,9 +389,9 @@ test('README puts both one-liners above the manual quick start', () => {
   assert.notEqual(manual, -1, 'README must have a Manual quick start section');
 
   const bashLine =
-    'curl -fsSL https://raw.githubusercontent.com/utarn/holygravity/main/scripts/setup.sh | bash';
+    'curl -fsSL https://raw.githubusercontent.com/utarn/holyclauder/main/scripts/setup.sh | bash';
   const psLine =
-    'irm https://raw.githubusercontent.com/utarn/holygravity/main/scripts/setup.ps1 | iex';
+    'irm https://raw.githubusercontent.com/utarn/holyclauder/main/scripts/setup.ps1 | iex';
 
   const bashAt = readme.indexOf(bashLine);
   const psAt = readme.indexOf(psLine);
@@ -403,21 +403,21 @@ test('README puts both one-liners above the manual quick start', () => {
   assert.ok(firstThirtyLines.includes(psLine), 'PowerShell one-liner must be in the top 30 lines');
 
   for (const name of [
-    'HOLYGRAVITY_SETUP_DIR',
-    'HOLYGRAVITY_SETUP_REF',
-    'HOLYGRAVITY_SETUP_START',
-    'HOLYGRAVITY_SETUP_BUILD',
-    'HOLYGRAVITY_SETUP_COMPOSE',
-    'HOLYGRAVITY_SETUP_PREREQS',
-    'HOLYGRAVITY_SETUP_GIT',
-    'HOLYGRAVITY_GIT_CONFIG_DIR',
+    'HOLYCLAUDER_SETUP_DIR',
+    'HOLYCLAUDER_SETUP_REF',
+    'HOLYCLAUDER_SETUP_START',
+    'HOLYCLAUDER_SETUP_BUILD',
+    'HOLYCLAUDER_SETUP_COMPOSE',
+    'HOLYCLAUDER_SETUP_PREREQS',
+    'HOLYCLAUDER_SETUP_GIT',
+    'HOLYCLAUDER_GIT_CONFIG_DIR',
   ]) {
     assert.ok(readme.includes(name), `README must document ${name}`);
   }
 });
 
 function fakeRootBin(t) {
-  const bin = mkdtempSync(join(tmpdir(), 'holygravity-root-'));
+  const bin = mkdtempSync(join(tmpdir(), 'holyclauder-root-'));
   t.after(() => rmSync(bin, { recursive: true, force: true }));
   writeFileSync(
     join(bin, 'id'),
@@ -435,8 +435,8 @@ test('setup.sh treats empty .env values as Compose defaults and never chmods the
     [
       'TTYD_PASSWORD=',
       'POSTGRES_PASSWORD=',
-      'HOLYGRAVITY_AGENT_DIR=',
-      'HOLYGRAVITY_TERMINAL_PORT=',
+      'HOLYCLAUDER_AGENT_DIR=',
+      'HOLYCLAUDER_TERMINAL_PORT=',
       '',
     ].join('\n'),
   );
@@ -446,7 +446,7 @@ test('setup.sh treats empty .env values as Compose defaults and never chmods the
   assert.equal(statSync(dir).mode & 0o777, 0o755, 'repo root must not be chmodded');
   assert.ok(
     !existsSync(join(dir, 'data/agent')),
-    'the gemini Docker named volume must not be created on the host',
+    'the claude Docker named volume must not be created on the host',
   );
   assert.match(output, /http:\/\/127\.0\.0\.1:7681/);
   assert.match(output, /Password: mdmt/);
@@ -455,7 +455,7 @@ test('setup.sh treats empty .env values as Compose defaults and never chmods the
 test('setup.sh refuses to use the repository root as a credential mount', (t) => {
   const dir = fixtureRepo(t);
   chmodSync(dir, 0o755);
-  writeFileSync(join(dir, '.env'), 'HOLYGRAVITY_AGENT_DIR=.\n');
+  writeFileSync(join(dir, '.env'), 'HOLYCLAUDER_AGENT_DIR=.\n');
 
   assert.throws(() => runSetup(dir, ['--no-start']), /repository root|credential/i);
   assert.equal(statSync(dir).mode & 0o777, 0o755);
@@ -467,9 +467,9 @@ test('setup.sh parses inline comments and trailing whitespace like Compose', (t)
     join(dir, '.env'),
     [
       'TTYD_PASSWORD=keep-this-password   # old value',
-      'HOLYGRAVITY_WORKSPACE=./work space   # projects',
-      'HOLYGRAVITY_AGENT_DIR=./agent   # creds',
-      'HOLYGRAVITY_GH_CONFIG_DIR="./gh dir"   # gh',
+      'HOLYCLAUDER_WORKSPACE=./work space   # projects',
+      'HOLYCLAUDER_AGENT_DIR=./agent   # creds',
+      'HOLYCLAUDER_GH_CONFIG_DIR="./gh dir"   # gh',
       '',
     ].join('\n'),
   );
@@ -484,17 +484,17 @@ test('setup.sh parses inline comments and trailing whitespace like Compose', (t)
   assert.match(output, /Password: keep-this-password/);
 });
 
-test('setup.sh refuses to run as root unless HOLYGRAVITY_SETUP_ALLOW_ROOT=1', (t) => {
+test('setup.sh refuses to run as root unless HOLYCLAUDER_SETUP_ALLOW_ROOT=1', (t) => {
   const dir = fixtureRepo(t);
   const bin = fakeRootBin(t);
   const env = { PATH: `${bin}:${process.env.PATH}` };
 
   assert.throws(
-    () => runSetup(dir, ['--no-start'], { ...env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '0' }),
+    () => runSetup(dir, ['--no-start'], { ...env, HOLYCLAUDER_SETUP_ALLOW_ROOT: '0' }),
     /root/i,
   );
 
-  const output = runSetup(dir, ['--no-start'], { ...env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1' });
+  const output = runSetup(dir, ['--no-start'], { ...env, HOLYCLAUDER_SETUP_ALLOW_ROOT: '1' });
   assert.match(output, /http:\/\/127\.0\.0\.1:7681/);
 });
 
@@ -510,8 +510,8 @@ test('setup.ps1 treats empty .env values as Compose defaults and never chmods th
     [
       'TTYD_PASSWORD=',
       'POSTGRES_PASSWORD=',
-      'HOLYGRAVITY_AGENT_DIR=',
-      'HOLYGRAVITY_TERMINAL_PORT=',
+      'HOLYCLAUDER_AGENT_DIR=',
+      'HOLYCLAUDER_TERMINAL_PORT=',
       '',
     ].join('\n'),
   );
@@ -519,13 +519,13 @@ test('setup.ps1 treats empty .env values as Compose defaults and never chmods th
   const result = spawnSync(
     'pwsh',
     ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart'],
-    { cwd: dir, env: { ...process.env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1' }, encoding: 'utf8' },
+    { cwd: dir, env: { ...process.env, HOLYCLAUDER_SETUP_ALLOW_ROOT: '1' }, encoding: 'utf8' },
   );
   assert.equal(result.status, 0, result.stderr);
   assert.equal(statSync(dir).mode & 0o777, 0o755, 'repo root must not be chmodded');
   assert.ok(
     !existsSync(join(dir, 'data/agent')),
-    'the gemini Docker named volume must not be created on the host',
+    'the claude Docker named volume must not be created on the host',
   );
   assert.match(result.stdout, /URL:.*7681/);
   assert.match(result.stdout, /Password: mdmt/);
@@ -541,9 +541,9 @@ test('setup.ps1 parses inline comments and trailing whitespace like Compose when
     join(dir, '.env'),
     [
       'TTYD_PASSWORD=keep-this-password   # old value',
-      'HOLYGRAVITY_WORKSPACE=./work space   # projects',
-      'HOLYGRAVITY_AGENT_DIR=./agent   # creds',
-      'HOLYGRAVITY_GH_CONFIG_DIR="./gh dir"   # gh',
+      'HOLYCLAUDER_WORKSPACE=./work space   # projects',
+      'HOLYCLAUDER_AGENT_DIR=./agent   # creds',
+      'HOLYCLAUDER_GH_CONFIG_DIR="./gh dir"   # gh',
       '',
     ].join('\n'),
   );
@@ -551,7 +551,7 @@ test('setup.ps1 parses inline comments and trailing whitespace like Compose when
   const result = spawnSync(
     'pwsh',
     ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart'],
-    { cwd: dir, env: { ...process.env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1' }, encoding: 'utf8' },
+    { cwd: dir, env: { ...process.env, HOLYCLAUDER_SETUP_ALLOW_ROOT: '1' }, encoding: 'utf8' },
   );
   assert.equal(result.status, 0, result.stderr);
   assert.ok(existsSync(join(dir, 'work space')));
@@ -561,7 +561,7 @@ test('setup.ps1 parses inline comments and trailing whitespace like Compose when
   assert.equal(statSync(join(dir, 'agent')).mode & 0o777, 0o700);
 });
 
-test('setup.ps1 refuses to run as root unless HOLYGRAVITY_SETUP_ALLOW_ROOT=1 when pwsh is available', (t) => {
+test('setup.ps1 refuses to run as root unless HOLYCLAUDER_SETUP_ALLOW_ROOT=1 when pwsh is available', (t) => {
   if (!hasPwsh()) {
     t.skip('pwsh not installed');
     return;
@@ -577,14 +577,14 @@ test('setup.ps1 refuses to run as root unless HOLYGRAVITY_SETUP_ALLOW_ROOT=1 whe
   const refused = spawnSync(
     'pwsh',
     ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart'],
-    { cwd: dir, env: { ...env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '0' }, encoding: 'utf8' },
+    { cwd: dir, env: { ...env, HOLYCLAUDER_SETUP_ALLOW_ROOT: '0' }, encoding: 'utf8' },
   );
   assert.notEqual(refused.status, 0);
 
   const allowed = spawnSync(
     'pwsh',
     ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart'],
-    { cwd: dir, env: { ...env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1' }, encoding: 'utf8' },
+    { cwd: dir, env: { ...env, HOLYCLAUDER_SETUP_ALLOW_ROOT: '1' }, encoding: 'utf8' },
   );
   assert.equal(allowed.status, 0, allowed.stderr);
 });
@@ -598,7 +598,7 @@ test('setup.ps1 accepts -SkipPrereqs on non-Windows when pwsh is available', (t)
   const result = spawnSync(
     'pwsh',
     ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart', '-SkipPrereqs'],
-    { cwd: dir, env: { ...process.env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1' }, encoding: 'utf8' },
+    { cwd: dir, env: { ...process.env, HOLYCLAUDER_SETUP_ALLOW_ROOT: '1' }, encoding: 'utf8' },
   );
   assert.equal(result.status, 0, result.stderr);
   assert.ok(existsSync(join(dir, 'workspace')));
@@ -630,8 +630,8 @@ test('setup.ps1 does not leak state when invoked through iex when pwsh is availa
       cwd: dir,
       env: {
         ...process.env,
-        HOLYGRAVITY_SETUP_START: '0',
-        HOLYGRAVITY_SETUP_ALLOW_ROOT: '1',
+        HOLYCLAUDER_SETUP_START: '0',
+        HOLYCLAUDER_SETUP_ALLOW_ROOT: '1',
       },
       encoding: 'utf8',
     },
@@ -663,7 +663,7 @@ test('setup.ps1 elevated relaunch preserves the working directory when pwsh is a
     t.skip('pwsh not installed');
     return;
   }
-  const work = mkdtempSync(join(tmpdir(), 'holygravity-cwd-'));
+  const work = mkdtempSync(join(tmpdir(), 'holyclauder-cwd-'));
   t.after(() => rmSync(work, { recursive: true, force: true }));
 
   const result = runSetupFunctions(['Format-ArgumentToken', 'Get-ElevatedCommand'], [
@@ -681,7 +681,7 @@ test('setup.ps1 elevated relaunch preserves the working directory when pwsh is a
   );
   assert.ok(
     result.stdout.includes(
-      "irm 'https://raw.githubusercontent.com/utarn/holygravity/main/scripts/setup.ps1'",
+      "irm 'https://raw.githubusercontent.com/utarn/holyclauder/main/scripts/setup.ps1'",
     ),
     result.stdout,
   );
@@ -714,7 +714,7 @@ test('setup.ps1 treats per-user Git and VS Code installs as present when pwsh is
     t.skip('pwsh not installed');
     return;
   }
-  const root = mkdtempSync(join(tmpdir(), 'holygravity-peruser-'));
+  const root = mkdtempSync(join(tmpdir(), 'holyclauder-peruser-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const emptyBin = join(root, 'empty-bin');
   const local = join(root, 'local');
@@ -754,13 +754,13 @@ test('setup.ps1 treats reboot-required installer exit codes as success when pwsh
 
 test('setup.sh sets a missing Git identity and copies the global config', (t) => {
   const dir = fixtureRepo(t);
-  const home = mkdtempSync(join(tmpdir(), 'holygravity-home-'));
+  const home = mkdtempSync(join(tmpdir(), 'holyclauder-home-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
 
   runSetup(dir, ['--no-start'], {
     HOME: home,
-    HOLYGRAVITY_GIT_NAME: 'Test User',
-    HOLYGRAVITY_GIT_EMAIL: 'test@example.com',
+    HOLYCLAUDER_GIT_NAME: 'Test User',
+    HOLYCLAUDER_GIT_EMAIL: 'test@example.com',
   });
 
   const globalConfig = readFileSync(join(home, '.gitconfig'), 'utf8');
@@ -771,7 +771,7 @@ test('setup.sh sets a missing Git identity and copies the global config', (t) =>
 
 test('setup.sh does not overwrite an existing Git identity', (t) => {
   const dir = fixtureRepo(t);
-  const home = mkdtempSync(join(tmpdir(), 'holygravity-home-'));
+  const home = mkdtempSync(join(tmpdir(), 'holyclauder-home-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   writeFileSync(
     join(home, '.gitconfig'),
@@ -780,8 +780,8 @@ test('setup.sh does not overwrite an existing Git identity', (t) => {
 
   runSetup(dir, ['--no-start'], {
     HOME: home,
-    HOLYGRAVITY_GIT_NAME: 'Ignored',
-    HOLYGRAVITY_GIT_EMAIL: 'ignored@example.com',
+    HOLYCLAUDER_GIT_NAME: 'Ignored',
+    HOLYCLAUDER_GIT_EMAIL: 'ignored@example.com',
   });
 
   const globalConfig = readFileSync(join(home, '.gitconfig'), 'utf8');
@@ -793,14 +793,14 @@ test('setup.sh does not overwrite an existing Git identity', (t) => {
 
 test('setup.sh fills only the missing Git identity field', (t) => {
   const dir = fixtureRepo(t);
-  const home = mkdtempSync(join(tmpdir(), 'holygravity-home-'));
+  const home = mkdtempSync(join(tmpdir(), 'holyclauder-home-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   writeFileSync(join(home, '.gitconfig'), '[user]\n\tname = Existing Name\n');
 
   runSetup(dir, ['--no-start'], {
     HOME: home,
-    HOLYGRAVITY_GIT_NAME: 'Ignored',
-    HOLYGRAVITY_GIT_EMAIL: 'new@example.com',
+    HOLYCLAUDER_GIT_NAME: 'Ignored',
+    HOLYCLAUDER_GIT_EMAIL: 'new@example.com',
   });
 
   const globalConfig = readFileSync(join(home, '.gitconfig'), 'utf8');
@@ -815,12 +815,12 @@ test('setup.sh does not block when the Git identity is missing and no terminal i
     return;
   }
   const dir = fixtureRepo(t);
-  const home = mkdtempSync(join(tmpdir(), 'holygravity-home-'));
+  const home = mkdtempSync(join(tmpdir(), 'holyclauder-home-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
 
   const result = spawnSync('setsid', ['bash', setupSh, '--no-start'], {
     cwd: dir,
-    env: { ...process.env, HOME: home, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1' },
+    env: { ...process.env, HOME: home, HOLYCLAUDER_SETUP_ALLOW_ROOT: '1' },
     encoding: 'utf8',
     timeout: 30000,
   });
@@ -839,20 +839,20 @@ test('setup.sh uses the default Git identity when the prompts are empty', (t) =>
     return;
   }
   const dir = fixtureRepo(t);
-  const home = mkdtempSync(join(tmpdir(), 'holygravity-home-'));
+  const home = mkdtempSync(join(tmpdir(), 'holyclauder-home-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
 
   const command = [
     'env',
     `HOME=${shellQuote(home)}`,
-    'HOLYGRAVITY_SETUP_ALLOW_ROOT=1',
+    'HOLYCLAUDER_SETUP_ALLOW_ROOT=1',
     `bash ${shellQuote(setupSh)} --no-start`,
   ].join(' ');
   const result = runInPty(command, { cwd: dir, env: process.env });
 
   assert.equal(result.status, 0, result.stderr);
   const globalConfig = readFileSync(join(home, '.gitconfig'), 'utf8');
-  assert.match(globalConfig, /name = HolyGravity User/);
+  assert.match(globalConfig, /name = HolyClauder User/);
   assert.match(globalConfig, /email = mdmt@scigrad\.com/);
 });
 
@@ -862,7 +862,7 @@ test('setup.ps1 sets a missing Git identity and copies the global config when pw
     return;
   }
   const dir = fixtureRepo(t);
-  const home = mkdtempSync(join(tmpdir(), 'holygravity-home-'));
+  const home = mkdtempSync(join(tmpdir(), 'holyclauder-home-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
 
   const result = spawnSync(
@@ -873,9 +873,9 @@ test('setup.ps1 sets a missing Git identity and copies the global config when pw
       env: {
         ...process.env,
         HOME: home,
-        HOLYGRAVITY_SETUP_ALLOW_ROOT: '1',
-        HOLYGRAVITY_GIT_NAME: 'Test User',
-        HOLYGRAVITY_GIT_EMAIL: 'test@example.com',
+        HOLYCLAUDER_SETUP_ALLOW_ROOT: '1',
+        HOLYCLAUDER_GIT_NAME: 'Test User',
+        HOLYCLAUDER_GIT_EMAIL: 'test@example.com',
       },
       encoding: 'utf8',
     },
@@ -894,7 +894,7 @@ test('setup.ps1 does not overwrite an existing Git identity when pwsh is availab
     return;
   }
   const dir = fixtureRepo(t);
-  const home = mkdtempSync(join(tmpdir(), 'holygravity-home-'));
+  const home = mkdtempSync(join(tmpdir(), 'holyclauder-home-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   writeFileSync(
     join(home, '.gitconfig'),
@@ -909,9 +909,9 @@ test('setup.ps1 does not overwrite an existing Git identity when pwsh is availab
       env: {
         ...process.env,
         HOME: home,
-        HOLYGRAVITY_SETUP_ALLOW_ROOT: '1',
-        HOLYGRAVITY_GIT_NAME: 'Ignored',
-        HOLYGRAVITY_GIT_EMAIL: 'ignored@example.com',
+        HOLYCLAUDER_SETUP_ALLOW_ROOT: '1',
+        HOLYCLAUDER_GIT_NAME: 'Ignored',
+        HOLYCLAUDER_GIT_EMAIL: 'ignored@example.com',
       },
       encoding: 'utf8',
     },
@@ -931,7 +931,7 @@ test('setup.ps1 warns without prompting when stdin is redirected and the identit
     return;
   }
   const dir = fixtureRepo(t);
-  const home = mkdtempSync(join(tmpdir(), 'holygravity-home-'));
+  const home = mkdtempSync(join(tmpdir(), 'holyclauder-home-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
 
   const result = spawnSync(
@@ -939,7 +939,7 @@ test('setup.ps1 warns without prompting when stdin is redirected and the identit
     ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart'],
     {
       cwd: dir,
-      env: { ...process.env, HOME: home, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1' },
+      env: { ...process.env, HOME: home, HOLYCLAUDER_SETUP_ALLOW_ROOT: '1' },
       encoding: 'utf8',
       timeout: 30000,
     },
@@ -963,27 +963,27 @@ test('setup.ps1 uses the default Git identity when the prompts are empty when pw
     return;
   }
   const dir = fixtureRepo(t);
-  const home = mkdtempSync(join(tmpdir(), 'holygravity-home-'));
+  const home = mkdtempSync(join(tmpdir(), 'holyclauder-home-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
 
   const command = [
     'env',
     `HOME=${shellQuote(home)}`,
-    'HOLYGRAVITY_SETUP_ALLOW_ROOT=1',
+    'HOLYCLAUDER_SETUP_ALLOW_ROOT=1',
     `pwsh -NoProfile -File ${shellQuote(setupPs1)} -NoStart`,
   ].join(' ');
   const result = runInPty(command, { cwd: dir, env: process.env });
 
   assert.equal(result.status, 0, result.stderr);
   const globalConfig = readFileSync(join(home, '.gitconfig'), 'utf8');
-  assert.match(globalConfig, /name = HolyGravity User/);
+  assert.match(globalConfig, /name = HolyClauder User/);
   assert.match(globalConfig, /email = mdmt@scigrad\.com/);
 });
 
 function checkoutFixture(t) {
-  const origin = mkdtempSync(join(tmpdir(), 'holygravity-origin-'));
-  const parent = mkdtempSync(join(tmpdir(), 'holygravity-clone-'));
-  const dir = join(parent, 'holygravity');
+  const origin = mkdtempSync(join(tmpdir(), 'holyclauder-origin-'));
+  const parent = mkdtempSync(join(tmpdir(), 'holyclauder-clone-'));
+  const dir = join(parent, 'holyclauder');
   t.after(() => {
     rmSync(origin, { recursive: true, force: true });
     rmSync(parent, { recursive: true, force: true });
@@ -1010,42 +1010,42 @@ function checkoutFixture(t) {
 test('setup.sh refreshes an existing checkout with git pull --ff-only', (t) => {
   const dir = checkoutFixture(t);
 
-  runSetup(dir, ['--no-start'], { HOLYGRAVITY_SETUP_GIT: '0' });
+  runSetup(dir, ['--no-start'], { HOLYCLAUDER_SETUP_GIT: '0' });
 
   assert.ok(existsSync(join(dir, 'refresh-marker.txt')), 'setup.sh must pull the checkout');
 });
 
-test('setup.sh updates a non-latest HOLYGRAVITY_IMAGE in an existing .env', (t) => {
+test('setup.sh updates a non-latest HOLYCLAUDER_IMAGE in an existing .env', (t) => {
   const dir = fixtureRepo(t);
   writeFileSync(
     join(dir, '.env'),
     [
       'TTYD_PASSWORD=keep-me',
-      'HOLYGRAVITY_IMAGE=registry2.zarimpun.com/ddmt/holygravity:1.0.0',
+      'HOLYCLAUDER_IMAGE=registry2.zarimpun.com/ddmt/holyclauder:1.0.0',
       '',
     ].join('\n'),
   );
 
-  runSetup(dir, ['--no-start'], { HOLYGRAVITY_SETUP_GIT: '0' });
+  runSetup(dir, ['--no-start'], { HOLYCLAUDER_SETUP_GIT: '0' });
 
   const envText = readFileSync(join(dir, '.env'), 'utf8');
   assert.equal(
-    envValue(envText, 'HOLYGRAVITY_IMAGE'),
-    'registry2.zarimpun.com/ddmt/holygravity:latest',
+    envValue(envText, 'HOLYCLAUDER_IMAGE'),
+    'registry2.zarimpun.com/ddmt/holyclauder:latest',
   );
   assert.equal(envValue(envText, 'TTYD_PASSWORD'), 'keep-me');
 });
 
-test('setup.sh leaves an existing latest HOLYGRAVITY_IMAGE untouched', (t) => {
+test('setup.sh leaves an existing latest HOLYCLAUDER_IMAGE untouched', (t) => {
   const dir = fixtureRepo(t);
   const original = [
     'TTYD_PASSWORD=keep-me',
-    'HOLYGRAVITY_IMAGE=registry2.zarimpun.com/ddmt/holygravity:latest',
+    'HOLYCLAUDER_IMAGE=registry2.zarimpun.com/ddmt/holyclauder:latest',
     '',
   ].join('\n');
   writeFileSync(join(dir, '.env'), original);
 
-  runSetup(dir, ['--no-start'], { HOLYGRAVITY_SETUP_GIT: '0' });
+  runSetup(dir, ['--no-start'], { HOLYCLAUDER_SETUP_GIT: '0' });
 
   assert.equal(readFileSync(join(dir, '.env'), 'utf8'), original);
 });
@@ -1062,7 +1062,7 @@ test('setup.ps1 refreshes an existing checkout with git pull --ff-only when pwsh
     ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart'],
     {
       cwd: dir,
-      env: { ...process.env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1', HOLYGRAVITY_SETUP_GIT: '0' },
+      env: { ...process.env, HOLYCLAUDER_SETUP_ALLOW_ROOT: '1', HOLYCLAUDER_SETUP_GIT: '0' },
       encoding: 'utf8',
     },
   );
@@ -1071,7 +1071,7 @@ test('setup.ps1 refreshes an existing checkout with git pull --ff-only when pwsh
   assert.ok(existsSync(join(dir, 'refresh-marker.txt')), 'setup.ps1 must pull the checkout');
 });
 
-test('setup.ps1 updates a non-latest HOLYGRAVITY_IMAGE in an existing .env when pwsh is available', (t) => {
+test('setup.ps1 updates a non-latest HOLYCLAUDER_IMAGE in an existing .env when pwsh is available', (t) => {
   if (!hasPwsh()) {
     t.skip('pwsh not installed');
     return;
@@ -1081,7 +1081,7 @@ test('setup.ps1 updates a non-latest HOLYGRAVITY_IMAGE in an existing .env when 
     join(dir, '.env'),
     [
       'TTYD_PASSWORD=keep-me',
-      'HOLYGRAVITY_IMAGE=registry2.zarimpun.com/ddmt/holygravity:1.0.0',
+      'HOLYCLAUDER_IMAGE=registry2.zarimpun.com/ddmt/holyclauder:1.0.0',
       '',
     ].join('\n'),
   );
@@ -1091,7 +1091,7 @@ test('setup.ps1 updates a non-latest HOLYGRAVITY_IMAGE in an existing .env when 
     ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart'],
     {
       cwd: dir,
-      env: { ...process.env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1', HOLYGRAVITY_SETUP_GIT: '0' },
+      env: { ...process.env, HOLYCLAUDER_SETUP_ALLOW_ROOT: '1', HOLYCLAUDER_SETUP_GIT: '0' },
       encoding: 'utf8',
     },
   );
@@ -1099,13 +1099,13 @@ test('setup.ps1 updates a non-latest HOLYGRAVITY_IMAGE in an existing .env when 
   assert.equal(result.status, 0, result.stderr);
   const envText = readFileSync(join(dir, '.env'), 'utf8');
   assert.equal(
-    envValue(envText, 'HOLYGRAVITY_IMAGE'),
-    'registry2.zarimpun.com/ddmt/holygravity:latest',
+    envValue(envText, 'HOLYCLAUDER_IMAGE'),
+    'registry2.zarimpun.com/ddmt/holyclauder:latest',
   );
   assert.equal(envValue(envText, 'TTYD_PASSWORD'), 'keep-me');
 });
 
-test('setup.ps1 leaves an existing latest HOLYGRAVITY_IMAGE untouched when pwsh is available', (t) => {
+test('setup.ps1 leaves an existing latest HOLYCLAUDER_IMAGE untouched when pwsh is available', (t) => {
   if (!hasPwsh()) {
     t.skip('pwsh not installed');
     return;
@@ -1113,7 +1113,7 @@ test('setup.ps1 leaves an existing latest HOLYGRAVITY_IMAGE untouched when pwsh 
   const dir = fixtureRepo(t);
   const original = [
     'TTYD_PASSWORD=keep-me',
-    'HOLYGRAVITY_IMAGE=registry2.zarimpun.com/ddmt/holygravity:latest',
+    'HOLYCLAUDER_IMAGE=registry2.zarimpun.com/ddmt/holyclauder:latest',
     '',
   ].join('\n');
   writeFileSync(join(dir, '.env'), original);
@@ -1123,7 +1123,7 @@ test('setup.ps1 leaves an existing latest HOLYGRAVITY_IMAGE untouched when pwsh 
     ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart'],
     {
       cwd: dir,
-      env: { ...process.env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1', HOLYGRAVITY_SETUP_GIT: '0' },
+      env: { ...process.env, HOLYCLAUDER_SETUP_ALLOW_ROOT: '1', HOLYCLAUDER_SETUP_GIT: '0' },
       encoding: 'utf8',
     },
   );

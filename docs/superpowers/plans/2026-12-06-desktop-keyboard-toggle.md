@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Hide ttyd-mobile's always-on on-screen keyboard by default on mouse-driven screens and add a persistent floating ⌨ toggle to both `/shell` and `/agy`.
+**Goal:** Hide ttyd-mobile's always-on on-screen keyboard by default on mouse-driven screens and add a persistent floating ⌨ toggle to both `/shell` and `/claude`.
 
 **Architecture:** Keep the pinned ttyd-mobile 1.7.9 binary untouched. A stdlib-only Python helper rewrites the terminal index HTML (injecting a `<style>`, a fixed button, and a small script); `scripts/terminal-router.py` strips `Accept-Encoding` for the index GET, calls the helper on `text/html` responses, and drops a stale `Content-Encoding` header when it decoded gzip.
 
@@ -13,10 +13,10 @@
 ## Global Constraints
 
 - Do not modify the ttyd-mobile 1.7.9 sources, tag, SHA-256, or npm frontend build.
-- The toggle must work for both `/shell` and `/agy` with no per-endpoint configuration.
+- The toggle must work for both `/shell` and `/claude` with no per-endpoint configuration.
 - Default hidden when `(hover: hover) and (pointer: fine)` matches; default shown otherwise.
-- Preference key is exactly `holygravity.keyboard` with values `shown` / `hidden`.
-- The control is a fixed top-right button with class `hg-kb-toggle`; when hidden, `html.hg-kb-hidden .keyboard { display:none !important }`.
+- Preference key is exactly `holyclauder.keyboard` with values `shown` / `hidden`.
+- The control is a fixed top-right button with class `hc-kb-toggle`; when hidden, `html.hc-kb-hidden .keyboard { display:none !important }`.
 - Toggling must dispatch `resize` so ttyd's `updateViewport()` refits xterm.
 - The helper module must import only the Python standard library (the router itself keeps aiohttp).
 - Tests run via `node --test` and are capped at 4 vCPUs with `taskset -c 0-3`.
@@ -40,7 +40,7 @@
 **Interfaces:**
 - Consumes: nothing.
 - Produces:
-  - `KEYBOARD_TOGGLE_MARKER: str = "hg-kb-toggle"`
+  - `KEYBOARD_TOGGLE_MARKER: str = "hc-kb-toggle"`
   - `inject_keyboard_toggle(html: str) -> str` — returns `html` unchanged when the marker is already present; otherwise inserts the style block before `</head>` (prepends when absent) and the button/script before `</body>` (appends when absent).
   - `rewrite_index_html(payload: bytes, content_type: str, content_encoding: str) -> tuple[bytes, bool]` — returns `(payload, False)` for non-HTML, unknown encodings, or decode failures; for HTML returns `(injected_utf8, True)` when the body was gzip-encoded (caller must drop `Content-Encoding`) or `(injected_utf8, False)` when it was identity.
 
@@ -109,9 +109,9 @@ const page = '<html><head><title>t</title></head><body><script>x()</script></bod
 test('the injected control hides the keyboard on fine pointers and persists the choice', () => {
   const html = inject(page);
   assert.match(html, /\(hover: hover\) and \(pointer: fine\)/);
-  assert.match(html, /holygravity\.keyboard/);
-  assert.match(html, /hg-kb-hidden/);
-  assert.match(html, /hg-kb-toggle/);
+  assert.match(html, /holyclauder\.keyboard/);
+  assert.match(html, /hc-kb-hidden/);
+  assert.match(html, /hc-kb-toggle/);
   assert.match(html, /dispatchEvent\(new Event\("resize"\)\)/);
   assert.match(html, /try \{ stored = localStorage\.getItem\(KEY\); \} catch \(e\) \{\}/);
   assert.match(html, /try \{ localStorage\.setItem\(KEY, hidden \? "hidden" : "shown"\); \} catch \(e\) \{\}/);
@@ -121,7 +121,7 @@ test('style lands in head and the control lands before body close', () => {
   const html = inject(page);
   const style = html.indexOf('<style>');
   const head = html.indexOf('</head>');
-  const control = html.indexOf('hg-kb-toggle');
+  const control = html.indexOf('hc-kb-toggle');
   const body = html.indexOf('</body>');
   assert.ok(style >= 0 && style < head, 'style must be inside head');
   assert.ok(control > head && control < body, 'control must be inside body');
@@ -132,12 +132,12 @@ test('injection is idempotent', () => {
   const once = inject(page);
   const twice = inject(once);
   assert.equal(twice, once);
-  assert.equal(twice.match(/class="hg-kb-toggle"/g).length, 1);
+  assert.equal(twice.match(/class="hc-kb-toggle"/g).length, 1);
 });
 
 test('documents without head or body anchors still get one control', () => {
   const html = inject('<div>only</div>');
-  assert.equal(html.match(/class="hg-kb-toggle"/g).length, 1);
+  assert.equal(html.match(/class="hc-kb-toggle"/g).length, 1);
   assert.ok(html.startsWith('<style>'));
   assert.ok(html.includes('<div>only</div>'));
 });
@@ -157,7 +157,7 @@ test('gzip-encoded html is decoded, injected, and flagged for header removal', (
   );
   const result = rewrite(gzipped, 'text/html; charset=utf-8', 'gzip');
   assert.equal(result.removed, true);
-  assert.match(result.body.toString('utf8'), /hg-kb-toggle/);
+  assert.match(result.body.toString('utf8'), /hc-kb-toggle/);
 });
 
 test('unknown content encodings pass through untouched', () => {
@@ -176,26 +176,26 @@ Expected: FAIL — `ModuleNotFoundError: No module named 'terminal_router_html'`
 Create the module with `from __future__ import annotations`, `import gzip`, the marker constant, and these two blocks exactly:
 
 ```python
-KEYBOARD_TOGGLE_MARKER = "hg-kb-toggle"
+KEYBOARD_TOGGLE_MARKER = "hc-kb-toggle"
 
 _STYLE_BLOCK = """<style>
-html.hg-kb-hidden .keyboard{display:none!important}
-.hg-kb-toggle{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));right:10px;z-index:50;width:34px;height:30px;border:1px solid #555;border-radius:6px;background:rgba(45,45,45,.75);color:#eee;font-size:16px;line-height:1;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;padding:0}
-.hg-kb-toggle:active{background:rgba(90,90,90,.85)}
+html.hc-kb-hidden .keyboard{display:none!important}
+.hc-kb-toggle{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));right:10px;z-index:50;width:34px;height:30px;border:1px solid #555;border-radius:6px;background:rgba(45,45,45,.75);color:#eee;font-size:16px;line-height:1;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;padding:0}
+.hc-kb-toggle:active{background:rgba(90,90,90,.85)}
 </style>"""
 
-_CONTROL_BLOCK = """<button type="button" class="hg-kb-toggle" aria-label="Toggle keyboard" aria-pressed="true">⌨</button>
+_CONTROL_BLOCK = """<button type="button" class="hc-kb-toggle" aria-label="Toggle keyboard" aria-pressed="true">⌨</button>
 <script>
 (function () {
-  var KEY = "holygravity.keyboard";
+  var KEY = "holyclauder.keyboard";
   var root = document.documentElement;
   var stored = null;
   try { stored = localStorage.getItem(KEY); } catch (e) {}
   var fine = !!(window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches);
   var hidden = stored ? stored === "hidden" : fine;
-  var button = document.querySelector(".hg-kb-toggle");
+  var button = document.querySelector(".hc-kb-toggle");
   function apply() {
-    root.classList.toggle("hg-kb-hidden", hidden);
+    root.classList.toggle("hc-kb-hidden", hidden);
     button.setAttribute("aria-pressed", String(!hidden));
     button.title = hidden ? "Show keyboard" : "Hide keyboard";
     try { localStorage.setItem(KEY, hidden ? "hidden" : "shown"); } catch (e) {}
@@ -319,7 +319,7 @@ from terminal_router_html import rewrite_index_html
 Add the index predicate near `route`:
 
 ```python
-INDEX_PATHS = frozenset({"/shell/", "/agy/"})
+INDEX_PATHS = frozenset({"/shell/", "/claude/"})
 
 
 def is_terminal_index(method: str, target: str) -> bool:
@@ -391,20 +391,20 @@ Expected: image builds; container healthy.
 
 - [ ] **Step 2: Verify desktop behavior**
 
-Open `http://localhost:7681/` in a desktop Chrome (mouse pointer, window > 769px). Expected: keyboard hidden, translucent ⌨ button at top-right, terminal fills the viewport. Click ⌨: keyboard appears and xterm refits; reload: choice persists. Repeat on `/agy`.
+Open `http://localhost:7681/` in a desktop Chrome (mouse pointer, window > 769px). Expected: keyboard hidden, translucent ⌨ button at top-right, terminal fills the viewport. Click ⌨: keyboard appears and xterm refits; reload: choice persists. Repeat on `/claude`.
 
 - [ ] **Step 3: Verify touch behavior**
 
-In Chrome DevTools device emulation (touch), open `/shell` in a fresh profile (clear `localStorage`). Expected: keyboard visible by default; ⌨ hides it and the terminal grows. Repeat on `/agy`.
+In Chrome DevTools device emulation (touch), open `/shell` in a fresh profile (clear `localStorage`). Expected: keyboard visible by default; ⌨ hides it and the terminal grows. Repeat on `/claude`.
 
 - [ ] **Step 4: Verify the served page and headers**
 
 Run: `curl -s -u :mdmt -D - -o /tmp/terminal-page.html http://localhost:7681/shell/`
-Expected: `200`, `Content-Type: text/html`, no `Content-Encoding`, and `grep -c hg-kb-toggle /tmp/terminal-page.html` returns at least 1. Repeat for `/agy/`. (The gzip fallback itself is covered by Task 1's unit test.)
+Expected: `200`, `Content-Type: text/html`, no `Content-Encoding`, and `grep -c hc-kb-toggle /tmp/terminal-page.html` returns at least 1. Repeat for `/claude/`. (The gzip fallback itself is covered by Task 1's unit test.)
 
 - [ ] **Step 5: Update docs**
 
-In `README.md`, extend the ttyd-mobile bullet to say the keyboard is hidden by default on mouse-driven screens and a floating ⌨ button shows/hides it (choice remembered per browser). Mirror the sentence in `docs/configuration.md` near the `/shell` and `/agy` description. Keep the existing ttyd-mobile version line unchanged.
+In `README.md`, extend the ttyd-mobile bullet to say the keyboard is hidden by default on mouse-driven screens and a floating ⌨ button shows/hides it (choice remembered per browser). Mirror the sentence in `docs/configuration.md` near the `/shell` and `/claude` description. Keep the existing ttyd-mobile version line unchanged.
 
 - [ ] **Step 6: Run the full unit suite**
 

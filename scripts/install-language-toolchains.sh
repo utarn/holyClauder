@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# HolyGravity — install pinned language and compiler toolchains
+# HolyClauder — install pinned language and compiler toolchains
 #
 # Every downloaded archive is pinned by version and SHA-256. A checksum mismatch
 # fails the build closed. Flutter's official Linux SDK is x86_64-only, so the
@@ -29,12 +29,12 @@ set -Eeuo pipefail
 : "${TYPESCRIPT_VERSION:?TYPESCRIPT_VERSION is required}"
 : "${TSX_VERSION:?TSX_VERSION is required}"
 
-DOWNLOAD_SCRIPT="${HOLYGRAVITY_DOWNLOAD_SCRIPT:-/usr/local/bin/download.sh}"
+DOWNLOAD_SCRIPT="${HOLYCLAUDER_DOWNLOAD_SCRIPT:-/usr/local/bin/download.sh}"
 if [ ! -x "$DOWNLOAD_SCRIPT" ]; then
   DOWNLOAD_SCRIPT="$(command -v download.sh || true)"
 fi
 [ -n "$DOWNLOAD_SCRIPT" ] && [ -x "$DOWNLOAD_SCRIPT" ] || {
-  echo "[toolchains] ERROR: download.sh not found; set HOLYGRAVITY_DOWNLOAD_SCRIPT" >&2
+  echo "[toolchains] ERROR: download.sh not found; set HOLYCLAUDER_DOWNLOAD_SCRIPT" >&2
   exit 1
 }
 
@@ -42,8 +42,8 @@ export DEBIAN_FRONTEND=noninteractive
 export PATH="/usr/local/go/bin:/usr/local/cargo/bin:/opt/flutter/bin:${PATH}"
 # Persistent package caches (BuildKit cache mounts in the Dockerfile) so a
 # rebuilt layer reuses npm metadata/wheels instead of re-downloading them.
-export npm_config_cache="${HOLYGRAVITY_NPM_CACHE:-${npm_config_cache:-/tmp/npm-cache}}"
-export PIP_CACHE_DIR="${HOLYGRAVITY_PIP_CACHE:-${PIP_CACHE_DIR:-/tmp/pip-cache}}"
+export npm_config_cache="${HOLYCLAUDER_NPM_CACHE:-${npm_config_cache:-/tmp/npm-cache}}"
+export PIP_CACHE_DIR="${HOLYCLAUDER_PIP_CACHE:-${PIP_CACHE_DIR:-/tmp/pip-cache}}"
 
 # Flutter/Dart is officially published for linux/amd64 only.
 case "$TARGETARCH" in
@@ -274,7 +274,7 @@ test -f /usr/include/postgresql/libpq-fe.h || {
 
 echo "[toolchains] verifying Python ${PYTHON_VERSION} development headers"
 python3-config --includes >/dev/null
-python_extension_dir="$(mktemp -d /tmp/holygravity-python-ext.XXXXXX)"
+python_extension_dir="$(mktemp -d /tmp/holyclauder-python-ext.XXXXXX)"
 trap 'rm -rf "$python_extension_dir"' EXIT
 cat > "$python_extension_dir/hg_pyext.c" <<'CEXT'
 #include <Python.h>

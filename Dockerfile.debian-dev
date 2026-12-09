@@ -1,17 +1,17 @@
 # syntax=docker/dockerfile:1
-# HolyGravity Debian build base: apt build dependencies, document/PDF tooling,
+# HolyClauder Debian build base: apt build dependencies, document/PDF tooling,
 # and tmux 3.8. Rebuilt only when Debian's point release changes.
 ARG DEBIAN_BASE=debian:12
 FROM --platform=linux/amd64 ${DEBIAN_BASE}
 
 ENV DEBIAN_FRONTEND=noninteractive \
-    HOLYGRAVITY_DOWNLOAD_CACHE=/var/cache/holygravity/downloads
+    HOLYCLAUDER_DOWNLOAD_CACHE=/var/cache/holyclauder/downloads
 
 ARG TMUX_VERSION=3.8
 ARG TMUX_SHA256=e79c699c7e949dccd0a4a125e17b8d1261e311b16979dbc8eb34542f3966d82e
 ARG DEBIAN_VERSION=unknown
 
-RUN --mount=type=cache,id=holygravity-apt-debian-dev,target=/var/cache/apt,sharing=locked \
+RUN --mount=type=cache,id=holyclauder-apt-debian-dev,target=/var/cache/apt,sharing=locked \
     rm -f /etc/apt/apt.conf.d/docker-clean \
     && apt-get update && apt-get install -y --no-install-recommends \
     -o APT::Keep-Downloaded-Packages=true \
@@ -25,7 +25,7 @@ RUN --mount=type=cache,id=holygravity-apt-debian-dev,target=/var/cache/apt,shari
 
 COPY --chmod=0755 scripts/download.sh /usr/local/bin/download.sh
 
-RUN --mount=type=cache,target=/var/cache/holygravity,sharing=locked \
+RUN --mount=type=cache,target=/var/cache/holyclauder,sharing=locked \
     set -eux; \
     download.sh \
       "https://github.com/tmux/tmux/releases/download/${TMUX_VERSION}/tmux-${TMUX_VERSION}.tar.gz" \
@@ -40,7 +40,7 @@ RUN --mount=type=cache,target=/var/cache/holygravity,sharing=locked \
     test "$(/usr/local/bin/tmux -V)" = "tmux ${TMUX_VERSION}"; \
     rm -rf /tmp/tmux-src /tmp/tmux.tar.gz
 
-LABEL org.opencontainers.image.title="HolyGravity Debian dev base" \
-      org.opencontainers.image.description="Debian build base for HolyGravity" \
+LABEL org.opencontainers.image.title="HolyClauder Debian dev base" \
+      org.opencontainers.image.description="Debian build base for HolyClauder" \
       org.opencontainers.image.version="${DEBIAN_VERSION}" \
-      com.holygravity.tmux.version="${TMUX_VERSION}"
+      com.holyclauder.tmux.version="${TMUX_VERSION}"

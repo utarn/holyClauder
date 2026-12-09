@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Add `scripts/setup.sh` and `scripts/setup.ps1` that take a fresh Docker-capable machine to a running HolyGravity stack, and put their one-liners at the top of `README.md`.
+**Goal:** Add `scripts/setup.sh` and `scripts/setup.ps1` that take a fresh Docker-capable machine to a running HolyClauder stack, and put their one-liners at the top of `README.md`.
 
 **Architecture:** Two platform entry points with identical behavior. Each locates an existing checkout (or shallow-clones one), checks Docker, writes `.env` from `.env.example` with generated secrets and the published image reference, creates the six bind-mount roots, pulls the published image with a local-build fallback, and prints the URL and password. A Node contract test plus a temp-checkout smoke run covers both scripts.
 
@@ -16,9 +16,9 @@
 - PowerShell must stay Windows PowerShell 5.1 compatible: no ternary operator (`? :`), no null-coalescing (`??`), no `-Parallel`.
 - Never `source` `.env`; parse it as data.
 - Never overwrite an existing `.env`, and never install Docker or Git.
-- Fresh `.env` values: `TTYD_PASSWORD` is 24 random bytes Base64URL; `POSTGRES_PASSWORD` is 24 random bytes hex; `HOLYGRAVITY_IMAGE` is `registry2.zarimpun.com/ddmt/holygravity:<VERSION>`.
-- Default Compose file is `docker-compose.yaml`; default branch is `main`; the clone remote is `https://github.com/utarn/holygravity.git`.
-- Scripts check Docker only when starting; `--no-start` / `HOLYGRAVITY_SETUP_START=0` must work without Docker.
+- Fresh `.env` values: `TTYD_PASSWORD` is 24 random bytes Base64URL; `POSTGRES_PASSWORD` is 24 random bytes hex; `HOLYCLAUDER_IMAGE` is `registry2.zarimpun.com/ddmt/holyclauder:<VERSION>`.
+- Default Compose file is `docker-compose.yaml`; default branch is `main`; the clone remote is `https://github.com/utarn/holyclauder.git`.
+- Scripts check Docker only when starting; `--no-start` / `HOLYCLAUDER_SETUP_START=0` must work without Docker.
 - Test commands run with at most 4 vCPUs: prefix `taskset -c 0-3` where available.
 - All repository files use LF (`* text=auto`, explicit `eol=lf` rules).
 
@@ -40,7 +40,7 @@
 
 **Interfaces:**
 - Consumes: `.env.example`, `docker-compose.yaml`, `VERSION` from the checkout.
-- Produces: `scripts/setup.sh` with flags `--dir`, `--ref`, `--no-start`, `--build`, `--full`, `--help`, and env vars `HOLYGRAVITY_SETUP_DIR`, `HOLYGRAVITY_SETUP_REF`, `HOLYGRAVITY_SETUP_START`, `HOLYGRAVITY_SETUP_BUILD`, `HOLYGRAVITY_SETUP_COMPOSE`. Exit code `0` on success, non-zero on any failure.
+- Produces: `scripts/setup.sh` with flags `--dir`, `--ref`, `--no-start`, `--build`, `--full`, `--help`, and env vars `HOLYCLAUDER_SETUP_DIR`, `HOLYCLAUDER_SETUP_REF`, `HOLYCLAUDER_SETUP_START`, `HOLYCLAUDER_SETUP_BUILD`, `HOLYCLAUDER_SETUP_COMPOSE`. Exit code `0` on success, non-zero on any failure.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -80,7 +80,7 @@ function envValue(envText, key) {
 }
 
 function fixtureRepo(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'holygravity-setup-'));
+  const dir = mkdtempSync(join(tmpdir(), 'holyclauder-setup-'));
   for (const file of ['.env.example', 'docker-compose.yaml', 'VERSION']) {
     cpSync(join(root, file), join(dir, file));
   }
@@ -103,14 +103,14 @@ test('setup.sh exposes the documented setup contract', () => {
     '.env.example',
     'docker compose',
     'VERSION',
-    'registry2.zarimpun.com/ddmt/holygravity',
+    'registry2.zarimpun.com/ddmt/holyclauder',
     'TTYD_PASSWORD',
     'POSTGRES_PASSWORD',
-    'HOLYGRAVITY_SETUP_DIR',
-    'HOLYGRAVITY_SETUP_REF',
-    'HOLYGRAVITY_SETUP_START',
-    'HOLYGRAVITY_SETUP_BUILD',
-    'HOLYGRAVITY_SETUP_COMPOSE',
+    'HOLYCLAUDER_SETUP_DIR',
+    'HOLYCLAUDER_SETUP_REF',
+    'HOLYCLAUDER_SETUP_START',
+    'HOLYCLAUDER_SETUP_BUILD',
+    'HOLYCLAUDER_SETUP_COMPOSE',
     'chmod 700',
   ]) {
     assert.ok(script.includes(needle), `setup.sh missing ${needle}`);
@@ -133,8 +133,8 @@ test('setup.sh --no-start writes generated secrets and creates mount roots', (t)
   assert.match(postgresPassword, /^[0-9a-f]{48}$/);
 
   assert.equal(
-    envValue(envText, 'HOLYGRAVITY_IMAGE'),
-    `registry2.zarimpun.com/ddmt/holygravity:${version}`,
+    envValue(envText, 'HOLYCLAUDER_IMAGE'),
+    `registry2.zarimpun.com/ddmt/holyclauder:${version}`,
   );
 
   const uid = typeof process.getuid === 'function' ? process.getuid() : 1000;
@@ -171,8 +171,8 @@ test('setup.sh preserves an existing CRLF .env and paths with spaces', (t) => {
   const original = [
     'TTYD_PASSWORD=keep-this-password',
     'POSTGRES_PASSWORD=keep-this-postgres',
-    'HOLYGRAVITY_WORKSPACE=./work space',
-    'HOLYGRAVITY_AGENT_DIR=./agent area',
+    'HOLYCLAUDER_WORKSPACE=./work space',
+    'HOLYCLAUDER_AGENT_DIR=./agent area',
     '',
   ].join('\r\n');
   writeFileSync(join(dir, '.env'), original);
@@ -190,7 +190,7 @@ test('setup.sh preserves an existing CRLF .env and paths with spaces', (t) => {
 
 test('setup.sh --no-start does not require a working Docker', (t) => {
   const dir = fixtureRepo(t);
-  const fakeBin = mkdtempSync(join(tmpdir(), 'holygravity-nodocker-'));
+  const fakeBin = mkdtempSync(join(tmpdir(), 'holyclauder-nodocker-'));
   t.after(() => rmSync(fakeBin, { recursive: true, force: true }));
   writeFileSync(join(fakeBin, 'docker'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
 
@@ -207,21 +207,21 @@ Expected: FAIL — `scripts/setup.sh` does not exist.
 
 Create the script with `#!/usr/bin/env bash`, a usage header, and `set -Eeuo pipefail`. Implement:
 
-- Logging helpers `info`, `warn`, `die` (all prefixed `[holygravity-setup]`; `warn`/`die` write to stderr), and `usage`.
-- Defaults read from `HOLYGRAVITY_SETUP_DIR` (`./holygravity`), `HOLYGRAVITY_SETUP_REF` (`main`), `HOLYGRAVITY_SETUP_START` (`1`), `HOLYGRAVITY_SETUP_BUILD` (`0`), `HOLYGRAVITY_SETUP_COMPOSE` (`quick`). Flags override them.
+- Logging helpers `info`, `warn`, `die` (all prefixed `[holyclauder-setup]`; `warn`/`die` write to stderr), and `usage`.
+- Defaults read from `HOLYCLAUDER_SETUP_DIR` (`./holyclauder`), `HOLYCLAUDER_SETUP_REF` (`main`), `HOLYCLAUDER_SETUP_START` (`1`), `HOLYCLAUDER_SETUP_BUILD` (`0`), `HOLYCLAUDER_SETUP_COMPOSE` (`quick`). Flags override them.
 - `find_repo_root`: print an absolute path when the current directory contains both `docker-compose.yaml` and `.env.example`; otherwise, only when `BASH_SOURCE[0]` names a real file, check `dirname "$BASH_SOURCE[0]"/..` the same way. Print nothing when neither matches (this is what happens under `curl | bash`).
-- Clone path: require `git`; reuse `<dir>` when it contains `.git` and its `origin` URL contains `holygravity` (otherwise `die`); `die` if `<dir>` exists non-empty without `.git`; otherwise `git clone --depth 1 --branch "$ref" https://github.com/utarn/holygravity.git "$dir"`. Then `cd` to the repo root.
+- Clone path: require `git`; reuse `<dir>` when it contains `.git` and its `origin` URL contains `holyclauder` (otherwise `die`); `die` if `<dir>` exists non-empty without `.git`; otherwise `git clone --depth 1 --branch "$ref" https://github.com/utarn/holyclauder.git "$dir"`. Then `cd` to the repo root.
 - Docker checks only when `SETUP_START=1`: `command -v docker`, `docker compose version`, `docker info`; each failure `die`s with the official install URL (`https://docs.docker.com/engine/install/` or `https://docs.docker.com/compose/install/`).
 - `env_get FILE KEY DEFAULT`: take the last line matching `^[[:space:]]*KEY=`, strip one pair of surrounding single or double quotes, strip a trailing `\r`, and print the value. Never `source` the file.
 - `env_set FILE KEY VALUE`: replace the first matching `KEY=` line (whole line becomes `KEY=VALUE`) or append a new one; write through a temp file and `mv` for atomicity. Use `awk -v` (not `sed`) so `&`, `/`, and spaces in values need no escaping.
 - `generate_base64url_secret`: `openssl rand -base64 24 | tr '+/' '-_' | tr -d '=\n'`; fall back to `head -c 24 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n'`.
 - `generate_hex_secret`: `openssl rand -hex 24`; fall back to `od -An -tx1 -N24 /dev/urandom | tr -d ' \n'`.
 - `resolve_host_uid` / `resolve_host_gid`: `id -u` / `id -g` when the result is numeric, non-zero, and `< 65536`; otherwise `1000`.
-- `.env` handling: when `.env` is absent, `cp .env.example .env` and then `env_set` the generated `TTYD_PASSWORD`, `POSTGRES_PASSWORD`, `PUID`, `PGID`, and `HOLYGRAVITY_IMAGE` (`registry2.zarimpun.com/ddmt/holygravity:<VERSION>`, with `VERSION` trimmed). When `.env` exists, change nothing; warn when its `TTYD_PASSWORD` is missing or `mdmt`.
-- `ensure_dir REPO_ROOT VALUE MODE`: resolve absolute values as-is and relative values against the repo root after stripping a leading `./`; `mkdir -p`; `chmod 700` only for the four credential roots. Create `workspace` (`755`), `data/agent`, `data/terminal`, `data/gh`, `data/glab`, `data/bdata` (`700` for all but `workspace` and `data/terminal`), using the values from `.env` (`HOLYGRAVITY_WORKSPACE`, `HOLYGRAVITY_AGENT_DIR`, `HOLYGRAVITY_TERMINAL_STATE`, `HOLYGRAVITY_GH_CONFIG_DIR`, `HOLYGRAVITY_GLAB_CONFIG_DIR`, `HOLYGRAVITY_BDATA_CONFIG_DIR`).
+- `.env` handling: when `.env` is absent, `cp .env.example .env` and then `env_set` the generated `TTYD_PASSWORD`, `POSTGRES_PASSWORD`, `PUID`, `PGID`, and `HOLYCLAUDER_IMAGE` (`registry2.zarimpun.com/ddmt/holyclauder:<VERSION>`, with `VERSION` trimmed). When `.env` exists, change nothing; warn when its `TTYD_PASSWORD` is missing or `mdmt`.
+- `ensure_dir REPO_ROOT VALUE MODE`: resolve absolute values as-is and relative values against the repo root after stripping a leading `./`; `mkdir -p`; `chmod 700` only for the four credential roots. Create `workspace` (`755`), `data/agent`, `data/terminal`, `data/gh`, `data/glab`, `data/bdata` (`700` for all but `workspace` and `data/terminal`), using the values from `.env` (`HOLYCLAUDER_WORKSPACE`, `HOLYCLAUDER_AGENT_DIR`, `HOLYCLAUDER_TERMINAL_STATE`, `HOLYCLAUDER_GH_CONFIG_DIR`, `HOLYCLAUDER_GLAB_CONFIG_DIR`, `HOLYCLAUDER_BDATA_CONFIG_DIR`).
 - Compose file selection: `docker-compose.yaml` unless `SETUP_COMPOSE=full`.
-- Start (`SETUP_START=1` only): with `SETUP_BUILD=1` run `docker compose -f FILE up -d --build`; otherwise `docker compose -f FILE pull holygravity`, then `docker compose -f FILE up -d` on success or `docker compose -f FILE up -d --build` after a warning on failure. Run from the repo root so `.env` is loaded. Then `docker compose -f FILE ps` (ignore its exit status).
-- Final report to stdout: URL `http://127.0.0.1:<HOLYGRAVITY_TERMINAL_PORT or 7681>`, the `TTYD_PASSWORD`, and the `/agy` → "1. Google OAuth" next step. Print the URL and password even with `--no-start`.
+- Start (`SETUP_START=1` only): with `SETUP_BUILD=1` run `docker compose -f FILE up -d --build`; otherwise `docker compose -f FILE pull holyclauder`, then `docker compose -f FILE up -d` on success or `docker compose -f FILE up -d --build` after a warning on failure. Run from the repo root so `.env` is loaded. Then `docker compose -f FILE ps` (ignore its exit status).
+- Final report to stdout: URL `http://127.0.0.1:<HOLYCLAUDER_TERMINAL_PORT or 7681>`, the `TTYD_PASSWORD`, and the `/claude` → "1. Google OAuth" next step. Print the URL and password even with `--no-start`.
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
@@ -273,14 +273,14 @@ test('setup.ps1 exists and exposes the documented setup contract', () => {
     '.env.example',
     'docker compose',
     'VERSION',
-    'registry2.zarimpun.com/ddmt/holygravity',
+    'registry2.zarimpun.com/ddmt/holyclauder',
     'TTYD_PASSWORD',
     'POSTGRES_PASSWORD',
-    'HOLYGRAVITY_SETUP_DIR',
-    'HOLYGRAVITY_SETUP_REF',
-    'HOLYGRAVITY_SETUP_START',
-    'HOLYGRAVITY_SETUP_BUILD',
-    'HOLYGRAVITY_SETUP_COMPOSE',
+    'HOLYCLAUDER_SETUP_DIR',
+    'HOLYCLAUDER_SETUP_REF',
+    'HOLYCLAUDER_SETUP_START',
+    'HOLYCLAUDER_SETUP_BUILD',
+    'HOLYCLAUDER_SETUP_COMPOSE',
     'icacls',
   ]) {
     assert.ok(script.includes(needle), `setup.ps1 missing ${needle}`);
@@ -338,8 +338,8 @@ test('setup.ps1 preserves an existing CRLF .env and paths with spaces when pwsh 
     [
       'TTYD_PASSWORD=keep-this-password',
       'POSTGRES_PASSWORD=keep-this-postgres',
-      'HOLYGRAVITY_WORKSPACE=./work space',
-      'HOLYGRAVITY_AGENT_DIR=./agent area',
+      'HOLYCLAUDER_WORKSPACE=./work space',
+      'HOLYCLAUDER_AGENT_DIR=./agent area',
       '',
     ].join('\r\n'),
   );
@@ -369,19 +369,19 @@ Expected: FAIL — `scripts/setup.ps1` is missing.
 
 Create the script with `#Requires -Version 5.1`, `$ErrorActionPreference = 'Stop'`, and a usage comment. Implement:
 
-- No top-level `param()` block. Defaults come from `[Environment]::GetEnvironmentVariable(...)`: `HOLYGRAVITY_SETUP_DIR` (`./holygravity`), `HOLYGRAVITY_SETUP_REF` (`main`), `HOLYGRAVITY_SETUP_START` (`1`), `HOLYGRAVITY_SETUP_BUILD` (`0`), `HOLYGRAVITY_SETUP_COMPOSE` (`quick`). Parse `$args` manually for `-Dir <value>`, `-Ref <value>`, `-NoStart`, `-Build`, `-Full`, `-Help`.
-- `Write-Info` / `Write-Warn` prefixed `[holygravity-setup]`.
+- No top-level `param()` block. Defaults come from `[Environment]::GetEnvironmentVariable(...)`: `HOLYCLAUDER_SETUP_DIR` (`./holyclauder`), `HOLYCLAUDER_SETUP_REF` (`main`), `HOLYCLAUDER_SETUP_START` (`1`), `HOLYCLAUDER_SETUP_BUILD` (`0`), `HOLYCLAUDER_SETUP_COMPOSE` (`quick`). Parse `$args` manually for `-Dir <value>`, `-Ref <value>`, `-NoStart`, `-Build`, `-Full`, `-Help`.
+- `Write-Info` / `Write-Warn` prefixed `[holyclauder-setup]`.
 - Repo detection: current directory containing `docker-compose.yaml` and `.env.example`, else `$PSScriptRoot`'s parent when `$PSScriptRoot` is non-empty and matches. Otherwise clone; when `$PSScriptRoot` is empty the script is being `iex`-ed, so do not rely on it.
-- Clone path: require `git` (`Get-Command`); reuse a target containing `.git` whose `origin` contains `holygravity`; throw when the target exists non-empty without `.git`; otherwise `git clone --depth 1 --branch <ref> https://github.com/utarn/holygravity.git <dir>` and check `$LASTEXITCODE`.
+- Clone path: require `git` (`Get-Command`); reuse a target containing `.git` whose `origin` contains `holyclauder`; throw when the target exists non-empty without `.git`; otherwise `git clone --depth 1 --branch <ref> https://github.com/utarn/holyclauder.git <dir>` and check `$LASTEXITCODE`.
 - Wrap the work in `Push-Location $repoRoot` / `finally { Pop-Location }` so an `iex` run does not change the caller's directory.
 - Docker checks only when `$SetupStart -eq '1'`: `Get-Command docker`, `docker compose version`, `docker info`, each failing with a message containing the official install URL.
 - `Get-EnvValue -Path -Key -Default`: last matching `^\s*KEY=(.*)$` line, trim, strip one pair of surrounding quotes. `Set-EnvValue -Path -Key -Value`: replace the first matching line or append; write with `[System.IO.File]::WriteAllText` using `New-Object System.Text.UTF8Encoding($false)` and join lines with `` `n `` so the file stays LF.
 - `New-Base64UrlSecret`: 24 random bytes via `System.Security.Cryptography.RandomNumberGenerator`, Base64, `+`→`-`, `/`→`_`, trim `=`. `New-HexSecret`: 24 random bytes formatted `x2` and joined.
-- `.env` handling mirrors Task 1: create from `.env.example` only when absent, then set `TTYD_PASSWORD`, `POSTGRES_PASSWORD`, `HOLYGRAVITY_IMAGE`, `PUID=1000`, `PGID=1000`. Existing `.env` is untouched; warn on missing or `mdmt` password.
+- `.env` handling mirrors Task 1: create from `.env.example` only when absent, then set `TTYD_PASSWORD`, `POSTGRES_PASSWORD`, `HOLYCLAUDER_IMAGE`, `PUID=1000`, `PGID=1000`. Existing `.env` is untouched; warn on missing or `mdmt` password.
 - `New-MountRoot -RepoRoot -Relative -Credential`: resolve absolute paths unchanged and relative paths from the repo root; `New-Item -ItemType Directory -Force`. For credential roots, when `$env:OS -eq 'Windows_NT'` run best-effort `& icacls $path /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)F" *> $null` inside `try`/`catch`; otherwise, when `chmod` is on `PATH`, run `& chmod 700 $path`. A missing `icacls`/`chmod` must not fail. Create the same six roots with the same credential flags as Task 1.
-- Compose: select `docker-compose.full.yaml` when `$SetupCompose -eq 'full'`, else `docker-compose.yaml`. Start only when `$SetupStart -eq '1'`; build with `-Build`, otherwise `docker compose -f <file> pull holygravity` then `up -d`, falling back to `up -d --build` on a non-zero pull exit. Check `$LASTEXITCODE` after each Docker call; on failure, throw a message that includes the command.
+- Compose: select `docker-compose.full.yaml` when `$SetupCompose -eq 'full'`, else `docker-compose.yaml`. Start only when `$SetupStart -eq '1'`; build with `-Build`, otherwise `docker compose -f <file> pull holyclauder` then `up -d`, falling back to `up -d --build` on a non-zero pull exit. Check `$LASTEXITCODE` after each Docker call; on failure, throw a message that includes the command.
 - Error handling: run the body in `try`/`catch`; in `catch`, print `ERROR: <message>` in red and set `$exitCode = 1`. After the `try`, run `if ($PSCommandPath -and $exitCode -ne 0) { exit $exitCode }` — never call `exit` in the `iex` path, because it would close the caller's interactive session.
-- Final report: URL, `TTYD_PASSWORD`, and the `/agy` OAuth next step.
+- Final report: URL, `TTYD_PASSWORD`, and the `/claude` OAuth next step.
 
 - [ ] **Step 4: Add the PowerShell line-ending rule**
 
@@ -426,9 +426,9 @@ test('README puts both one-liners above the manual quick start', () => {
   assert.notEqual(manual, -1, 'README must have a Manual quick start section');
 
   const bashLine =
-    'curl -fsSL https://raw.githubusercontent.com/utarn/holygravity/main/scripts/setup.sh | bash';
+    'curl -fsSL https://raw.githubusercontent.com/utarn/holyclauder/main/scripts/setup.sh | bash';
   const psLine =
-    'irm https://raw.githubusercontent.com/utarn/holygravity/main/scripts/setup.ps1 | iex';
+    'irm https://raw.githubusercontent.com/utarn/holyclauder/main/scripts/setup.ps1 | iex';
 
   const bashAt = readme.indexOf(bashLine);
   const psAt = readme.indexOf(psLine);
@@ -440,11 +440,11 @@ test('README puts both one-liners above the manual quick start', () => {
   assert.ok(firstThirtyLines.includes(psLine), 'PowerShell one-liner must be in the top 30 lines');
 
   for (const name of [
-    'HOLYGRAVITY_SETUP_DIR',
-    'HOLYGRAVITY_SETUP_REF',
-    'HOLYGRAVITY_SETUP_START',
-    'HOLYGRAVITY_SETUP_BUILD',
-    'HOLYGRAVITY_SETUP_COMPOSE',
+    'HOLYCLAUDER_SETUP_DIR',
+    'HOLYCLAUDER_SETUP_REF',
+    'HOLYCLAUDER_SETUP_START',
+    'HOLYCLAUDER_SETUP_BUILD',
+    'HOLYCLAUDER_SETUP_COMPOSE',
   ]) {
     assert.ok(readme.includes(name), `README must document ${name}`);
   }
@@ -458,7 +458,7 @@ Expected: FAIL — no `## Manual quick start` and no one-liners.
 
 - [ ] **Step 3: Edit `README.md`**
 
-Insert immediately after `# HolyGravity` (before the intro paragraph):
+Insert immediately after `# HolyClauder` (before the intro paragraph):
 
 ```markdown
 **Run it in one line.** The setup script clones the repository, writes a `.env`
@@ -469,13 +469,13 @@ starts the stack. It prints the terminal URL and password when it finishes.
 Linux and macOS:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/utarn/holygravity/main/scripts/setup.sh | bash
+curl -fsSL https://raw.githubusercontent.com/utarn/holyclauder/main/scripts/setup.sh | bash
 ```
 
 Windows (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/utarn/holygravity/main/scripts/setup.ps1 | iex
+irm https://raw.githubusercontent.com/utarn/holyclauder/main/scripts/setup.ps1 | iex
 ```
 
 Prefer the manual path, or need the annotated Compose file? Use the
@@ -484,7 +484,7 @@ Prefer the manual path, or need the annotated Compose file? Use the
 
 Rename the existing `## Quick start` heading to `## Manual quick start`. Keep its content intact.
 
-Add a `### Setup script options` subsection at the end of the manual quick start (before `### Sign in to Antigravity`):
+Add a `### Setup script options` subsection at the end of the manual quick start (before `### Sign in to Claude Code`):
 
 ```markdown
 ### Setup script options
@@ -495,11 +495,11 @@ Bash also accepts the equivalent flags.
 
 | Variable | Flag (bash) | Default | Meaning |
 | --- | --- | --- | --- |
-| `HOLYGRAVITY_SETUP_DIR` | `--dir` | `./holygravity` | Directory to clone into when not already in a checkout. |
-| `HOLYGRAVITY_SETUP_REF` | `--ref` | `main` | Branch or tag to clone. |
-| `HOLYGRAVITY_SETUP_START` | `--no-start` | `1` | Set to `0` to configure only and start nothing. |
-| `HOLYGRAVITY_SETUP_BUILD` | `--build` | `0` | Set to `1` to skip the pull and build locally. |
-| `HOLYGRAVITY_SETUP_COMPOSE` | `--full` | `quick` | Set to `full` to use `docker-compose.full.yaml`. |
+| `HOLYCLAUDER_SETUP_DIR` | `--dir` | `./holyclauder` | Directory to clone into when not already in a checkout. |
+| `HOLYCLAUDER_SETUP_REF` | `--ref` | `main` | Branch or tag to clone. |
+| `HOLYCLAUDER_SETUP_START` | `--no-start` | `1` | Set to `0` to configure only and start nothing. |
+| `HOLYCLAUDER_SETUP_BUILD` | `--build` | `0` | Set to `1` to skip the pull and build locally. |
+| `HOLYCLAUDER_SETUP_COMPOSE` | `--full` | `quick` | Set to `full` to use `docker-compose.full.yaml`. |
 
 An existing `.env` is never modified. Re-running the script is safe.
 ```

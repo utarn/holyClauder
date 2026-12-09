@@ -29,7 +29,7 @@ function sha512(data) {
 }
 
 function withTempRoot(fn) {
-  const root = mkdtempSync(join(tmpdir(), 'holygravity-download-test-'));
+  const root = mkdtempSync(join(tmpdir(), 'holyclauder-download-test-'));
   try {
     return fn(root);
   } finally {
@@ -48,7 +48,7 @@ function makeSource(root, name, data) {
 function runDownload(args, cacheDir) {
   return spawnSync('bash', [downloadScript, ...args], {
     encoding: 'utf8',
-    env: { ...process.env, HOLYGRAVITY_DOWNLOAD_CACHE: cacheDir },
+    env: { ...process.env, HOLYCLAUDER_DOWNLOAD_CACHE: cacheDir },
   });
 }
 
@@ -71,7 +71,7 @@ test('download.sh is executable and passes bash -n', () => {
 
 test('download.sh caches a verified artifact and reuses it without the URL', { skip: !hasCurl }, () => {
   withTempRoot((root) => {
-    const data = 'holygravity cached artifact\n'.repeat(256);
+    const data = 'holyclauder cached artifact\n'.repeat(256);
     const source = makeSource(root, 'artifact.bin', data);
     const hash = sha256(data);
     const cacheDir = join(root, 'cache');
@@ -170,7 +170,7 @@ test('download.sh --parallel fetches several artifacts and caches them', { skip:
     const result = spawnSync('bash', [downloadScript, '--parallel', '--jobs', '3'], {
       input: `${manifest}\n`,
       encoding: 'utf8',
-      env: { ...process.env, HOLYGRAVITY_DOWNLOAD_CACHE: cacheDir },
+      env: { ...process.env, HOLYCLAUDER_DOWNLOAD_CACHE: cacheDir },
     });
 
     assert.equal(result.status, 0, result.stderr);
@@ -197,7 +197,7 @@ test('download.sh --parallel still runs other downloads when one fails', { skip:
     const result = spawnSync('bash', [downloadScript, '--parallel', '--jobs', '2'], {
       input: `${manifest}\n`,
       encoding: 'utf8',
-      env: { ...process.env, HOLYGRAVITY_DOWNLOAD_CACHE: cacheDir },
+      env: { ...process.env, HOLYCLAUDER_DOWNLOAD_CACHE: cacheDir },
     });
 
     assert.notEqual(result.status, 0, 'one failed download must fail the batch');
@@ -210,7 +210,7 @@ test('download.sh --parallel still runs other downloads when one fails', { skip:
 test('Dockerfile wires downloads through the shared BuildKit cache', () => {
   const dockerfile = readFileSync(join(repoRoot, 'Dockerfile'), 'utf8');
   const downloadMounts =
-    dockerfile.match(/--mount=type=cache,target=\/var\/cache\/holygravity/g) ?? [];
+    dockerfile.match(/--mount=type=cache,target=\/var\/cache\/holyclauder/g) ?? [];
   assert.ok(downloadMounts.length >= 4, 'expected cache mounts on the download-heavy RUNs');
   assert.match(
     dockerfile,
@@ -222,7 +222,7 @@ test('Dockerfile wires downloads through the shared BuildKit cache', () => {
   for (const script of [
     'install-language-toolchains.sh',
     'install-developer-tools.sh',
-    'install-agy-skills.sh',
+    'install-claude-skills.sh',
   ]) {
     const body = readFileSync(join(repoRoot, 'scripts', script), 'utf8');
     assert.match(body, /DOWNLOAD_SCRIPT=/, `${script} should resolve download.sh`);

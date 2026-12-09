@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# HolyGravity — release verification gate self-test
+# HolyClauder — release verification gate self-test
 #
 # Exercises the always-run mechanics of scripts/release-verify.sh without
 # building an image or starting a container:
-#   - IMAGE_TAG resolution (default, HOLYGRAVITY_IMAGE, positional override)
+#   - IMAGE_TAG resolution (default, HOLYCLAUDER_IMAGE, positional override)
 #   - build decision (auto / force / reuse) and flag validation
 #   - budget defaults, arithmetic, overrides, and the allow-over-budget warning
 #   - --print-config and --dry-run never invoke Docker
@@ -17,7 +17,7 @@ set -Eeuo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GATE="$REPO_ROOT/scripts/release-verify.sh"
-TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/holygravity-rv-unit.XXXXXX")"
+TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/holyclauder-rv-unit.XXXXXX")"
 FAKEBIN="$TMP_ROOT/fakebin"
 FAKE_MARKER="$TMP_ROOT/docker-was-called"
 
@@ -60,15 +60,15 @@ fi
 # shellcheck disable=SC2329  # invoked indirectly as run_script's command
 clean_env() {
     env \
-        -u HOLYGRAVITY_IMAGE \
-        -u HOLYGRAVITY_FORCE_BUILD \
-        -u HOLYGRAVITY_SKIP_BUILD \
-        -u HOLYGRAVITY_MAX_IMAGE_BYTES \
-        -u HOLYGRAVITY_MAX_BUILD_SECONDS \
-        -u HOLYGRAVITY_ALLOW_OVER_BUDGET \
-        -u HOLYGRAVITY_EVIDENCE_DIR \
-        -u HOLYGRAVITY_CPU_MASK \
-        -u HOLYGRAVITY_CPU_CAPPED \
+        -u HOLYCLAUDER_IMAGE \
+        -u HOLYCLAUDER_FORCE_BUILD \
+        -u HOLYCLAUDER_SKIP_BUILD \
+        -u HOLYCLAUDER_MAX_IMAGE_BYTES \
+        -u HOLYCLAUDER_MAX_BUILD_SECONDS \
+        -u HOLYCLAUDER_ALLOW_OVER_BUDGET \
+        -u HOLYCLAUDER_EVIDENCE_DIR \
+        -u HOLYCLAUDER_CPU_MASK \
+        -u HOLYCLAUDER_CPU_CAPPED \
         -u PUID \
         -u PGID \
         "$@"
@@ -139,7 +139,7 @@ assert_no_docker() {
 run_script clean_env bash "$GATE" --print-config
 assert_status 0 "print-config default"
 assert_line "MODE=print-config" "print-config mode"
-assert_line "IMAGE_TAG=holygravity:release-verify" "default image tag"
+assert_line "IMAGE_TAG=holyclauder:release-verify" "default image tag"
 assert_line "BUILD_MODE=auto" "default build decision"
 assert_line "MAX_IMAGE_BYTES=12884901888" "default 12 GiB image budget"
 assert_line "MAX_BUILD_SECONDS=3600" "default 3600 s build budget"
@@ -149,31 +149,31 @@ assert_line "SUITE_COUNT=6" "six suites are registered"
 assert_contains "EVIDENCE_DIR=" "evidence directory resolved"
 assert_contains "release-evidence" "default evidence directory"
 
-run_script clean_env HOLYGRAVITY_IMAGE=env/img:tag bash "$GATE" --print-config
+run_script clean_env HOLYCLAUDER_IMAGE=env/img:tag bash "$GATE" --print-config
 assert_status 0 "print-config env image"
-assert_line "IMAGE_TAG=env/img:tag" "HOLYGRAVITY_IMAGE is honored"
+assert_line "IMAGE_TAG=env/img:tag" "HOLYCLAUDER_IMAGE is honored"
 
-run_script clean_env HOLYGRAVITY_IMAGE=env/img:tag bash "$GATE" --print-config arg/img:tag
+run_script clean_env HOLYCLAUDER_IMAGE=env/img:tag bash "$GATE" --print-config arg/img:tag
 assert_status 0 "print-config positional image"
 assert_line "IMAGE_TAG=arg/img:tag" "positional IMAGE_TAG overrides the environment"
 
-run_script clean_env HOLYGRAVITY_FORCE_BUILD=1 bash "$GATE" --print-config
+run_script clean_env HOLYCLAUDER_FORCE_BUILD=1 bash "$GATE" --print-config
 assert_status 0 "print-config force"
 assert_line "BUILD_MODE=force" "FORCE_BUILD selects a build"
 
-run_script clean_env HOLYGRAVITY_SKIP_BUILD=1 bash "$GATE" --print-config
+run_script clean_env HOLYCLAUDER_SKIP_BUILD=1 bash "$GATE" --print-config
 assert_status 0 "print-config reuse"
 assert_line "BUILD_MODE=reuse" "SKIP_BUILD selects reuse"
 
-run_script clean_env HOLYGRAVITY_FORCE_BUILD=1 HOLYGRAVITY_SKIP_BUILD=1 \
+run_script clean_env HOLYCLAUDER_FORCE_BUILD=1 HOLYCLAUDER_SKIP_BUILD=1 \
     bash "$GATE" --print-config
 assert_status 2 "force+skip is rejected"
 assert_contains "mutually exclusive" "force+skip error is explained"
 
 run_script clean_env \
-    HOLYGRAVITY_MAX_IMAGE_BYTES=500 \
-    HOLYGRAVITY_MAX_BUILD_SECONDS=7 \
-    HOLYGRAVITY_ALLOW_OVER_BUDGET=1 \
+    HOLYCLAUDER_MAX_IMAGE_BYTES=500 \
+    HOLYCLAUDER_MAX_BUILD_SECONDS=7 \
+    HOLYCLAUDER_ALLOW_OVER_BUDGET=1 \
     bash "$GATE" --print-config
 assert_status 0 "print-config overrides"
 assert_line "MAX_IMAGE_BYTES=500" "custom image budget"
@@ -203,7 +203,7 @@ assert_status 1 "build over budget fails"
 assert_line "BUILD_BUDGET=fail" "build budget fails"
 assert_line "VERDICT=fail" "build verdict fails"
 
-run_script clean_env HOLYGRAVITY_ALLOW_OVER_BUDGET=1 \
+run_script clean_env HOLYCLAUDER_ALLOW_OVER_BUDGET=1 \
     bash "$GATE" --check-budget 12884901889 10
 assert_status 0 "allowed over budget exits zero"
 assert_line "VERDICT=warn" "allowed over budget downgrades to warn"
@@ -216,12 +216,12 @@ assert_line "BUILD_SECONDS=-" "skipped build time is reported"
 assert_line "BUILD_BUDGET=skipped" "skipped build budget"
 assert_line "VERDICT=pass" "skipped build verdict passes"
 
-run_script clean_env HOLYGRAVITY_MAX_IMAGE_BYTES=500 \
+run_script clean_env HOLYCLAUDER_MAX_IMAGE_BYTES=500 \
     bash "$GATE" --check-budget 501 0
 assert_status 1 "custom image threshold is enforced"
 assert_line "IMAGE_BUDGET=fail" "custom image threshold fails"
 
-run_script clean_env HOLYGRAVITY_MAX_BUILD_SECONDS=5 \
+run_script clean_env HOLYCLAUDER_MAX_BUILD_SECONDS=5 \
     bash "$GATE" --check-budget 1000 6
 assert_status 1 "custom build threshold is enforced"
 assert_line "BUILD_BUDGET=fail" "custom build threshold fails"
@@ -268,7 +268,7 @@ assert_status 2 "multiple image tags rejected"
 run_script clean_env bash "$GATE" --check-budget 1000
 assert_status 2 "check-budget requires two values"
 
-run_script clean_env HOLYGRAVITY_FORCE_BUILD=maybe bash "$GATE" --print-config
+run_script clean_env HOLYCLAUDER_FORCE_BUILD=maybe bash "$GATE" --print-config
 assert_status 2 "invalid boolean rejected"
 
 # ------------------------------------------------------------------------------
@@ -287,12 +287,12 @@ compose_suites=(
     compose_contract_smoke.sh
 )
 mount_vars=(
-    HOLYGRAVITY_WORKSPACE
-    HOLYGRAVITY_AGENT_DIR
-    HOLYGRAVITY_TERMINAL_STATE
-    HOLYGRAVITY_GH_CONFIG_DIR
-    HOLYGRAVITY_GLAB_CONFIG_DIR
-    HOLYGRAVITY_BDATA_CONFIG_DIR
+    HOLYCLAUDER_WORKSPACE
+    HOLYCLAUDER_AGENT_DIR
+    HOLYCLAUDER_TERMINAL_STATE
+    HOLYCLAUDER_GH_CONFIG_DIR
+    HOLYCLAUDER_GLAB_CONFIG_DIR
+    HOLYCLAUDER_BDATA_CONFIG_DIR
 )
 for suite in "${compose_suites[@]}"; do
     suite_path="$REPO_ROOT/tests/$suite"

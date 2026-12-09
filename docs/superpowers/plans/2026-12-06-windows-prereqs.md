@@ -17,8 +17,8 @@
 - Docker Desktop installs with `--backend=docker-vmm` only when Docker Desktop is absent; an existing install, on any backend, is skipped.
 - Git and VS Code install machine-wide (`--scope machine` / System setup) only when absent.
 - Elevation happens once per run: `Start-Process -Verb RunAs` with `-NoExit`, no `-Wait`.
-- The documented entry point stays `irm https://raw.githubusercontent.com/utarn/holygravity/main/scripts/setup.ps1 | iex`.
-- Opt-out is `-SkipPrereqs` or `HOLYGRAVITY_SETUP_PREREQS=0`.
+- The documented entry point stays `irm https://raw.githubusercontent.com/utarn/holyclauder/main/scripts/setup.ps1 | iex`.
+- Opt-out is `-SkipPrereqs` or `HOLYCLAUDER_SETUP_PREREQS=0`.
 - Installer downloads go to a unique directory under `$env:TEMP` and are deleted afterward.
 - Test commands run with at most 4 vCPUs: prefix `taskset -c 0-3`.
 - All repository files use LF line endings.
@@ -29,7 +29,7 @@
 - A machine with any existing tool must not be reinstalled: per-user Git/VS Code and any Docker Desktop backend are accepted as present.
 - A machine without winget, or where winget fails, must fall back to the official installer, and the same session must resolve `git`/`docker` afterward via the refreshed `PATH`.
 - A fresh Docker Desktop install that requires a reboot must print the instruction instead of hanging; `-NoStart` must still complete the configuration-only run.
-- `-SkipPrereqs` / `HOLYGRAVITY_SETUP_PREREQS=0` and every non-Windows run must install nothing and behave exactly as before.
+- `-SkipPrereqs` / `HOLYCLAUDER_SETUP_PREREQS=0` and every non-Windows run must install nothing and behave exactly as before.
 
 ---
 
@@ -56,7 +56,7 @@ In `tests/setup_script.test.mjs`, extend the `setup.ps1 exists and exposes the d
 'Docker.DockerDesktop',
 'Microsoft.VisualStudioCode',
 '--backend=docker-vmm',
-'HOLYGRAVITY_SETUP_PREREQS',
+'HOLYCLAUDER_SETUP_PREREQS',
 '-SkipPrereqs',
 'Get-MissingPrereqs',
 'Test-PendingReboot',
@@ -75,7 +75,7 @@ test('setup.ps1 accepts -SkipPrereqs on non-Windows when pwsh is available', (t)
   const result = spawnSync(
     'pwsh',
     ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart', '-SkipPrereqs'],
-    { cwd: dir, env: { ...process.env, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1' }, encoding: 'utf8' },
+    { cwd: dir, env: { ...process.env, HOLYCLAUDER_SETUP_ALLOW_ROOT: '1' }, encoding: 'utf8' },
   );
   assert.equal(result.status, 0, result.stderr);
   assert.ok(existsSync(join(dir, 'workspace')));
@@ -91,8 +91,8 @@ Expected: FAIL — the contract test reports the first missing phrase (`Start-Pr
 
 In `scripts/setup.ps1`:
 
-- Add `$SetupPrereqs = Get-SetupEnvValue 'HOLYGRAVITY_SETUP_PREREQS' '1'` with the other setup values.
-- Add `$SetupSourceUrl = Get-SetupEnvValue 'HOLYGRAVITY_SETUP_SOURCE_URL' ''`.
+- Add `$SetupPrereqs = Get-SetupEnvValue 'HOLYCLAUDER_SETUP_PREREQS' '1'` with the other setup values.
+- Add `$SetupSourceUrl = Get-SetupEnvValue 'HOLYCLAUDER_SETUP_SOURCE_URL' ''`.
 - In the argument loop, add:
 
 ```powershell
@@ -104,7 +104,7 @@ In `scripts/setup.ps1`:
 
 ```text
   -SkipPrereqs  Do not install Git, Docker Desktop, or VS Code
-                (env HOLYGRAVITY_SETUP_PREREQS=0)
+                (env HOLYCLAUDER_SETUP_PREREQS=0)
 ```
 
 - [ ] **Step 4: Add detection and elevation functions**
@@ -185,7 +185,7 @@ function Invoke-ElevatedRelaunch {
     } else {
         $url = $SetupSourceUrl
         if (-not $url) {
-            $url = 'https://raw.githubusercontent.com/utarn/holygravity/' + $SetupRef + '/scripts/setup.ps1'
+            $url = 'https://raw.githubusercontent.com/utarn/holyclauder/' + $SetupRef + '/scripts/setup.ps1'
         }
         $target = "irm '" + ($url -replace "'", "''") + "' | iex"
     }
@@ -223,7 +223,7 @@ function Update-SessionPath {
 function Get-GitInstallerUrl {
     $pattern = '^Git-.*-64-bit\.exe$'
     if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { $pattern = '^Git-.*-arm64\.exe$' }
-    $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/git-for-windows/git/releases/latest' -Headers @{ 'User-Agent' = 'holygravity-setup' } -UseBasicParsing
+    $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/git-for-windows/git/releases/latest' -Headers @{ 'User-Agent' = 'holyclauder-setup' } -UseBasicParsing
     $asset = $release.assets | Where-Object { $_.name -match $pattern } | Select-Object -First 1
     if (-not $asset) { throw 'Could not find the Git for Windows installer.' }
     return $asset.browser_download_url
@@ -274,7 +274,7 @@ function Install-WithWinget {
 
 function Install-Direct {
     param([string]$Tool)
-    $work = Join-Path $env:TEMP ('holygravity-' + $Tool + '-' + [guid]::NewGuid().ToString('N'))
+    $work = Join-Path $env:TEMP ('holyclauder-' + $Tool + '-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Force -Path $work | Out-Null
     try {
         switch ($Tool) {
@@ -430,7 +430,7 @@ git commit -m "feat(setup): provision Windows prerequisites from one elevated ru
 
 - [ ] **Step 1: Add the README contract entry**
 
-In the test `README puts both one-liners above the manual quick start`, add `'HOLYGRAVITY_SETUP_PREREQS'` to the environment-variable loop.
+In the test `README puts both one-liners above the manual quick start`, add `'HOLYCLAUDER_SETUP_PREREQS'` to the environment-variable loop.
 
 - [ ] **Step 2: Update the README Windows paragraphs**
 
@@ -438,18 +438,18 @@ In the "Run it in one line" section, after the PowerShell block, add one sentenc
 
 > On Windows, the script asks for UAC once and then installs Git for Windows,
 > Docker Desktop (all users; Docker VMM on a fresh install), and VS Code (all
-> users) only when they are missing. Set `HOLYGRAVITY_SETUP_PREREQS=0` or pass
+> users) only when they are missing. Set `HOLYCLAUDER_SETUP_PREREQS=0` or pass
 > `-SkipPrereqs` to manage those tools yourself.
 
 In the "Setup script options" table, add a row:
 
 ```markdown
-| `HOLYGRAVITY_SETUP_PREREQS` | `-SkipPrereqs` (PowerShell) | `1` | Set to `0` to skip installing Git, Docker Desktop, and VS Code on Windows. |
+| `HOLYCLAUDER_SETUP_PREREQS` | `-SkipPrereqs` (PowerShell) | `1` | Set to `0` to skip installing Git, Docker Desktop, and VS Code on Windows. |
 ```
 
 Add a short note below the table:
 
-> On Windows, `HOLYGRAVITY_SETUP_SOURCE_URL` overrides the URL used when a piped
+> On Windows, `HOLYCLAUDER_SETUP_SOURCE_URL` overrides the URL used when a piped
 > run relaunches itself elevated.
 
 - [ ] **Step 3: Update the platform matrix and troubleshooting**
@@ -518,7 +518,7 @@ triggers on pushes to `main`.
 
 Run: `git push origin main`
 Expected: the push succeeds and GitHub Actions starts the
-`Publish image to registry2.zarimpun.com/ddmt/holygravity` workflow.
+`Publish image to registry2.zarimpun.com/ddmt/holyclauder` workflow.
 
 - [ ] **Step 7: Confirm the workflow started**
 

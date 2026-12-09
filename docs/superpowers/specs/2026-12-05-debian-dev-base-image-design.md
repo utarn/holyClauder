@@ -5,7 +5,7 @@ Status: accepted
 
 ## Intent
 
-HolyGravity's Dockerfile currently reinstalls a fixed set of Debian 12 apt
+HolyClauder's Dockerfile currently reinstalls a fixed set of Debian 12 apt
 build dependencies and recompiles tmux 3.8 on every app build. That work changes
 only when Debian publishes a point release, not when the app changes. Move it
 into a versioned base image so ordinary app builds reuse it.
@@ -100,7 +100,7 @@ version logic is unit-testable without Docker.
 ### `.github/workflows/publish-debian-dev.yml`
 
 - Daily `schedule` plus `workflow_dispatch` with a `force` boolean.
-- Runs on the existing `holygravity-linux` self-hosted runner, serialized with
+- Runs on the existing `holyclauder-linux` self-hosted runner, serialized with
   its own concurrency group.
 - Logs in with `REGISTRY_USERNAME`/`REGISTRY_PASSWORD`, runs the publisher, and
   writes the resolved Debian version, tag, and push/skip result to the job

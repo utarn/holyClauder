@@ -4,7 +4,7 @@
 
 **Goal:** Give the container the host Git identity and global config through a new `./data/git` → `/home/dev/.config/git` mount, with setup prompting only for missing identity fields.
 
-**Architecture:** Both setup scripts resolve `git config --global user.name`/`user.email`; a missing value comes from `HOLYGRAVITY_GIT_NAME`/`HOLYGRAVITY_GIT_EMAIL` or an interactive prompt, otherwise the script warns and continues. After the identity step, the active host global config file is copied to `${HOLYGRAVITY_GIT_CONFIG_DIR:-./data/git}/config`, and both Compose files mount that directory at `/home/dev/.config/git`.
+**Architecture:** Both setup scripts resolve `git config --global user.name`/`user.email`; a missing value comes from `HOLYCLAUDER_GIT_NAME`/`HOLYCLAUDER_GIT_EMAIL` or an interactive prompt, otherwise the script warns and continues. After the identity step, the active host global config file is copied to `${HOLYCLAUDER_GIT_CONFIG_DIR:-./data/git}/config`, and both Compose files mount that directory at `/home/dev/.config/git`.
 
 **Tech Stack:** Bash, Windows PowerShell 5.1+, Docker Compose v2, Node `node:test`.
 
@@ -13,11 +13,11 @@
 ## Global Constraints
 
 - Prompt **only** when `user.name` or `user.email` is missing; never overwrite an existing value.
-- Existing values are never rewritten, even when `HOLYGRAVITY_GIT_NAME`/`HOLYGRAVITY_GIT_EMAIL` are set.
+- Existing values are never rewritten, even when `HOLYCLAUDER_GIT_NAME`/`HOLYCLAUDER_GIT_EMAIL` are set.
 - Non-interactive runs must not block; warn and continue.
-- `HOLYGRAVITY_GIT_CONFIG_DIR` defaults to `./data/git`; the container target is `/home/dev/.config/git`; the copied file is named `config`.
+- `HOLYCLAUDER_GIT_CONFIG_DIR` defaults to `./data/git`; the container target is `/home/dev/.config/git`; the copied file is named `config`.
 - `data/git` is mode `0755`; `setup.ps1` keeps its existing `Everyone` ACL treatment for Windows mount roots.
-- `-SkipGitConfig` / `--skip-git-config` / `HOLYGRAVITY_SETUP_GIT=0` skips identity setup and the copy.
+- `-SkipGitConfig` / `--skip-git-config` / `HOLYCLAUDER_SETUP_GIT=0` skips identity setup and the copy.
 - Do not edit `Dockerfile`; do not bump `VERSION`.
 - The final push carries `[skip ci]` and must not start `publish-image.yml`.
 - PowerShell stays 5.1 compatible (no `??`, no ternary); bash stays `shellcheck`-clean.
@@ -28,7 +28,7 @@
 
 - `curl ... | bash` has a pipe on stdin, so the prompt must read from `/dev/tty`, and a no-terminal run must warn instead of hanging.
 - An existing identity (including only one of the two fields) must survive a run and only the missing field may be filled.
-- The copy must honor `HOLYGRAVITY_GIT_CONFIG_DIR` from `.env`, including spaces and relative paths; a bare name (Docker named volume) must not be copied to a host directory.
+- The copy must honor `HOLYCLAUDER_GIT_CONFIG_DIR` from `.env`, including spaces and relative paths; a bare name (Docker named volume) must not be copied to a host directory.
 - `irm | iex` and `pwsh -NonInteractive` must not call `Read-Host` when input is redirected.
 - The pushed commit must not trigger the image workflow, even though `publish-image.yml` normally runs on every `main` push.
 
@@ -43,7 +43,7 @@ Each item is pinned by a test in the task that owns the code, except the CI skip
 - Test: `tests/setup_script.test.mjs`
 
 **Interfaces:**
-- Produces: `git_config_get([string]$key)`, `resolve_git_identity()`, `copy_git_config([string]$repo_root)`; env `HOLYGRAVITY_SETUP_GIT`, `HOLYGRAVITY_GIT_NAME`, `HOLYGRAVITY_GIT_EMAIL`; flag `--skip-git-config`.
+- Produces: `git_config_get([string]$key)`, `resolve_git_identity()`, `copy_git_config([string]$repo_root)`; env `HOLYCLAUDER_SETUP_GIT`, `HOLYCLAUDER_GIT_NAME`, `HOLYCLAUDER_GIT_EMAIL`; flag `--skip-git-config`.
 - Consumes: existing `env_get`, `ensure_dir`, `info`, `warn`.
 
 - [ ] **Step 1: Write the failing bash tests**
@@ -53,13 +53,13 @@ Append to `tests/setup_script.test.mjs`:
 ```js
 test('setup.sh sets a missing Git identity and copies the global config', (t) => {
   const dir = fixtureRepo(t);
-  const home = mkdtempSync(join(tmpdir(), 'holygravity-home-'));
+  const home = mkdtempSync(join(tmpdir(), 'holyclauder-home-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
 
   runSetup(dir, ['--no-start'], {
     HOME: home,
-    HOLYGRAVITY_GIT_NAME: 'Test User',
-    HOLYGRAVITY_GIT_EMAIL: 'test@example.com',
+    HOLYCLAUDER_GIT_NAME: 'Test User',
+    HOLYCLAUDER_GIT_EMAIL: 'test@example.com',
   });
 
   const globalConfig = readFileSync(join(home, '.gitconfig'), 'utf8');
@@ -70,7 +70,7 @@ test('setup.sh sets a missing Git identity and copies the global config', (t) =>
 
 test('setup.sh does not overwrite an existing Git identity', (t) => {
   const dir = fixtureRepo(t);
-  const home = mkdtempSync(join(tmpdir(), 'holygravity-home-'));
+  const home = mkdtempSync(join(tmpdir(), 'holyclauder-home-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   writeFileSync(
     join(home, '.gitconfig'),
@@ -79,8 +79,8 @@ test('setup.sh does not overwrite an existing Git identity', (t) => {
 
   runSetup(dir, ['--no-start'], {
     HOME: home,
-    HOLYGRAVITY_GIT_NAME: 'Ignored',
-    HOLYGRAVITY_GIT_EMAIL: 'ignored@example.com',
+    HOLYCLAUDER_GIT_NAME: 'Ignored',
+    HOLYCLAUDER_GIT_EMAIL: 'ignored@example.com',
   });
 
   const globalConfig = readFileSync(join(home, '.gitconfig'), 'utf8');
@@ -92,14 +92,14 @@ test('setup.sh does not overwrite an existing Git identity', (t) => {
 
 test('setup.sh fills only the missing Git identity field', (t) => {
   const dir = fixtureRepo(t);
-  const home = mkdtempSync(join(tmpdir(), 'holygravity-home-'));
+  const home = mkdtempSync(join(tmpdir(), 'holyclauder-home-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   writeFileSync(join(home, '.gitconfig'), '[user]\n\tname = Existing Name\n');
 
   runSetup(dir, ['--no-start'], {
     HOME: home,
-    HOLYGRAVITY_GIT_NAME: 'Ignored',
-    HOLYGRAVITY_GIT_EMAIL: 'new@example.com',
+    HOLYCLAUDER_GIT_NAME: 'Ignored',
+    HOLYCLAUDER_GIT_EMAIL: 'new@example.com',
   });
 
   const globalConfig = readFileSync(join(home, '.gitconfig'), 'utf8');
@@ -114,12 +114,12 @@ test('setup.sh does not block when the Git identity is missing and no terminal i
     return;
   }
   const dir = fixtureRepo(t);
-  const home = mkdtempSync(join(tmpdir(), 'holygravity-home-'));
+  const home = mkdtempSync(join(tmpdir(), 'holyclauder-home-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
 
   const result = spawnSync('setsid', ['bash', setupSh, '--no-start'], {
     cwd: dir,
-    env: { ...process.env, HOME: home, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1' },
+    env: { ...process.env, HOME: home, HOLYCLAUDER_SETUP_ALLOW_ROOT: '1' },
     encoding: 'utf8',
     timeout: 30000,
   });
@@ -133,10 +133,10 @@ test('setup.sh does not block when the Git identity is missing and no terminal i
 Extend the `setup.sh exposes the documented setup contract` needle array with:
 
 ```js
-'HOLYGRAVITY_SETUP_GIT',
-'HOLYGRAVITY_GIT_NAME',
-'HOLYGRAVITY_GIT_EMAIL',
-'HOLYGRAVITY_GIT_CONFIG_DIR',
+'HOLYCLAUDER_SETUP_GIT',
+'HOLYCLAUDER_GIT_NAME',
+'HOLYCLAUDER_GIT_EMAIL',
+'HOLYCLAUDER_GIT_CONFIG_DIR',
 '--skip-git-config',
 'git config --global',
 ```
@@ -153,16 +153,16 @@ Expected: FAIL — the new tests time out or fail to find `data/git/config`, and
 At the top of `scripts/setup.sh`, with the other settings:
 
 ```bash
-SETUP_GIT="${HOLYGRAVITY_SETUP_GIT:-1}"
-GIT_NAME="${HOLYGRAVITY_GIT_NAME:-}"
-GIT_EMAIL="${HOLYGRAVITY_GIT_EMAIL:-}"
+SETUP_GIT="${HOLYCLAUDER_SETUP_GIT:-1}"
+GIT_NAME="${HOLYCLAUDER_GIT_NAME:-}"
+GIT_EMAIL="${HOLYCLAUDER_GIT_EMAIL:-}"
 ```
 
 In the usage block:
 
 ```text
   --skip-git-config  Do not configure the Git identity or copy the host config
-                     (env HOLYGRAVITY_SETUP_GIT=0)
+                     (env HOLYCLAUDER_SETUP_GIT=0)
 ```
 
 In the argument loop, add:
@@ -219,12 +219,12 @@ resolve_git_identity() {
 
 copy_git_config() {
   local repo_root="$1" git_dir target source
-  git_dir="$(env_get .env HOLYGRAVITY_GIT_CONFIG_DIR ./data/git)"
+  git_dir="$(env_get .env HOLYCLAUDER_GIT_CONFIG_DIR ./data/git)"
   case "$git_dir" in
     /*) target="$git_dir" ;;
     */*) target="$repo_root/${git_dir#./}" ;;
     *)
-      warn "HOLYGRAVITY_GIT_CONFIG_DIR=$git_dir is not a host path; skipping the Git config copy."
+      warn "HOLYCLAUDER_GIT_CONFIG_DIR=$git_dir is not a host path; skipping the Git config copy."
       return 0
       ;;
   esac
@@ -254,13 +254,13 @@ copy_git_config() {
 In the bind-mount section, after the Bright Data root, add:
 
 ```bash
-git_config_dir="$(env_get .env HOLYGRAVITY_GIT_CONFIG_DIR ./data/git)"
+git_config_dir="$(env_get .env HOLYCLAUDER_GIT_CONFIG_DIR ./data/git)"
 case "$git_config_dir" in
   */*)
     ensure_dir "$repo_root" "$git_config_dir" 755
     ;;
   *)
-    warn "HOLYGRAVITY_GIT_CONFIG_DIR=$git_config_dir is not a host path; the container can use a named volume, but setup cannot copy the config into it."
+    warn "HOLYCLAUDER_GIT_CONFIG_DIR=$git_config_dir is not a host path; the container can use a named volume, but setup cannot copy the config into it."
     ;;
 esac
 ```
@@ -299,7 +299,7 @@ git commit -m "feat(setup): share the host Git identity and config with the cont
 - Test: `tests/setup_script.test.mjs`
 
 **Interfaces:**
-- Produces: `Get-GitGlobalValue([string]$Key) -> string`, `Resolve-GitIdentity() -> void`, `Copy-GitConfig([string]$RepoRoot) -> void`; env `HOLYGRAVITY_SETUP_GIT`, `HOLYGRAVITY_GIT_NAME`, `HOLYGRAVITY_GIT_EMAIL`; flag `-SkipGitConfig`.
+- Produces: `Get-GitGlobalValue([string]$Key) -> string`, `Resolve-GitIdentity() -> void`, `Copy-GitConfig([string]$RepoRoot) -> void`; env `HOLYCLAUDER_SETUP_GIT`, `HOLYCLAUDER_GIT_NAME`, `HOLYCLAUDER_GIT_EMAIL`; flag `-SkipGitConfig`.
 - Consumes: existing `Get-SetupEnvValue`, `Get-EnvValue`, `New-MountRoot`, `Write-Info`, `Write-Warn`.
 
 - [ ] **Step 1: Write the failing PowerShell tests**
@@ -313,7 +313,7 @@ test('setup.ps1 sets a missing Git identity and copies the global config when pw
     return;
   }
   const dir = fixtureRepo(t);
-  const home = mkdtempSync(join(tmpdir(), 'holygravity-home-'));
+  const home = mkdtempSync(join(tmpdir(), 'holyclauder-home-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
 
   const result = spawnSync(
@@ -324,9 +324,9 @@ test('setup.ps1 sets a missing Git identity and copies the global config when pw
       env: {
         ...process.env,
         HOME: home,
-        HOLYGRAVITY_SETUP_ALLOW_ROOT: '1',
-        HOLYGRAVITY_GIT_NAME: 'Test User',
-        HOLYGRAVITY_GIT_EMAIL: 'test@example.com',
+        HOLYCLAUDER_SETUP_ALLOW_ROOT: '1',
+        HOLYCLAUDER_GIT_NAME: 'Test User',
+        HOLYCLAUDER_GIT_EMAIL: 'test@example.com',
       },
       encoding: 'utf8',
     },
@@ -345,7 +345,7 @@ test('setup.ps1 does not overwrite an existing Git identity when pwsh is availab
     return;
   }
   const dir = fixtureRepo(t);
-  const home = mkdtempSync(join(tmpdir(), 'holygravity-home-'));
+  const home = mkdtempSync(join(tmpdir(), 'holyclauder-home-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   writeFileSync(
     join(home, '.gitconfig'),
@@ -360,9 +360,9 @@ test('setup.ps1 does not overwrite an existing Git identity when pwsh is availab
       env: {
         ...process.env,
         HOME: home,
-        HOLYGRAVITY_SETUP_ALLOW_ROOT: '1',
-        HOLYGRAVITY_GIT_NAME: 'Ignored',
-        HOLYGRAVITY_GIT_EMAIL: 'ignored@example.com',
+        HOLYCLAUDER_SETUP_ALLOW_ROOT: '1',
+        HOLYCLAUDER_GIT_NAME: 'Ignored',
+        HOLYCLAUDER_GIT_EMAIL: 'ignored@example.com',
       },
       encoding: 'utf8',
     },
@@ -382,7 +382,7 @@ test('setup.ps1 warns without prompting when stdin is redirected and the identit
     return;
   }
   const dir = fixtureRepo(t);
-  const home = mkdtempSync(join(tmpdir(), 'holygravity-home-'));
+  const home = mkdtempSync(join(tmpdir(), 'holyclauder-home-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
 
   const result = spawnSync(
@@ -390,7 +390,7 @@ test('setup.ps1 warns without prompting when stdin is redirected and the identit
     ['-NoProfile', '-NonInteractive', '-File', setupPs1, '-NoStart'],
     {
       cwd: dir,
-      env: { ...process.env, HOME: home, HOLYGRAVITY_SETUP_ALLOW_ROOT: '1' },
+      env: { ...process.env, HOME: home, HOLYCLAUDER_SETUP_ALLOW_ROOT: '1' },
       encoding: 'utf8',
       timeout: 30000,
     },
@@ -405,10 +405,10 @@ test('setup.ps1 warns without prompting when stdin is redirected and the identit
 Extend the `setup.ps1 exists and exposes the documented setup contract` needle array with:
 
 ```js
-'HOLYGRAVITY_SETUP_GIT',
-'HOLYGRAVITY_GIT_NAME',
-'HOLYGRAVITY_GIT_EMAIL',
-'HOLYGRAVITY_GIT_CONFIG_DIR',
+'HOLYCLAUDER_SETUP_GIT',
+'HOLYCLAUDER_GIT_NAME',
+'HOLYCLAUDER_GIT_EMAIL',
+'HOLYCLAUDER_GIT_CONFIG_DIR',
 '-SkipGitConfig',
 'git config --global',
 'Resolve-GitIdentity',
@@ -427,16 +427,16 @@ Expected: FAIL — the new tests cannot find `data/git/config`, and the contract
 With the other setup values:
 
 ```powershell
-$SetupGit = Get-SetupEnvValue 'HOLYGRAVITY_SETUP_GIT' '1'
-$GitName = Get-SetupEnvValue 'HOLYGRAVITY_GIT_NAME' ''
-$GitEmail = Get-SetupEnvValue 'HOLYGRAVITY_GIT_EMAIL' ''
+$SetupGit = Get-SetupEnvValue 'HOLYCLAUDER_SETUP_GIT' '1'
+$GitName = Get-SetupEnvValue 'HOLYCLAUDER_GIT_NAME' ''
+$GitEmail = Get-SetupEnvValue 'HOLYCLAUDER_GIT_EMAIL' ''
 ```
 
 In `Show-Usage`:
 
 ```text
   -SkipGitConfig Do not configure the Git identity or copy the host config
-                 (env HOLYGRAVITY_SETUP_GIT=0)
+                 (env HOLYCLAUDER_SETUP_GIT=0)
 ```
 
 In the argument loop:
@@ -502,9 +502,9 @@ function Resolve-GitIdentity {
 
 function Copy-GitConfig {
     param([string]$RepoRoot)
-    $gitDir = Get-EnvValue -Path '.env' -Key 'HOLYGRAVITY_GIT_CONFIG_DIR' -Default './data/git'
+    $gitDir = Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_GIT_CONFIG_DIR' -Default './data/git'
     if ($gitDir -notmatch '[\\/]') {
-        Write-Warn 'HOLYGRAVITY_GIT_CONFIG_DIR is not a host path; skipping the Git config copy.'
+        Write-Warn 'HOLYCLAUDER_GIT_CONFIG_DIR is not a host path; skipping the Git config copy.'
         return
     }
     if ([System.IO.Path]::IsPathRooted($gitDir)) {
@@ -542,11 +542,11 @@ function Copy-GitConfig {
 After the Bright Data `New-MountRoot` call, add:
 
 ```powershell
-$gitConfigDir = Get-EnvValue -Path '.env' -Key 'HOLYGRAVITY_GIT_CONFIG_DIR' -Default './data/git'
+$gitConfigDir = Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_GIT_CONFIG_DIR' -Default './data/git'
 if ($gitConfigDir -match '[\\/]') {
     New-MountRoot -RepoRoot $repoRoot -Relative $gitConfigDir -Credential $false
 } else {
-    Write-Warn "HOLYGRAVITY_GIT_CONFIG_DIR=$gitConfigDir is not a host path; the container can use a named volume, but setup cannot copy the config into it."
+    Write-Warn "HOLYCLAUDER_GIT_CONFIG_DIR=$gitConfigDir is not a host path; the container can use a named volume, but setup cannot copy the config into it."
 }
 ```
 
@@ -592,7 +592,7 @@ In `tests/docs_contract.test.mjs`, change the expected mount counts:
 ```
 
 Add to the README/setup-options contract loop or the needle arrays as appropriate:
-`'HOLYGRAVITY_SETUP_GIT'`, `'HOLYGRAVITY_GIT_CONFIG_DIR'`.
+`'HOLYCLAUDER_SETUP_GIT'`, `'HOLYCLAUDER_GIT_CONFIG_DIR'`.
 
 In `tests/compose_contract_smoke.sh`:
 
@@ -601,7 +601,7 @@ In `tests/compose_contract_smoke.sh`:
   "/home/dev/.config/git": os.path.abspath(os.path.join(repo_root, "data", "git")),
   ```
 - Add `"$REACH_DIR/git"` to the `mkdir -p` list.
-- Add `'HOLYGRAVITY_GIT_CONFIG_DIR'` to the `markers` array.
+- Add `'HOLYCLAUDER_GIT_CONFIG_DIR'` to the `markers` array.
 - Change the header comment from "the five bind mounts" to "the six bind mounts".
 - Change the final summary from `mounts=5(quick)` to `mounts=6(quick)`.
 
@@ -616,7 +616,7 @@ In `docker-compose.yaml`, after the Bright Data mount:
 
 ```yaml
       # Host Git identity and global config copied by the setup scripts.
-      - ${HOLYGRAVITY_GIT_CONFIG_DIR:-./data/git}:/home/dev/.config/git
+      - ${HOLYCLAUDER_GIT_CONFIG_DIR:-./data/git}:/home/dev/.config/git
 ```
 
 In `docker-compose.full.yaml`, after the Bright Data block:
@@ -624,29 +624,29 @@ In `docker-compose.full.yaml`, after the Bright Data block:
 ```yaml
       # Host Git identity and global configuration copied by the setup
       # scripts (user.name/user.email plus any aliases or settings).
-      - ${HOLYGRAVITY_GIT_CONFIG_DIR:-./data/git}:/home/dev/.config/git
+      - ${HOLYCLAUDER_GIT_CONFIG_DIR:-./data/git}:/home/dev/.config/git
 ```
 
 - [ ] **Step 4: Add the variable and docs**
 
-`.env.example`, after `HOLYGRAVITY_BDATA_CONFIG_DIR`:
+`.env.example`, after `HOLYCLAUDER_BDATA_CONFIG_DIR`:
 
 ```dotenv
-HOLYGRAVITY_GIT_CONFIG_DIR=./data/git
+HOLYCLAUDER_GIT_CONFIG_DIR=./data/git
 ```
 
 `docs/configuration.md`, in the bind-mount table:
 
 ```markdown
-| `HOLYGRAVITY_GIT_CONFIG_DIR` | `./data/git` | Host directory mounted at `/home/dev/.config/git`; the setup scripts copy the host's global Git config here as `config`. |
+| `HOLYCLAUDER_GIT_CONFIG_DIR` | `./data/git` | Host directory mounted at `/home/dev/.config/git`; the setup scripts copy the host's global Git config here as `config`. |
 ```
 
 `README.md`, in the setup options table:
 
 ```markdown
-| `HOLYGRAVITY_SETUP_GIT` | `--skip-git-config` / `-SkipGitConfig` | `1` | Set to `0` to skip Git identity setup and copying the host config. |
-| `HOLYGRAVITY_GIT_NAME` | — | empty | Git `user.name` to set when the host has none. |
-| `HOLYGRAVITY_GIT_EMAIL` | — | empty | Git `user.email` to set when the host has none. |
+| `HOLYCLAUDER_SETUP_GIT` | `--skip-git-config` / `-SkipGitConfig` | `1` | Set to `0` to skip Git identity setup and copying the host config. |
+| `HOLYCLAUDER_GIT_NAME` | — | empty | Git `user.name` to set when the host has none. |
+| `HOLYCLAUDER_GIT_EMAIL` | — | empty | Git `user.email` to set when the host has none. |
 ```
 
 And add one sentence near the one-liners: “The setup scripts prompt only for a
@@ -723,8 +723,8 @@ skip marker.
   flags, copy source selection, mount root, both Compose files, `.env.example`,
   docs, contract tests, no Dockerfile/version change, and the `[skip ci]` push
   are each mapped to a task.
-- Type consistency: `HOLYGRAVITY_SETUP_GIT`, `HOLYGRAVITY_GIT_NAME`,
-  `HOLYGRAVITY_GIT_EMAIL`, and `HOLYGRAVITY_GIT_CONFIG_DIR` are used with the
+- Type consistency: `HOLYCLAUDER_SETUP_GIT`, `HOLYCLAUDER_GIT_NAME`,
+  `HOLYCLAUDER_GIT_EMAIL`, and `HOLYCLAUDER_GIT_CONFIG_DIR` are used with the
   same names in Tasks 1–3.
 - Review Focus: the `/dev/tty` prompt, overwrite protection, partial identity,
   relative/space paths, redirected stdin, and the CI skip each have a test or a

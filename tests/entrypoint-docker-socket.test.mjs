@@ -77,7 +77,7 @@ prepare_docker_socket
 `;
 
 async function runPrepareDockerSocket({ sockGid, userGids = '1000', existingGroup = '' }) {
-  const dir = mkdtempSync(join(tmpdir(), 'holygravity-docker-socket-'));
+  const dir = mkdtempSync(join(tmpdir(), 'holyclauder-docker-socket-'));
   const socketPath = join(dir, 'docker.sock');
   const callsPath = join(dir, 'calls');
   const harnessPath = join(dir, 'harness.sh');

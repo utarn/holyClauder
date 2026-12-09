@@ -1,11 +1,11 @@
-"""Streaming multipart file upload pipeline for ``/agy/upload`` and ``/shell/upload``.
+"""Streaming multipart file upload pipeline for ``/claude/upload`` and ``/shell/upload``.
 
 Streams multipart chunks directly to temporary files inside
 ``<workspace>/.uploads/`` with atomic ``os.replace`` on completion, enforces
 explicit per-file (25 MiB) and per-request (50 MiB) byte limits without
 buffering files in RAM, sanitizes filenames to space-free shell-safe names
 with timestamp/unique prefixes and MIME-inferred extensions, and lazily prunes
-expired uploads older than ``HOLYGRAVITY_UPLOAD_TTL_DAYS``.
+expired uploads older than ``HOLYCLAUDER_UPLOAD_TTL_DAYS``.
 
 Intentionally keeps top-level imports stdlib-only so unit tests can import and
 test the module on hosts without ``aiohttp`` installed.
@@ -43,9 +43,9 @@ MAX_UPLOAD_FILES = 50
 UPLOAD_CHUNK_SIZE = 65536  # 64 KiB
 _MAX_NON_FILE_FIELD_BYTES = 64 * 1024
 
-# Image and video formats natively attached by `agy` when sent as bare
+# Image and video formats natively attached by `claude` when sent as bare
 # absolute paths via bracketed paste (`window.term.paste(absPath)`).
-AGY_MEDIA_EXTENSIONS = frozenset(
+CLAUDE_MEDIA_EXTENSIONS = frozenset(
     {
         ".png",
         ".jpg",
@@ -63,7 +63,7 @@ AGY_MEDIA_EXTENSIONS = frozenset(
     }
 )
 
-AGY_MEDIA_MIME_TYPES = frozenset(
+CLAUDE_MEDIA_MIME_TYPES = frozenset(
     {
         "image/png",
         "image/jpeg",
@@ -105,12 +105,12 @@ def _normalize_mime(content_type: str | None) -> str:
     return content_type.split(";", 1)[0].strip().lower()
 
 
-def is_agy_media(filename: str, content_type: str | None = None) -> bool:
-    """Return True when ``agy`` natively attaches this file via bracketed paste."""
+def is_claude_media(filename: str, content_type: str | None = None) -> bool:
+    """Return True when ``claude`` natively attaches this file via bracketed paste."""
     suffix = Path(filename).suffix.lower()
     if suffix:
-        return suffix in AGY_MEDIA_EXTENSIONS
-    return _normalize_mime(content_type) in AGY_MEDIA_MIME_TYPES
+        return suffix in CLAUDE_MEDIA_EXTENSIONS
+    return _normalize_mime(content_type) in CLAUDE_MEDIA_MIME_TYPES
 
 
 def build_upload_filename(
@@ -370,7 +370,7 @@ async def stream_multipart_uploads(
                 "path": str(final_path),
                 "size": file_bytes,
                 "content_type": normalized_ct,
-                "is_media": is_agy_media(final_name, raw_ct),
+                "is_media": is_claude_media(final_name, raw_ct),
             }
             pending.append((current_tmp, final_path, meta))
             current_tmp = None
@@ -407,7 +407,7 @@ async def handle_upload_request(
     max_file_bytes: int = MAX_UPLOAD_FILE_BYTES,
     max_request_bytes: int = MAX_UPLOAD_REQUEST_BYTES,
 ) -> Any:
-    """Handle ``POST /agy/upload`` or ``POST /shell/upload`` and return an aiohttp JSON response."""
+    """Handle ``POST /claude/upload`` or ``POST /shell/upload`` and return an aiohttp JSON response."""
     from aiohttp import web
 
     def _error_response(payload: dict[str, Any], *, status: int, extra_headers: dict[str, str] | None = None) -> Any:

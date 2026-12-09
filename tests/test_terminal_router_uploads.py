@@ -1,4 +1,4 @@
-"""Tests for the /agy/upload and /shell/upload streaming upload pipeline."""
+"""Tests for the /claude/upload and /shell/upload streaming upload pipeline."""
 from __future__ import annotations
 
 import asyncio
@@ -18,24 +18,24 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from holygravity_router.config import (  # noqa: E402
+from holyclauder_router.config import (  # noqa: E402
     DEFAULT_UPLOAD_TTL_DAYS,
     RouterConfig,
     parse_upload_ttl_days,
 )
-from holygravity_router.i18n import UI_STRINGS  # noqa: E402
-from holygravity_router.routing import (  # noqa: E402
+from holyclauder_router.i18n import UI_STRINGS  # noqa: E402
+from holyclauder_router.routing import (  # noqa: E402
     is_upload_path,
     resolve_proxy_route,
     upload_target_for_path,
 )
-from holygravity_router.security import WorkspacePathError  # noqa: E402
-from holygravity_router.uploads import (  # noqa: E402
+from holyclauder_router.security import WorkspacePathError  # noqa: E402
+from holyclauder_router.uploads import (  # noqa: E402
     MAX_UPLOAD_FILE_BYTES,
     MAX_UPLOAD_REQUEST_BYTES,
     build_upload_filename,
     ensure_uploads_dir,
-    is_agy_media,
+    is_claude_media,
     prune_expired_uploads,
 )
 import terminal_router_html  # noqa: E402
@@ -89,25 +89,25 @@ class TestUploadUnitHelpers(unittest.TestCase):
         self.assertEqual(cfg_default.upload_ttl_days, 7)
 
         cfg_disabled = RouterConfig.from_env(
-            {"TTYD_PASSWORD": "pw", "HOLYGRAVITY_UPLOAD_TTL_DAYS": "0"}
+            {"TTYD_PASSWORD": "pw", "HOLYCLAUDER_UPLOAD_TTL_DAYS": "0"}
         )
         self.assertEqual(cfg_disabled.upload_ttl_days, 0)
 
         cfg_invalid = RouterConfig.from_env(
-            {"TTYD_PASSWORD": "pw", "HOLYGRAVITY_UPLOAD_TTL_DAYS": "abc"}
+            {"TTYD_PASSWORD": "pw", "HOLYCLAUDER_UPLOAD_TTL_DAYS": "abc"}
         )
         self.assertEqual(cfg_invalid.upload_ttl_days, 7)
 
     def test_upload_routing_never_proxies_to_ttyd(self) -> None:
-        self.assertTrue(is_upload_path("/agy/upload"))
-        self.assertTrue(is_upload_path("/agy/upload?x=1"))
+        self.assertTrue(is_upload_path("/claude/upload"))
+        self.assertTrue(is_upload_path("/claude/upload?x=1"))
         self.assertTrue(is_upload_path("/shell/upload"))
-        self.assertFalse(is_upload_path("/agy/"))
+        self.assertFalse(is_upload_path("/claude/"))
         self.assertFalse(is_upload_path("/shell/ws"))
-        self.assertEqual(upload_target_for_path("/agy/upload"), "agy")
+        self.assertEqual(upload_target_for_path("/claude/upload"), "claude")
         self.assertEqual(upload_target_for_path("/shell/upload?foo=bar"), "shell")
         self.assertIsNone(upload_target_for_path("/database/upload"))
-        self.assertIsNone(resolve_proxy_route("/agy/upload"))
+        self.assertIsNone(resolve_proxy_route("/claude/upload"))
         self.assertIsNone(resolve_proxy_route("/shell/upload"))
 
     def test_build_upload_filename_sanitizes_and_infers_mime_extensions(self) -> None:
@@ -156,7 +156,7 @@ class TestUploadUnitHelpers(unittest.TestCase):
                 self.assertRegex(built, UPLOAD_NAME_RE)
                 self.assertFalse(any(ch.isspace() for ch in built))
 
-    def test_is_agy_media_classification(self) -> None:
+    def test_is_claude_media_classification(self) -> None:
         for media_name in (
             "shot.png",
             "photo.JPG",
@@ -168,7 +168,7 @@ class TestUploadUnitHelpers(unittest.TestCase):
             "rec.webm",
             "vid.avi",
         ):
-            self.assertTrue(is_agy_media(media_name), media_name)
+            self.assertTrue(is_claude_media(media_name), media_name)
 
         for non_media_name in (
             "spec.pdf",
@@ -181,10 +181,10 @@ class TestUploadUnitHelpers(unittest.TestCase):
             "clip.wav",
             "archive.zip",
         ):
-            self.assertFalse(is_agy_media(non_media_name), non_media_name)
+            self.assertFalse(is_claude_media(non_media_name), non_media_name)
 
-        self.assertTrue(is_agy_media("blob", "image/png; charset=binary"))
-        self.assertFalse(is_agy_media("blob", "application/pdf"))
+        self.assertTrue(is_claude_media("blob", "image/png; charset=binary"))
+        self.assertFalse(is_claude_media("blob", "application/pdf"))
 
     def test_ensure_uploads_dir_rejects_escaping_symlink_and_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -251,20 +251,20 @@ class TestUploadUnitHelpers(unittest.TestCase):
     def test_injected_terminal_html_includes_upload_controls_and_i18n_keys(self) -> None:
         sample = b"<html><head><title>ttyd</title></head><body><div id='terminal-container'></div></body></html>"
         for target, expected_hint in (
-            ("/agy/", "upload.dropHintAgy"),
+            ("/claude/", "upload.dropHintAgy"),
             ("/shell/", "upload.dropHintShell"),
         ):
             body, _ = terminal_router_html.rewrite_response(
                 "GET", target, sample, "text/html; charset=utf-8", ""
             )
             html = body.decode("utf-8")
-            self.assertIn('class="hg-mc-tool hg-upload-trigger"', html)
-            self.assertIn('for="hg-upload-input"', html)
-            self.assertIn('id="hg-upload-input"', html)
+            self.assertIn('class="hc-mc-tool hc-upload-trigger"', html)
+            self.assertIn('for="hc-upload-input"', html)
+            self.assertIn('id="hc-upload-input"', html)
             self.assertIn('type="file" multiple', html)
-            self.assertIn('id="hg-drop-overlay"', html)
+            self.assertIn('id="hc-drop-overlay"', html)
             self.assertIn("pointer-events:none", html)
-            self.assertIn('id="hg-toast-region"', html)
+            self.assertIn('id="hc-toast-region"', html)
             self.assertIn(expected_hint, html)
             keys = set(
                 re.findall(
@@ -327,7 +327,7 @@ class TestUploadHttpIntegration(unittest.TestCase):
                     cfg = RouterConfig(
                         password=b"test-pass",
                         shell_backend=backend_url,
-                        agy_backend=backend_url,
+                        claude_backend=backend_url,
                         pgadmin_backend=backend_url,
                         workspace_root=str(workspace),
                         upload_ttl_days=7,
@@ -338,24 +338,24 @@ class TestUploadHttpIntegration(unittest.TestCase):
                     auth_headers = {"Authorization": _basic_header("test-pass")}
                     csrf_headers = {
                         **auth_headers,
-                        "X-Requested-With": "holygravity",
+                        "X-Requested-With": "holyclauder",
                         "Origin": router_url,
                         "Sec-Fetch-Site": "same-origin",
                     }
 
                     async with ClientSession() as client:
                         # 1. Auth enforcement on both endpoints
-                        for ep in ("/agy/upload", "/shell/upload"):
+                        for ep in ("/claude/upload", "/shell/upload"):
                             async with client.post(router_url + ep) as resp:
                                 self.assertEqual(resp.status, 401)
                                 self.assertEqual(
                                     resp.headers.get("WWW-Authenticate"),
-                                    'Basic realm="holygravity"',
+                                    'Basic realm="holyclauder"',
                                 )
 
                         # 2. Method enforcement (GET/PUT -> 405 Allow: POST)
                         async with client.get(
-                            router_url + "/agy/upload", headers=auth_headers
+                            router_url + "/claude/upload", headers=auth_headers
                         ) as resp:
                             self.assertEqual(resp.status, 405)
                             self.assertEqual(resp.headers.get("Allow"), "POST")
@@ -374,19 +374,19 @@ class TestUploadHttpIntegration(unittest.TestCase):
                             },
                         ):
                             async with client.post(
-                                router_url + "/agy/upload", headers=bad_headers
+                                router_url + "/claude/upload", headers=bad_headers
                             ) as resp:
                                 self.assertEqual(resp.status, 403)
 
                         # 4. Non-multipart request rejected with 400
                         async with client.post(
-                            router_url + "/agy/upload",
+                            router_url + "/claude/upload",
                             headers={**csrf_headers, "Content-Type": "application/json"},
                             data=b"{}",
                         ) as resp:
                             self.assertEqual(resp.status, 400)
 
-                        # 5. Multi-file upload on /agy/upload: PNG + PDF + unnamed clipboard PNG
+                        # 5. Multi-file upload on /claude/upload: PNG + PDF + unnamed clipboard PNG
                         form = FormData(quote_fields=False)
                         form.add_field(
                             "file",
@@ -408,7 +408,7 @@ class TestUploadHttpIntegration(unittest.TestCase):
                         )
 
                         async with client.post(
-                            router_url + "/agy/upload",
+                            router_url + "/claude/upload",
                             headers=csrf_headers,
                             data=form,
                         ) as resp:
@@ -417,7 +417,7 @@ class TestUploadHttpIntegration(unittest.TestCase):
                             payload = await resp.json()
 
                         self.assertTrue(payload["ok"])
-                        self.assertEqual(payload["target"], "agy")
+                        self.assertEqual(payload["target"], "claude")
                         self.assertEqual(len(payload["files"]), 3)
 
                         png_meta, pdf_meta, clip_meta = payload["files"]
@@ -487,7 +487,7 @@ class TestUploadHttpIntegration(unittest.TestCase):
                             content_type="video/mp4",
                         )
                         async with client.post(
-                            router_url + "/agy/upload",
+                            router_url + "/claude/upload",
                             headers=csrf_headers,
                             data=large_form,
                         ) as resp:
@@ -509,7 +509,7 @@ class TestUploadHttpIntegration(unittest.TestCase):
                             content_type="video/mp4",
                         )
                         async with client.post(
-                            router_url + "/agy/upload",
+                            router_url + "/claude/upload",
                             headers=csrf_headers,
                             data=over_file_form,
                         ) as resp:
@@ -522,7 +522,7 @@ class TestUploadHttpIntegration(unittest.TestCase):
 
                         # 9. Request over 50 MiB limit (Content-Length fast-reject) returns 413
                         async with client.post(
-                            router_url + "/agy/upload",
+                            router_url + "/claude/upload",
                             headers={
                                 **csrf_headers,
                                 "Content-Type": "multipart/form-data; boundary=----hg",
@@ -542,7 +542,7 @@ class TestUploadHttpIntegration(unittest.TestCase):
                         small_url = await start_server(small_app)
                         small_csrf_headers = {
                             **auth_headers,
-                            "X-Requested-With": "holygravity",
+                            "X-Requested-With": "holyclauder",
                             "Origin": small_url,
                             "Sec-Fetch-Site": "same-origin",
                         }
@@ -570,7 +570,7 @@ class TestUploadHttpIntegration(unittest.TestCase):
                             yield part2
 
                         async with client.post(
-                            small_url + "/agy/upload",
+                            small_url + "/claude/upload",
                             headers={
                                 **small_csrf_headers,
                                 "Content-Type": "multipart/form-data; boundary=----hgchunked",
@@ -620,7 +620,7 @@ class TestUploadHttpIntegration(unittest.TestCase):
                 try:
                     headers = {
                         "Authorization": _basic_header("test-pass"),
-                        "X-Requested-With": "holygravity",
+                        "X-Requested-With": "holyclauder",
                         "Origin": router_url,
                         "Sec-Fetch-Site": "same-origin",
                     }
@@ -633,10 +633,10 @@ class TestUploadHttpIntegration(unittest.TestCase):
                     )
                     async with ClientSession() as client:
                         async with client.post(
-                            router_url + "/agy/upload", headers=headers, data=form
+                            router_url + "/claude/upload", headers=headers, data=form
                         ) as resp:
                             self.assertEqual(resp.status, 200)
-                    # Pruning is disabled when HOLYGRAVITY_UPLOAD_TTL_DAYS=0
+                    # Pruning is disabled when HOLYCLAUDER_UPLOAD_TTL_DAYS=0
                     self.assertTrue(ancient.exists())
                 finally:
                     await runner.cleanup()

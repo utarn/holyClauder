@@ -19,21 +19,21 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
-const ruleScript = join(repoRoot, 'scripts', 'seed-agy-deployment-rule.sh');
+const ruleScript = join(repoRoot, 'scripts', 'seed-claude-deployment-rule.sh');
 const entrypointScript = join(repoRoot, 'scripts', 'entrypoint.sh');
-const ruleName = 'holygravity-app-deployment.md';
-const marker = '<!-- managed-by: holygravity -->';
+const ruleName = 'holyclauder-app-deployment.md';
+const marker = '<!-- managed-by: holyclauder -->';
 
-function makeTempDir(prefix = 'holygravity-deployment-rule-test-') {
+function makeTempDir(prefix = 'holyclauder-deployment-rule-test-') {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 
 function cleanEnv(overrides = {}) {
-  // Drop every HOLYGRAVITY_* variable so the seeder is exercised as a purely
+  // Drop every HOLYCLAUDER_* variable so the seeder is exercised as a purely
   // static writer; callers may still set one explicitly to prove it is ignored.
   const env = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (/^HOLYGRAVITY_/.test(key)) {
+    if (/^HOLYCLAUDER_/.test(key)) {
       continue;
     }
     env[key] = value;
@@ -69,7 +69,7 @@ test('writes a managed app-deployment rule', () => {
     assert.ok(content.includes('stop'));
     assert.ok(content.includes('restart'));
     assert.ok(content.includes('list'));
-    assert.ok(content.includes('/usr/local/share/holygravity/templates/run.sh'));
+    assert.ok(content.includes('/usr/local/share/holyclauder/templates/run.sh'));
     assert.ok(content.includes('postgres:19.0-trixie'));
     assert.ok(!content.includes('docker-compose.full.yaml'));
     assert.ok(content.includes('SQLite'));
@@ -81,18 +81,18 @@ test('writes a managed app-deployment rule', () => {
     assert.ok(
       content.includes('free host port outside') &&
         content.includes('port is already allocated'),
-      'deployment rule must instruct sibling Compose apps to pick free host ports outside HolyGravity published ports',
+      'deployment rule must instruct sibling Compose apps to pick free host ports outside HolyClauder published ports',
     );
     assert.equal(statSync(target).mode & 0o777, 0o644);
 
-    // The seeder is static: unrelated HOLYGRAVITY_* variables must not change
+    // The seeder is static: unrelated HOLYCLAUDER_* variables must not change
     // the generated rule in any way.
     const otherDir = join(root, 'rules-with-env');
     const envRes = runRule(
       ['--dest-dir', otherDir],
       cleanEnv({
-        HOLYGRAVITY_PUBLISHED_PORTS: '9999',
-        HOLYGRAVITY_APP_DEPLOYMENT: 'nonsense',
+        HOLYCLAUDER_PUBLISHED_PORTS: '9999',
+        HOLYCLAUDER_APP_DEPLOYMENT: 'nonsense',
       }),
     );
     assert.equal(envRes.status, 0, envRes.stderr);
@@ -230,17 +230,17 @@ test('Dockerfile installs the app-deployment seeder and reference run scripts', 
 
   assert.match(
     dockerfile,
-    /COPY scripts\/seed-agy-deployment-rule\.sh \/usr\/local\/bin\/seed-agy-deployment-rule\.sh/,
+    /COPY scripts\/seed-claude-deployment-rule\.sh \/usr\/local\/bin\/seed-claude-deployment-rule\.sh/,
     'Dockerfile must copy the app-deployment rule seeder into /usr/local/bin',
   );
   assert.match(
     dockerfile,
-    /COPY templates\/run\.sh \/usr\/local\/share\/holygravity\/templates\/run\.sh/,
+    /COPY templates\/run\.sh \/usr\/local\/share\/holyclauder\/templates\/run\.sh/,
     'Dockerfile must copy run.sh into the templates directory',
   );
   assert.match(
     dockerfile,
-    /COPY templates\/run\.ps1 \/usr\/local\/share\/holygravity\/templates\/run\.ps1/,
+    /COPY templates\/run\.ps1 \/usr\/local\/share\/holyclauder\/templates\/run\.ps1/,
     'Dockerfile must copy run.ps1 into the templates directory',
   );
 
@@ -260,19 +260,19 @@ test('Dockerfile installs the app-deployment seeder and reference run scripts', 
 
   const chmodRun = runSegments.find(
     (segment) =>
-      segment.includes('chmod 0755') && segment.includes('/usr/local/bin/seed-agy-skills.sh'),
+      segment.includes('chmod 0755') && segment.includes('/usr/local/bin/seed-claude-skills.sh'),
   );
   assert.ok(chmodRun, 'Dockerfile should chmod 0755 the pinned skills seeder');
   assert.ok(
-    chmodRun.includes('/usr/local/bin/seed-agy-deployment-rule.sh'),
+    chmodRun.includes('/usr/local/bin/seed-claude-deployment-rule.sh'),
     'the same RUN chmod 0755 segment must include the app-deployment rule seeder',
   );
   assert.ok(
-    chmodRun.includes('/usr/local/share/holygravity/templates/run.sh'),
+    chmodRun.includes('/usr/local/share/holyclauder/templates/run.sh'),
     'the same RUN chmod 0755 segment must include run.sh',
   );
   assert.ok(
-    chmodRun.includes('chmod 0644 /usr/local/share/holygravity/templates/run.ps1'),
+    chmodRun.includes('chmod 0644 /usr/local/share/holyclauder/templates/run.ps1'),
     'run.ps1 must be installed with mode 0644',
   );
 });
@@ -285,7 +285,7 @@ test('entrypoint invokes the app-deployment rule seeder after the ports rule see
 
   const entrypoint = readFileSync(entrypointScript, 'utf8');
   assert.ok(
-    entrypoint.includes('SEED_DEPLOY_RULE_SCRIPT="/usr/local/bin/seed-agy-deployment-rule.sh"'),
+    entrypoint.includes('SEED_DEPLOY_RULE_SCRIPT="/usr/local/bin/seed-claude-deployment-rule.sh"'),
     'entrypoint.sh must define SEED_DEPLOY_RULE_SCRIPT',
   );
 

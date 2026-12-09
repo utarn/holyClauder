@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 # ==============================================================================
-# HolyGravity — terminal router
+# HolyClauder — terminal router
 #
-# ttyd serves exactly one command per process, so HolyGravity runs two ttyd
+# ttyd serves exactly one command per process, so HolyClauder runs two ttyd
 # instances on loopback and exposes a single public port:
 #
 #   0.0.0.0:7681 (this router)
 #     /                   -> Variant A Dashboard HTML (after authentication)
-#     /studio             -> Split-screen Agent (/agy) & live Preview workspace
+#     /studio             -> Split-screen Agent (/claude) & live Preview workspace
 #     /files              -> Lightweight workspace file browser & .env editor
 #     /api/files/*        -> Workspace-contained file & .env API endpoints
 #     /api/apps           -> Active in-container & sibling Docker web apps
 #     /api/projects       -> Workspace project status & checkpoint metadata
 #     /api/checkpoints/*  -> Git-backed Time Machine checkpoint endpoints
 #     /shell[/...]        -> 127.0.0.1:7682  ttyd -b /shell bash -l
-#     /agy[/...]          -> 127.0.0.1:7683  ttyd -b /agy  tmux new -A -s agy agy
+#     /claude[/...]          -> 127.0.0.1:7683  ttyd -b /claude  tmux new -A -s claude claude
 #     /database[/...]     -> pgadmin:80       pgAdmin 4 (server mode, SCRIPT_NAME)
 #     /preview/<port>/... -> Streaming HTTP/WS preview proxy (in-container & sibling)
 #
@@ -39,14 +39,14 @@ if _SCRIPT_DIR not in sys.path:
 from aiohttp import ClientSession, ClientTimeout, web
 from multidict import CIMultiDict
 
-from holygravity_router.apps import AppsService
-from holygravity_router.config import (
+from holyclauder_router.apps import AppsService
+from holyclauder_router.config import (
     PGADMIN_PREFIX,
     WWW_AUTHENTICATE,
     RouterConfig,
     load_password,
 )
-from holygravity_router.proxy import (
+from holyclauder_router.proxy import (
     HOP_BY_HOP,
     PGADMIN_HEADER_OVERRIDES,
     REQUEST_EXCLUDE,
@@ -59,25 +59,25 @@ from holygravity_router.proxy import (
     proxy_websocket as _proxy_websocket,
     websocket_protocols,
 )
-from holygravity_router.dashboard import render_dashboard_html
-from holygravity_router.files import (
+from holyclauder_router.dashboard import render_dashboard_html
+from holyclauder_router.files import (
     MAX_TEXT_FILE_BYTES,
     MAX_ZIP_BYTES,
     handle_files_api_request,
 )
-from holygravity_router.files_ui import render_files_html
-from holygravity_router.studio import render_studio_html
-from holygravity_router.preview import (
+from holyclauder_router.files_ui import render_files_html
+from holyclauder_router.studio import render_studio_html
+from holyclauder_router.preview import (
     PreviewService,
     handle_preview_fallback_request,
     handle_preview_request,
     is_root_hmr_websocket,
 )
-from holygravity_router.projects import (
+from holyclauder_router.projects import (
     handle_checkpoints_api_request,
     handle_projects_api_request,
 )
-from holygravity_router.routing import (
+from holyclauder_router.routing import (
     is_apps_api_path,
     is_checkpoints_api_path,
     is_dashboard_path,
@@ -92,12 +92,12 @@ from holygravity_router.routing import (
     resolve_proxy_route,
     upload_target_for_path,
 )
-from holygravity_router.security import (
+from holyclauder_router.security import (
     expected_basic_credentials,
     is_request_authenticated,
 )
-from holygravity_router.status import StatusService
-from holygravity_router.uploads import (
+from holyclauder_router.status import StatusService
+from holyclauder_router.uploads import (
     MAX_UPLOAD_FILE_BYTES,
     MAX_UPLOAD_REQUEST_BYTES,
     handle_upload_request,
@@ -109,8 +109,8 @@ LOGGER = logging.getLogger("terminal-router")
 CONFIG = RouterConfig.from_env()
 
 SHELL_BACKEND = CONFIG.shell_backend
-AGY_BACKEND = CONFIG.agy_backend
-# pgAdmin is a sibling container on the `holygravity` bridge network. It is
+CLAUDE_BACKEND = CONFIG.claude_backend
+# pgAdmin is a sibling container on the `holyclauder` bridge network. It is
 # never published to the host; the authenticated router is the only way in.
 PGADMIN_BACKEND = CONFIG.pgadmin_backend
 
@@ -132,12 +132,12 @@ def is_authenticated(request: web.Request) -> bool:
 def route(raw_path: str) -> Optional[tuple[str, str]]:
     """Map a request path (including query string) to a backend and target URL.
 
-    ``raw_path`` is the encoded request target, e.g. ``/agy/ws?arg=x``.
+    ``raw_path`` is the encoded request target, e.g. ``/claude/ws?arg=x``.
     """
     return resolve_proxy_route(
         raw_path,
         shell_backend=SHELL_BACKEND,
-        agy_backend=AGY_BACKEND,
+        claude_backend=CLAUDE_BACKEND,
         pgadmin_backend=PGADMIN_BACKEND,
     )
 
@@ -326,7 +326,7 @@ async def handle(request: web.Request) -> web.StreamResponse:
             if hasattr(app, "get")
             else MAX_UPLOAD_REQUEST_BYTES
         )
-        target = upload_target_for_path(request.raw_path) or "agy"
+        target = upload_target_for_path(request.raw_path) or "claude"
         return await handle_upload_request(
             request,
             target=target,
@@ -497,7 +497,7 @@ async def handle(request: web.Request) -> web.StreamResponse:
         destination = resolve_proxy_route(
             request.raw_path,
             shell_backend=cfg.shell_backend,
-            agy_backend=cfg.agy_backend,
+            claude_backend=cfg.claude_backend,
             pgadmin_backend=cfg.pgadmin_backend,
         )
     else:
@@ -572,11 +572,11 @@ def main() -> None:
         format="[terminal-router] %(levelname)s %(message)s",
     )
     LOGGER.info(
-        "listening on %s:%s (shell=%s, agy=%s, database=%s)",
+        "listening on %s:%s (shell=%s, claude=%s, database=%s)",
         LISTEN_HOST,
         LISTEN_PORT,
         SHELL_BACKEND,
-        AGY_BACKEND,
+        CLAUDE_BACKEND,
         PGADMIN_BACKEND,
     )
     web.run_app(

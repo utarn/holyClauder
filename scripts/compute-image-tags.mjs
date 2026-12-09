@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // ==============================================================================
-// HolyGravity — compute registry image tags
+// HolyClauder — compute registry image tags
 //
 // A deterministic, unit-testable implementation of the publish tag rules. It
 // reads the GitHub Actions event context from flags or the environment and

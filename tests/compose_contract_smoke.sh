@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# HolyGravity — Compose contract smoke check
+# HolyClauder — Compose contract smoke check
 #
-# Verifies the single Compose surface without touching the normal `holygravity`
+# Verifies the single Compose surface without touching the normal `holyclauder`
 # project:
 #   - `docker compose -f docker-compose.yml config -q` validates
-#   - services are exactly holygravity, pgadmin, and postgres
+#   - services are exactly holyclauder, pgadmin, and postgres
 #   - terminal/web/SSH/Postgres/dev ports, bind mounts, named volumes, active
 #     environment, restart policies, shm_size, bridge network, extra_hosts,
 #     depends_on, and healthchecks match the contract
@@ -22,7 +22,7 @@
 # Build the image first, then run with a 4-vCPU cap:
 #   taskset -c 0-3 docker buildx build --platform linux/amd64 \
 #     --resource cpu-quota=400000 --resource cpu-period=100000 \
-#     --load -t holygravity:local .
+#     --load -t holyclauder:local .
 #   taskset -c 0-3 tests/compose_contract_smoke.sh
 #
 # Every container, network, port mapping, and temporary directory created here
@@ -32,27 +32,27 @@ set -Eeuo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE_FILE="$REPO_ROOT/docker-compose.yml"
-CPU_MASK="${HOLYGRAVITY_CPU_MASK:-0-3}"
-IMAGE="${HOLYGRAVITY_IMAGE:-holygravity:local}"
-SERVICE="holygravity"
-TIMEOUT="${HOLYGRAVITY_SMOKE_TIMEOUT:-300}"
-PASSWORD="${HOLYGRAVITY_SMOKE_PASSWORD:-smoke-$(date +%s)-$$-$$}"
+CPU_MASK="${HOLYCLAUDER_CPU_MASK:-0-3}"
+IMAGE="${HOLYCLAUDER_IMAGE:-holyclauder:local}"
+SERVICE="holyclauder"
+TIMEOUT="${HOLYCLAUDER_SMOKE_TIMEOUT:-300}"
+PASSWORD="${HOLYCLAUDER_SMOKE_PASSWORD:-smoke-$(date +%s)-$$-$$}"
 
 # Host identity: match the container dev user to the invoking user so the
 # temporary bind mounts stay host-owned and clean up without permission errors.
 PUID="${PUID:-$(id -u)}"
 PGID="${PGID:-$(id -g)}"
 
-# Separate project name: the normal `holygravity` project is never touched.
-REACH_PROJECT="${HOLYGRAVITY_REACH_PROJECT:-holygravity-reach-$$}"
-REACH_PORT="${HOLYGRAVITY_REACH_TERMINAL_PORT:-17687}"
+# Separate project name: the normal `holyclauder` project is never touched.
+REACH_PROJECT="${HOLYCLAUDER_REACH_PROJECT:-holyclauder-reach-$$}"
+REACH_PORT="${HOLYCLAUDER_REACH_TERMINAL_PORT:-17687}"
 # Host side of the dev-app mapping. Defaults to the documented 8000; override
 # only to avoid a conflict on the host (the container always serves on 8000).
-REACH_DEV_PORT="${HOLYGRAVITY_REACHABILITY_PORT:-8000}"
+REACH_DEV_PORT="${HOLYCLAUDER_REACHABILITY_PORT:-8000}"
 CONTAINER_DEV_PORT=8000
-REACH_CONTAINER_NAME="holygravity-reach-$$"
+REACH_CONTAINER_NAME="holyclauder-reach-$$"
 
-TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/holygravity-compose.XXXXXX")"
+TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/holyclauder-compose.XXXXXX")"
 EMPTY_ENV="$TMP_ROOT/empty.env"
 CONFIG_JSON="$TMP_ROOT/config.json"
 REACH_DIR="$TMP_ROOT/reach"
@@ -79,18 +79,18 @@ reach_compose() {
         TTYD_PASSWORD="$PASSWORD" \
         PUID="$PUID" \
         PGID="$PGID" \
-        HOLYGRAVITY_IMAGE="$IMAGE" \
-        HOLYGRAVITY_CONTAINER_NAME="$REACH_CONTAINER_NAME" \
-        HOLYGRAVITY_TERMINAL_PORT="$REACH_PORT" \
-        HOLYGRAVITY_PUBLISHED_PORTS="${REACH_DEV_PORT}:${CONTAINER_DEV_PORT}" \
-        HOLYGRAVITY_WORKSPACE="$REACH_DIR/workspace" \
-        HOLYGRAVITY_AGENT_DIR="$REACH_DIR/agent" \
-        HOLYGRAVITY_TERMINAL_STATE="$REACH_DIR/terminal" \
-        HOLYGRAVITY_GH_CONFIG_DIR="$REACH_DIR/gh" \
-        HOLYGRAVITY_GLAB_CONFIG_DIR="$REACH_DIR/glab" \
-        HOLYGRAVITY_BDATA_CONFIG_DIR="$REACH_DIR/bdata" \
-        HOLYGRAVITY_GIT_CONFIG_DIR="$REACH_DIR/git" \
-        HOLYGRAVITY_PGADMIN_ENTRYPOINT="$REPO_ROOT/scripts/pgadmin-entrypoint.sh" \
+        HOLYCLAUDER_IMAGE="$IMAGE" \
+        HOLYCLAUDER_CONTAINER_NAME="$REACH_CONTAINER_NAME" \
+        HOLYCLAUDER_TERMINAL_PORT="$REACH_PORT" \
+        HOLYCLAUDER_PUBLISHED_PORTS="${REACH_DEV_PORT}:${CONTAINER_DEV_PORT}" \
+        HOLYCLAUDER_WORKSPACE="$REACH_DIR/workspace" \
+        HOLYCLAUDER_AGENT_DIR="$REACH_DIR/agent" \
+        HOLYCLAUDER_TERMINAL_STATE="$REACH_DIR/terminal" \
+        HOLYCLAUDER_GH_CONFIG_DIR="$REACH_DIR/gh" \
+        HOLYCLAUDER_GLAB_CONFIG_DIR="$REACH_DIR/glab" \
+        HOLYCLAUDER_BDATA_CONFIG_DIR="$REACH_DIR/bdata" \
+        HOLYCLAUDER_GIT_CONFIG_DIR="$REACH_DIR/git" \
+        HOLYCLAUDER_PGADMIN_ENTRYPOINT="$REPO_ROOT/scripts/pgadmin-entrypoint.sh" \
         docker compose --project-directory "$REACH_DIR" \
         -p "$REACH_PROJECT" -f "$REACH_FILE" "$@"
 }
@@ -125,26 +125,26 @@ trap cleanup EXIT
 # ------------------------------------------------------------------------------
 compose_config() {
     run_capped env \
-        -u HOLYGRAVITY_WORKSPACE \
-        -u HOLYGRAVITY_AGENT_DIR \
-        -u HOLYGRAVITY_TERMINAL_STATE \
-        -u HOLYGRAVITY_GH_CONFIG_DIR \
-        -u HOLYGRAVITY_GLAB_CONFIG_DIR \
-        -u HOLYGRAVITY_BDATA_CONFIG_DIR \
-        -u HOLYGRAVITY_GIT_CONFIG_DIR \
-        -u HOLYGRAVITY_DOCKER_SOCKET \
-        -u HOLYGRAVITY_TERMINAL_PORT \
-        -u HOLYGRAVITY_WEB_PORT \
-        -u HOLYGRAVITY_PUBLISHED_PORTS \
-        -u HOLYGRAVITY_UPLOAD_TTL_DAYS \
-        -u HOLYGRAVITY_IMAGE \
-        -u HOLYGRAVITY_CONTAINER_NAME \
-        -u HOLYGRAVITY_POSTGRES_IMAGE \
-        -u HOLYGRAVITY_POSTGRES_CONTAINER_NAME \
-        -u HOLYGRAVITY_POSTGRES_PORT \
-        -u HOLYGRAVITY_PGADMIN_IMAGE \
-        -u HOLYGRAVITY_PGADMIN_CONTAINER_NAME \
-        -u HOLYGRAVITY_PGADMIN_ENTRYPOINT \
+        -u HOLYCLAUDER_WORKSPACE \
+        -u HOLYCLAUDER_AGENT_DIR \
+        -u HOLYCLAUDER_TERMINAL_STATE \
+        -u HOLYCLAUDER_GH_CONFIG_DIR \
+        -u HOLYCLAUDER_GLAB_CONFIG_DIR \
+        -u HOLYCLAUDER_BDATA_CONFIG_DIR \
+        -u HOLYCLAUDER_GIT_CONFIG_DIR \
+        -u HOLYCLAUDER_DOCKER_SOCKET \
+        -u HOLYCLAUDER_TERMINAL_PORT \
+        -u HOLYCLAUDER_WEB_PORT \
+        -u HOLYCLAUDER_PUBLISHED_PORTS \
+        -u HOLYCLAUDER_UPLOAD_TTL_DAYS \
+        -u HOLYCLAUDER_IMAGE \
+        -u HOLYCLAUDER_CONTAINER_NAME \
+        -u HOLYCLAUDER_POSTGRES_IMAGE \
+        -u HOLYCLAUDER_POSTGRES_CONTAINER_NAME \
+        -u HOLYCLAUDER_POSTGRES_PORT \
+        -u HOLYCLAUDER_PGADMIN_IMAGE \
+        -u HOLYCLAUDER_PGADMIN_CONTAINER_NAME \
+        -u HOLYCLAUDER_PGADMIN_ENTRYPOINT \
         -u PGADMIN_DEFAULT_EMAIL \
         -u POSTGRES_USER -u POSTGRES_PASSWORD -u POSTGRES_DB \
         -u PUID -u PGID -u TZ -u NODE_OPTIONS \
@@ -191,11 +191,11 @@ def error(message):
 
 
 services = doc.get("services") or {}
-expected_services = ["holygravity", "pgadmin", "postgres"]
+expected_services = ["holyclauder", "pgadmin", "postgres"]
 if sorted(services) != expected_services:
     error(f"expected services {expected_services}, got {sorted(services)}")
 
-hg = services.get("holygravity") or {}
+hg = services.get("holyclauder") or {}
 pg = services.get("postgres") or {}
 pga = services.get("pgadmin") or {}
 
@@ -237,7 +237,7 @@ def norm_networks(service):
     return sorted(nets)
 
 
-# --- Published ports (holygravity) -------------------------------------------
+# --- Published ports (holyclauder) -------------------------------------------
 dev_ports = [3000, 5173, 5174, 5175, 4321, 4322, 4323, 4173, 4174, 4175, 8000, 8001, 8002]
 expected_ports = sorted(
     [
@@ -248,12 +248,12 @@ expected_ports = sorted(
     + [("127.0.0.1", str(port), port, "tcp") for port in dev_ports]
 )
 if norm_ports(hg) != expected_ports:
-    error(f"holygravity: expected the loopback terminal, web, SSH, and thirteen dev ports, got {hg.get('ports')}")
+    error(f"holyclauder: expected the loopback terminal, web, SSH, and thirteen dev ports, got {hg.get('ports')}")
 for port in hg.get("ports") or []:
     if port.get("host_ip") != "127.0.0.1":
-        error(f"holygravity: published port is not loopback-only: {port}")
+        error(f"holyclauder: published port is not loopback-only: {port}")
 
-# --- Bind mounts and named volumes (holygravity) -----------------------------
+# --- Bind mounts and named volumes (holyclauder) -----------------------------
 expected_volumes = {
     "/workspace": os.path.abspath(os.path.join(repo_root, "workspace")),
     "/home/dev/.local/state": os.path.abspath(os.path.join(repo_root, "data", "terminal")),
@@ -263,81 +263,81 @@ expected_volumes = {
     "/home/dev/.config/git": os.path.abspath(os.path.join(repo_root, "data", "git")),
     "/var/run/docker.sock": "/var/run/docker.sock",
 }
-expected_named_volumes = {"/home/dev/.gemini": "gemini"}
+expected_named_volumes = {"/home/dev/.claude": "claude"}
 by_target = {volume.get("target"): volume for volume in hg.get("volumes") or []}
 if len(by_target) != len(expected_volumes) + len(expected_named_volumes):
-    error(f"holygravity: expected {len(expected_volumes) + len(expected_named_volumes)} volumes, got {len(by_target)}")
+    error(f"holyclauder: expected {len(expected_volumes) + len(expected_named_volumes)} volumes, got {len(by_target)}")
 for target, source in expected_volumes.items():
     volume = by_target.get(target)
     if volume is None:
-        error(f"holygravity: missing bind mount for {target}")
+        error(f"holyclauder: missing bind mount for {target}")
         continue
     if volume.get("type") != "bind":
-        error(f"holygravity: {target} is {volume.get('type')!r}, expected bind")
+        error(f"holyclauder: {target} is {volume.get('type')!r}, expected bind")
     if volume.get("source") != source:
-        error(f"holygravity: {target} source {volume.get('source')!r}, expected default {source!r}")
+        error(f"holyclauder: {target} source {volume.get('source')!r}, expected default {source!r}")
 for target, source in expected_named_volumes.items():
     volume = by_target.get(target)
     if volume is None:
-        error(f"holygravity: missing named volume for {target}")
+        error(f"holyclauder: missing named volume for {target}")
         continue
     if volume.get("type") != "volume":
-        error(f"holygravity: {target} is {volume.get('type')!r}, expected volume")
+        error(f"holyclauder: {target} is {volume.get('type')!r}, expected volume")
     if volume.get("source") != source:
-        error(f"holygravity: {target} source {volume.get('source')!r}, expected named volume {source!r}")
+        error(f"holyclauder: {target} source {volume.get('source')!r}, expected named volume {source!r}")
 
-# --- Active environment (holygravity) ----------------------------------------
+# --- Active environment (holyclauder) ----------------------------------------
 required_env = {
     "TTYD_PASSWORD": "dummy",
     "TZ": "UTC",
     "PUID": "1000",
     "PGID": "1000",
     "NODE_OPTIONS": "",
-    "AGY_CLI_DISABLE_AUTO_UPDATE": "true",
-    "HOLYGRAVITY_PUBLISHED_PORTS": "3000,5173,5174,5175,4321,4322,4323,4173,4174,4175,8000,8001,8002",
-    "HOLYGRAVITY_UPLOAD_TTL_DAYS": "7",
+    "DISABLE_AUTOUPDATER": "true",
+    "HOLYCLAUDER_PUBLISHED_PORTS": "3000,5173,5174,5175,4321,4322,4323,4173,4174,4175,8000,8001,8002",
+    "HOLYCLAUDER_UPLOAD_TTL_DAYS": "7",
     "PGHOST": "postgres",
     "PGPORT": "5432",
-    "PGUSER": "holygravity",
-    "PGPASSWORD": "holygravity-dev",
-    "PGDATABASE": "holygravity",
-    "DATABASE_URL": "postgresql://holygravity:holygravity-dev@postgres:5432/holygravity",
+    "PGUSER": "holyclauder",
+    "PGPASSWORD": "holyclauder-dev",
+    "PGDATABASE": "holyclauder",
+    "DATABASE_URL": "postgresql://holyclauder:holyclauder-dev@postgres:5432/holyclauder",
 }
 env = norm_env(hg)
 for key, value in required_env.items():
     if env.get(key) != value:
-        error(f"holygravity: environment {key}={env.get(key)!r}, expected {value!r}")
+        error(f"holyclauder: environment {key}={env.get(key)!r}, expected {value!r}")
 
-# --- Identity / lifecycle / networking (holygravity) -------------------------
+# --- Identity / lifecycle / networking (holyclauder) -------------------------
 if hg.get("restart") != "unless-stopped":
-    error(f"holygravity: restart is {hg.get('restart')!r}, expected 'unless-stopped'")
-if norm_networks(hg) != ["holygravity", "holygravity-preview"]:
-    error(f"holygravity: networks={norm_networks(hg)}, expected ['holygravity', 'holygravity-preview']")
+    error(f"holyclauder: restart is {hg.get('restart')!r}, expected 'unless-stopped'")
+if norm_networks(hg) != ["holyclauder", "holyclauder-preview"]:
+    error(f"holyclauder: networks={norm_networks(hg)}, expected ['holyclauder', 'holyclauder-preview']")
 dep_pg = (hg.get("depends_on") or {}).get("postgres") or {}
 if dep_pg.get("condition") != "service_healthy":
-    error(f"holygravity: must depend on postgres with condition=service_healthy, got {dep_pg!r}")
+    error(f"holyclauder: must depend on postgres with condition=service_healthy, got {dep_pg!r}")
 def norm_shm(value):
     try:
         return int(value)
     except (TypeError, ValueError):
         return value
 if norm_shm(hg.get("shm_size")) != 2 * 1024 ** 3:
-    error(f"holygravity: shm_size is {hg.get('shm_size')!r}, expected 2g")
-if hg.get("hostname") != "holygravity":
-    error("holygravity: hostname must be holygravity")
+    error(f"holyclauder: shm_size is {hg.get('shm_size')!r}, expected 2g")
+if hg.get("hostname") != "holyclauder":
+    error("holyclauder: hostname must be holyclauder")
 if "host.docker.internal=host-gateway" not in norm_extra_hosts(hg):
-    error("holygravity: host.docker.internal host-gateway mapping is missing")
+    error("holyclauder: host.docker.internal host-gateway mapping is missing")
 
 # --- Companion PostgreSQL service -------------------------------------------
 required_pg_env = {
     "TZ": "UTC",
-    "POSTGRES_USER": "holygravity",
-    "POSTGRES_PASSWORD": "holygravity-dev",
-    "POSTGRES_DB": "holygravity",
+    "POSTGRES_USER": "holyclauder",
+    "POSTGRES_PASSWORD": "holyclauder-dev",
+    "POSTGRES_DB": "holyclauder",
 }
 if pg.get("image") != "postgres:19.0-trixie":
     error(f"postgres: image is {pg.get('image')!r}, expected 'postgres:19.0-trixie'")
-if pg.get("container_name") != "holygravity-postgres":
+if pg.get("container_name") != "holyclauder-postgres":
     error(f"postgres: container_name is {pg.get('container_name')!r}")
 if pg.get("hostname") != "postgres":
     error(f"postgres: hostname is {pg.get('hostname')!r}")
@@ -345,7 +345,7 @@ if pg.get("restart") != "unless-stopped":
     error(f"postgres: restart is {pg.get('restart')!r}")
 if norm_shm(pg.get("shm_size")) != 256 * 1024 ** 2:
     error(f"postgres: shm_size is {pg.get('shm_size')!r}, expected 256m")
-if norm_networks(pg) != ["holygravity"]:
+if norm_networks(pg) != ["holyclauder"]:
     error(f"postgres: networks={norm_networks(pg)}")
 if norm_ports(pg) != [("127.0.0.1", "5432", 5432, "tcp")]:
     error(f"postgres: ports={norm_ports(pg)}")
@@ -362,13 +362,13 @@ if "pg_isready" not in hc_test:
 # --- pgAdmin service ---------------------------------------------------------
 if pga.get("image") != "dpage/pgadmin4:9.19.0":
     error(f"pgadmin: image is {pga.get('image')!r}, expected 'dpage/pgadmin4:9.19.0'")
-if pga.get("container_name") != "holygravity-pgadmin":
+if pga.get("container_name") != "holyclauder-pgadmin":
     error(f"pgadmin: container_name is {pga.get('container_name')!r}")
 if pga.get("hostname") != "pgadmin":
     error(f"pgadmin: hostname is {pga.get('hostname')!r}")
 if pga.get("restart") != "unless-stopped":
     error(f"pgadmin: restart is {pga.get('restart')!r}")
-if norm_networks(pga) != ["holygravity"]:
+if norm_networks(pga) != ["holyclauder"]:
     error(f"pgadmin: networks={norm_networks(pga)}")
 if pga.get("ports"):
     error(f"pgadmin: must not publish a host port, got {pga.get('ports')}")
@@ -396,9 +396,9 @@ required_pga_env = {
     "PGADMIN_REPLACE_SERVERS_ON_STARTUP": "True",
     "PGADMIN_SERVER_JSON_FILE": "/var/lib/pgadmin/servers.json",
     "SCRIPT_NAME": "/database",
-    "POSTGRES_USER": "holygravity",
-    "POSTGRES_PASSWORD": "holygravity-dev",
-    "POSTGRES_DB": "holygravity",
+    "POSTGRES_USER": "holyclauder",
+    "POSTGRES_PASSWORD": "holyclauder-dev",
+    "POSTGRES_DB": "holyclauder",
 }
 for key, value in required_pga_env.items():
     if pga_env.get(key) != value:
@@ -408,17 +408,17 @@ if "/database/misc/ping" not in pga_hc or "PING" not in pga_hc:
     error(f"pgadmin: healthcheck must probe /database/misc/ping, got {pga_hc!r}")
 
 # --- Top-level bridge networks and named volumes -----------------------------
-network = (doc.get("networks") or {}).get("holygravity") or {}
+network = (doc.get("networks") or {}).get("holyclauder") or {}
 if network.get("driver") != "bridge":
-    error(f"top-level network holygravity driver is {network.get('driver')!r}, expected 'bridge'")
-preview_network = (doc.get("networks") or {}).get("holygravity-preview") or {}
+    error(f"top-level network holyclauder driver is {network.get('driver')!r}, expected 'bridge'")
+preview_network = (doc.get("networks") or {}).get("holyclauder-preview") or {}
 if preview_network.get("driver") != "bridge":
-    error(f"top-level network holygravity-preview driver is {preview_network.get('driver')!r}, expected 'bridge'")
-if "holygravity-preview" in norm_networks(pg):
-    error("postgres: must never attach to holygravity-preview (ADR-0002)")
-if "holygravity-preview" in norm_networks(pga):
-    error("pgadmin: must never attach to holygravity-preview (ADR-0002)")
-for name in ("gemini", "postgres_data", "pgadmin_data"):
+    error(f"top-level network holyclauder-preview driver is {preview_network.get('driver')!r}, expected 'bridge'")
+if "holyclauder-preview" in norm_networks(pg):
+    error("postgres: must never attach to holyclauder-preview (ADR-0002)")
+if "holyclauder-preview" in norm_networks(pga):
+    error("pgadmin: must never attach to holyclauder-preview (ADR-0002)")
+for name in ("claude", "postgres_data", "pgadmin_data"):
     if name not in (doc.get("volumes") or {}):
         error(f"top-level named volume {name} is missing")
 
@@ -456,11 +456,11 @@ if errors:
     sys.exit(1)
 
 print(
-    "[compose-contract] contract: services=holygravity+pgadmin+postgres "
+    "[compose-contract] contract: services=holyclauder+pgadmin+postgres "
     "terminal=127.0.0.1:7681->7681 web=127.0.0.1:8080->8080 "
     "postgres=127.0.0.1:5432->5432 /database->pgadmin:80 "
-    "mounts=7(holygravity)+gemini(named)+pgadmin_data(named) "
-    "networks=holygravity+holygravity-preview "
+    "mounts=7(holyclauder)+claude(named)+pgadmin_data(named) "
+    "networks=holyclauder+holyclauder-preview "
     "env=14 keys postgres=19.0-trixie pgadmin=9.19.0"
 )
 print(
@@ -488,10 +488,10 @@ check_dev_ports() {
         grep -Eq "^[[:space:]]*-[[:space:]]*\"${pattern}\"" "$COMPOSE_FILE" \
             || fail "missing the active '${pattern}' mapping"
     done
-    grep -Eq '^[[:space:]]*-[[:space:]]*"127\.0\.0\.1:\$\{HOLYGRAVITY_WEB_PORT:-8080\}:\$\{HOLYGRAVITY_WEB_PORT:-8080\}"' "$COMPOSE_FILE" \
-        || fail "must publish the active HOLYGRAVITY_WEB_PORT mapping"
-    grep -Eq '^[[:space:]]*-[[:space:]]*"127\.0\.0\.1:\$\{HOLYGRAVITY_POSTGRES_PORT:-5432\}:5432"' "$COMPOSE_FILE" \
-        || fail "must publish the active HOLYGRAVITY_POSTGRES_PORT mapping"
+    grep -Eq '^[[:space:]]*-[[:space:]]*"127\.0\.0\.1:\$\{HOLYCLAUDER_WEB_PORT:-8080\}:\$\{HOLYCLAUDER_WEB_PORT:-8080\}"' "$COMPOSE_FILE" \
+        || fail "must publish the active HOLYCLAUDER_WEB_PORT mapping"
+    grep -Eq '^[[:space:]]*-[[:space:]]*"127\.0\.0\.1:\$\{HOLYCLAUDER_POSTGRES_PORT:-5432\}:5432"' "$COMPOSE_FILE" \
+        || fail "must publish the active HOLYCLAUDER_POSTGRES_PORT mapping"
     grep -Eq '^[[:space:]]*-[[:space:]]*"127\.0\.0\.1:2222:22"' "$COMPOSE_FILE" \
         || fail "must publish SSH on loopback host port 2222"
     printf '[compose-contract] publishes the dev ports plus web, SSH, and Postgres mappings\n'
@@ -503,26 +503,26 @@ check_dev_ports() {
 check_annotations() {
     local marker
     local -a markers=(
-        'HOLYGRAVITY_TERMINAL_PORT'
-        'HOLYGRAVITY_WEB_PORT'
-        'HOLYGRAVITY_PUBLISHED_PORTS'
-        'HOLYGRAVITY_UPLOAD_TTL_DAYS'
-        'HOLYGRAVITY_WORKSPACE'
-        'HOLYGRAVITY_AGENT_DIR'
-        'HOLYGRAVITY_TERMINAL_STATE'
-        'HOLYGRAVITY_GH_CONFIG_DIR'
-        'HOLYGRAVITY_GLAB_CONFIG_DIR'
-        'HOLYGRAVITY_BDATA_CONFIG_DIR'
-        'HOLYGRAVITY_GIT_CONFIG_DIR'
-        'HOLYGRAVITY_DOCKER_SOCKET'
+        'HOLYCLAUDER_TERMINAL_PORT'
+        'HOLYCLAUDER_WEB_PORT'
+        'HOLYCLAUDER_PUBLISHED_PORTS'
+        'HOLYCLAUDER_UPLOAD_TTL_DAYS'
+        'HOLYCLAUDER_WORKSPACE'
+        'HOLYCLAUDER_AGENT_DIR'
+        'HOLYCLAUDER_TERMINAL_STATE'
+        'HOLYCLAUDER_GH_CONFIG_DIR'
+        'HOLYCLAUDER_GLAB_CONFIG_DIR'
+        'HOLYCLAUDER_BDATA_CONFIG_DIR'
+        'HOLYCLAUDER_GIT_CONFIG_DIR'
+        'HOLYCLAUDER_DOCKER_SOCKET'
         '/var/run/docker.sock'
-        'HOLYGRAVITY_IMAGE'
-        'HOLYGRAVITY_POSTGRES_IMAGE'
-        'HOLYGRAVITY_POSTGRES_CONTAINER_NAME'
-        'HOLYGRAVITY_POSTGRES_PORT'
-        'HOLYGRAVITY_PGADMIN_IMAGE'
-        'HOLYGRAVITY_PGADMIN_CONTAINER_NAME'
-        'HOLYGRAVITY_PGADMIN_ENTRYPOINT'
+        'HOLYCLAUDER_IMAGE'
+        'HOLYCLAUDER_POSTGRES_IMAGE'
+        'HOLYCLAUDER_POSTGRES_CONTAINER_NAME'
+        'HOLYCLAUDER_POSTGRES_PORT'
+        'HOLYCLAUDER_PGADMIN_IMAGE'
+        'HOLYCLAUDER_PGADMIN_CONTAINER_NAME'
+        'HOLYCLAUDER_PGADMIN_ENTRYPOINT'
         'PGADMIN_DEFAULT_EMAIL'
         'PGADMIN_SERVER_JSON_FILE'
         'SCRIPT_NAME'
@@ -537,12 +537,12 @@ check_annotations() {
         '/var/lib/postgresql'
         'pg_isready'
         'TTYD_PASSWORD'
-        'GEMINI_API_KEY'
-        'AGY_ADC_AUTH'
+        'ANTHROPIC_AUTH_TOKEN'
+        'CLAUDE_ADC_AUTH'
         'GOOGLE_APPLICATION_CREDENTIALS'
         'host.docker.internal'
         'host-gateway'
-        'holygravity-preview'
+        'holyclauder-preview'
         'shm_size'
         'network_mode'
         'SYS_ADMIN'
@@ -588,7 +588,7 @@ allowed_placeholders = {
     # `mdmt` is the documented public default, not a real secret.
     "TTYD_PASSWORD": {"", "replace-with-a-long-random-password", "mdmt"},
     "POSTGRES_PASSWORD": {"", "replace-with-a-postgres-password"},
-    "GEMINI_API_KEY": {""},
+    "ANTHROPIC_AUTH_TOKEN": {""},
     "GOOGLE_APPLICATION_CREDENTIALS": {""},
 }
 with open(env_example, encoding="utf-8") as handle:
@@ -637,13 +637,13 @@ check_reachability() {
     local sentinel sentinel_body deadline running body pg_probe ports_rule docker_probe port
     local unauth db_code
     sentinel="reachability-sentinel-$$.txt"
-    sentinel_body="holygravity-reachability-ok-$$"
+    sentinel_body="holyclauder-reachability-ok-$$"
 
     if port_in_use "$REACH_DEV_PORT"; then
-        fail "host port ${REACH_DEV_PORT} is already in use; free it or set HOLYGRAVITY_REACHABILITY_PORT"
+        fail "host port ${REACH_DEV_PORT} is already in use; free it or set HOLYCLAUDER_REACHABILITY_PORT"
     fi
     if port_in_use "$REACH_PORT"; then
-        fail "host port ${REACH_PORT} is already in use; set HOLYGRAVITY_REACH_TERMINAL_PORT"
+        fail "host port ${REACH_PORT} is already in use; set HOLYCLAUDER_REACH_TERMINAL_PORT"
     fi
 
     cp "$COMPOSE_FILE" "$REACH_FILE"
@@ -659,11 +659,11 @@ check_reachability() {
         "$REACH_FILE"
     # shellcheck disable=SC2016  # ${...} stays literal for Compose substitution
     sed -E -i \
-        's|^([[:space:]]*)- "127\.0\.0\.1:\$\{HOLYGRAVITY_WEB_PORT:-8080\}:\$\{HOLYGRAVITY_WEB_PORT:-8080\}"|\1# - "127.0.0.1:${HOLYGRAVITY_WEB_PORT:-8080}:${HOLYGRAVITY_WEB_PORT:-8080}"|' \
+        's|^([[:space:]]*)- "127\.0\.0\.1:\$\{HOLYCLAUDER_WEB_PORT:-8080\}:\$\{HOLYCLAUDER_WEB_PORT:-8080\}"|\1# - "127.0.0.1:${HOLYCLAUDER_WEB_PORT:-8080}:${HOLYCLAUDER_WEB_PORT:-8080}"|' \
         "$REACH_FILE"
     # shellcheck disable=SC2016  # ${...} stays literal for Compose substitution
     sed -E -i \
-        '/^  postgres:/,/^  pgadmin:/ { s|^([[:space:]]*)ports:|\1# ports:|; s|^([[:space:]]*)- "127\.0\.0\.1:\$\{HOLYGRAVITY_POSTGRES_PORT:-5432\}:5432"|\1# - "127.0.0.1:${HOLYGRAVITY_POSTGRES_PORT:-5432}:5432"| }' \
+        '/^  postgres:/,/^  pgadmin:/ { s|^([[:space:]]*)ports:|\1# ports:|; s|^([[:space:]]*)- "127\.0\.0\.1:\$\{HOLYCLAUDER_POSTGRES_PORT:-5432\}:5432"|\1# - "127.0.0.1:${HOLYCLAUDER_POSTGRES_PORT:-5432}:5432"| }' \
         "$REACH_FILE"
     if [ "$REACH_DEV_PORT" != "8000" ]; then
         sed -E -i \
@@ -671,7 +671,7 @@ check_reachability() {
             "$REACH_FILE"
     fi
 
-    printf 'holygravity-reachability-ok-%s\n' "$$" \
+    printf 'holyclauder-reachability-ok-%s\n' "$$" \
         > "$REACH_DIR/workspace/$sentinel" \
         || fail "could not write the host workspace sentinel"
 
@@ -721,14 +721,14 @@ check_reachability() {
 
     pg_probe="$(docker exec -u dev -e HOME=/home/dev "$REACH_CONTAINER_ID" \
         psql -Atqc "SELECT current_database() || ':' || current_user || ':ok'" 2>&1 || true)"
-    [ "$pg_probe" = "holygravity:holygravity:ok" ] \
-        || fail "psql connectivity from holygravity to postgres failed: ${pg_probe}"
+    [ "$pg_probe" = "holyclauder:holyclauder:ok" ] \
+        || fail "psql connectivity from holyclauder to postgres failed: ${pg_probe}"
     printf '[compose-contract] postgres connectivity: %s\n' "$pg_probe"
 
     ports_rule="$(docker exec -u dev -e HOME=/home/dev "$REACH_CONTAINER_ID" \
-        cat /home/dev/.gemini/config/rules/holygravity-ports.md 2>&1 || true)"
+        cat /home/dev/.claude/config/rules/holyclauder-ports.md 2>&1 || true)"
     printf '%s\n' "$ports_rule" | grep -Fq "| 1 | ${CONTAINER_DEV_PORT} | 127.0.0.1:${REACH_DEV_PORT} | tcp |" \
-        || fail "holygravity-ports.md missing expected published port entry: ${ports_rule}"
+        || fail "holyclauder-ports.md missing expected published port entry: ${ports_rule}"
     printf '[compose-contract] ports rule verified: %s->%s\n' "$REACH_DEV_PORT" "$CONTAINER_DEV_PORT"
 
     docker_probe="$(docker exec -u dev -e HOME=/home/dev "$REACH_CONTAINER_ID" \
@@ -777,5 +777,5 @@ check_annotations
 check_no_committed_secrets
 check_reachability
 
-printf '[compose-contract] PASS: config=one-file services=holygravity+pgadmin+postgres ports=terminal+thirteen-dev+web+ssh+postgres database=/database->pgadmin security=loopback+internal-pgadmin+nocaps reachability=host-127.0.0.1:%s\n' \
+printf '[compose-contract] PASS: config=one-file services=holyclauder+pgadmin+postgres ports=terminal+thirteen-dev+web+ssh+postgres database=/database->pgadmin security=loopback+internal-pgadmin+nocaps reachability=host-127.0.0.1:%s\n' \
     "$REACH_DEV_PORT"

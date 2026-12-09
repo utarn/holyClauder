@@ -6,7 +6,7 @@ Status: proposed
 ## Intent
 
 A fresh Windows developer machine should go from the documented one-liner to the
-HolyGravity terminal without a manual install of Git, Docker Desktop, or VS
+HolyClauder terminal without a manual install of Git, Docker Desktop, or VS
 Code. The script should trigger UAC once at the start and keep running in that
 elevated terminal, so the three installers do not each prompt. A fresh Docker
 Desktop install should use the container-optimized Docker VMM backend. An
@@ -24,7 +24,7 @@ existing install, including its backend, is left alone.
   Compose then run in that elevated window with no further prompts.
 - Keep `irm ... | iex` as the documented entry point.
 - Re-running is idempotent: present tools are skipped.
-- Add `-SkipPrereqs` / `HOLYGRAVITY_SETUP_PREREQS=0` for users who manage tools
+- Add `-SkipPrereqs` / `HOLYCLAUDER_SETUP_PREREQS=0` for users who manage tools
   themselves.
 - Leave Linux and macOS behavior unchanged.
 
@@ -143,8 +143,8 @@ that host.
   $PSCommandPath` with the original arguments.
 - Piped run: relaunch
   `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "irm '<url>' | iex"`,
-  where `<url>` is `HOLYGRAVITY_SETUP_SOURCE_URL` when set, otherwise
-  `https://raw.githubusercontent.com/utarn/holygravity/<ref>/scripts/setup.ps1`.
+  where `<url>` is `HOLYCLAUDER_SETUP_SOURCE_URL` when set, otherwise
+  `https://raw.githubusercontent.com/utarn/holyclauder/<ref>/scripts/setup.ps1`.
 - Use `Start-Process -Verb RunAs` and add `-NoExit` to the child so the elevated
   window stays open with the final URL and password. Do not use `-Wait`; the
   parent exits immediately after launch.
@@ -157,8 +157,8 @@ that host.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `HOLYGRAVITY_SETUP_PREREQS` / `-SkipPrereqs` | `1` / absent | `0` / present skips all Windows prerequisite work. |
-| `HOLYGRAVITY_SETUP_SOURCE_URL` | canonical raw URL | URL used when a piped run self-elevates. |
+| `HOLYCLAUDER_SETUP_PREREQS` / `-SkipPrereqs` | `1` / absent | `0` / present skips all Windows prerequisite work. |
+| `HOLYCLAUDER_SETUP_SOURCE_URL` | canonical raw URL | URL used when a piped run self-elevates. |
 
 ### README and tests
 
@@ -169,12 +169,12 @@ that host.
   a fresh install.
 - `tests/setup_script.test.mjs`: extend the `setup.ps1` contract test with
   `Start-Process`, `-Verb RunAs`, `docker-vmm`, `winget`, `-SkipPrereqs`, and
-  `HOLYGRAVITY_SETUP_PREREQS`. The existing parser and behavioral tests must keep
+  `HOLYCLAUDER_SETUP_PREREQS`. The existing parser and behavioral tests must keep
   passing; they do not exercise the Windows path on Linux.
 
 ## Left to the builder
 
-- Exact progress wording, keeping the existing `[holygravity-setup]` prefix.
+- Exact progress wording, keeping the existing `[holyclauder-setup]` prefix.
 - Whether to log winget/direct-install output to the console or only on failure.
 - How long to keep the elevated window open after success (`-NoExit` is the
   simplest option).

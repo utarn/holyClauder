@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""HolyGravity Time Machine checkpoint CLI (ADR-0003).
+"""HolyClauder Time Machine checkpoint CLI (ADR-0003).
 
 Usage:
-    hg-checkpoint [--dir PATH] [--json] <command> [options]
+    hc-checkpoint [--dir PATH] [--json] <command> [options]
 
 Commands:
     status                    Show checkpoint status, unsaved changes, and undo/redo readiness
@@ -24,7 +24,7 @@ _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
-from holygravity_router.checkpoints import (
+from holyclauder_router.checkpoints import (
     DEFAULT_LIST_LIMIT,
     CheckpointError,
     checkpoint_init,
@@ -53,7 +53,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
 
     parser = argparse.ArgumentParser(
-        prog="hg-checkpoint",
+        prog="hc-checkpoint",
         description="Git-backed Time Machine checkpoints with non-destructive undo and redo.",
     )
     parser.add_argument(
@@ -229,7 +229,7 @@ def _format_human(result: dict[str, Any]) -> str:
                 f"Restored unsaved changes back to checkpoint {restored.get('short_sha', '')} — {restored.get('message', '')}."
             )
             lines.append(
-                "Your previous unsaved work was backed up safely; run 'hg-checkpoint redo' to bring it back."
+                "Your previous unsaved work was backed up safely; run 'hc-checkpoint redo' to bring it back."
             )
         else:
             cp = result.get("checkpoint") or {}
@@ -237,7 +237,7 @@ def _format_human(result: dict[str, Any]) -> str:
                 f"Restored project to {restored.get('short_sha', '')} — {restored.get('message', '')} (saved as {cp.get('short_sha', '')})."
             )
             lines.append(
-                "Previous state was backed up safely; run 'hg-checkpoint redo' to bring it back."
+                "Previous state was backed up safely; run 'hc-checkpoint redo' to bring it back."
             )
         return "\n".join(lines)
 

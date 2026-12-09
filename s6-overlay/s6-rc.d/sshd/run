@@ -1,7 +1,7 @@
 #!/command/with-contenv sh
 # shellcheck shell=sh
-# HolyGravity SSH endpoint: sshd on container port 22, listening on every
-# interface so other containers on the holygravity bridge network can reach it.
+# HolyClauder SSH endpoint: sshd on container port 22, listening on every
+# interface so other containers on the holyclauder bridge network can reach it.
 # The port is deliberately never published to the Docker host: there is no
 # Compose `ports:` mapping for 22. From the host, use `docker exec`, or reach the
 # container network through a tunnel.

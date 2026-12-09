@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // ==============================================================================
-// HolyGravity — bump the project version
+// HolyClauder — bump the project version
 //
 // VERSION is the source of truth. This script computes a new version and
 // rewrites every place the project version is declared:
 //
 //   VERSION                                          bare X.Y.Z
-//   Dockerfile                                       ARG HOLYGRAVITY_VERSION=X.Y.Z
+//   Dockerfile                                       ARG HOLYCLAUDER_VERSION=X.Y.Z
 //   README.md                                        (currently `X.Y.Z`)
 //   README.md                                        application version (X.Y.Z)
 //
@@ -88,16 +88,16 @@ export function planBump({ root, targetInput }) {
 
     const dockerfilePath = join(root, 'Dockerfile');
     const dockerfile = readFileSync(dockerfilePath, 'utf8');
-    const dockerfilePattern = /^ARG HOLYGRAVITY_VERSION=\d+\.\d+\.\d+$/gm;
+    const dockerfilePattern = /^ARG HOLYCLAUDER_VERSION=\d+\.\d+\.\d+$/gm;
     const dockerfileMatches = dockerfile.match(dockerfilePattern) ?? [];
     if (dockerfileMatches.length !== 1) {
         throw new Error(
-            `Dockerfile: expected exactly one 'ARG HOLYGRAVITY_VERSION=X.Y.Z' line, found ${dockerfileMatches.length}`,
+            `Dockerfile: expected exactly one 'ARG HOLYCLAUDER_VERSION=X.Y.Z' line, found ${dockerfileMatches.length}`,
         );
     }
     const dockerfileAfter = dockerfile.replace(
         dockerfilePattern,
-        `ARG HOLYGRAVITY_VERSION=${targetVersion}`,
+        `ARG HOLYCLAUDER_VERSION=${targetVersion}`,
     );
 
     const readmePath = join(root, 'README.md');

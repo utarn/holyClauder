@@ -16,18 +16,18 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-import holygravity_router  # noqa: E402
-from holygravity_router.checkpoints import UNDO_BACKUP_REF_PREFIX  # noqa: E402
-from holygravity_router.config import RouterConfig  # noqa: E402
-from holygravity_router.projects import (  # noqa: E402
+import holyclauder_router  # noqa: E402
+from holyclauder_router.checkpoints import UNDO_BACKUP_REF_PREFIX  # noqa: E402
+from holyclauder_router.config import RouterConfig  # noqa: E402
+from holyclauder_router.projects import (  # noqa: E402
     list_projects,
     resolve_project_dir,
 )
-from holygravity_router.routing import (  # noqa: E402
+from holyclauder_router.routing import (  # noqa: E402
     is_checkpoints_api_path,
     is_projects_api_path,
 )
-from holygravity_router.security import WorkspacePathError  # noqa: E402
+from holyclauder_router.security import WorkspacePathError  # noqa: E402
 
 try:
     import aiohttp  # noqa: F401
@@ -95,8 +95,8 @@ class TestProjectsUnitHelpers(unittest.TestCase):
             "handle_checkpoints_api_request",
         ):
             self.assertTrue(
-                hasattr(holygravity_router, symbol),
-                f"holygravity_router missing export {symbol}",
+                hasattr(holyclauder_router, symbol),
+                f"holyclauder_router missing export {symbol}",
             )
 
         self.assertTrue(is_projects_api_path("/api/projects"))
@@ -214,7 +214,7 @@ class TestProjectsAndCheckpointsHttpSeam(unittest.TestCase):
                 bad_auth = {"Authorization": _basic_header("wrong-pass")}
                 csrf = {
                     **auth,
-                    "X-Requested-With": "holygravity",
+                    "X-Requested-With": "holyclauder",
                     "Origin": base_url,
                     "Sec-Fetch-Site": "same-origin",
                 }

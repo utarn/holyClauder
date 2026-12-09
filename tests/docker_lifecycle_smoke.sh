@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# HolyGravity — black-box lifecycle smoke check
+# HolyClauder — black-box lifecycle smoke check
 #
 # Builds and starts the quick Compose stack, then verifies externally visible
 # behavior only:
 #   - ttyd rejects unauthenticated requests (401/403)
 #   - ttyd accepts the configured Basic auth credential (200)
-#   - `agy --version` reports the version fetched from the upstream manifest
+#   - `claude --version` reports the version fetched from the upstream manifest
 #   - the auto-updater is disabled
 #   - `docker stop` completes and the container exits 0
 #
-# When HOLYGRAVITY_IMAGE already exists locally, the stack starts with
+# When HOLYCLAUDER_IMAGE already exists locally, the stack starts with
 # `--no-build` so the test exercises that exact artifact instead of rebuilding
 # it. When the image is absent (standalone run), Compose builds it first.
 #
@@ -22,14 +22,14 @@
 set -Eeuo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-COMPOSE_FILE="${HOLYGRAVITY_COMPOSE_FILE:-$REPO_ROOT/docker-compose.yml}"
-PROJECT="${HOLYGRAVITY_SMOKE_PROJECT:-holygravity-smoke-$$}"
-PORT="${HOLYGRAVITY_SMOKE_PORT:-17681}"
-PASSWORD="${HOLYGRAVITY_SMOKE_PASSWORD:-smoke-$(date +%s)-$$-$$}"
-TIMEOUT="${HOLYGRAVITY_SMOKE_TIMEOUT:-300}"
-CPU_MASK="${HOLYGRAVITY_CPU_MASK:-0-3}"
+COMPOSE_FILE="${HOLYCLAUDER_COMPOSE_FILE:-$REPO_ROOT/docker-compose.yml}"
+PROJECT="${HOLYCLAUDER_SMOKE_PROJECT:-holyclauder-smoke-$$}"
+PORT="${HOLYCLAUDER_SMOKE_PORT:-17681}"
+PASSWORD="${HOLYCLAUDER_SMOKE_PASSWORD:-smoke-$(date +%s)-$$-$$}"
+TIMEOUT="${HOLYCLAUDER_SMOKE_TIMEOUT:-300}"
+CPU_MASK="${HOLYCLAUDER_CPU_MASK:-0-3}"
 
-TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/holygravity-smoke.XXXXXX")"
+TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/holyclauder-smoke.XXXXXX")"
 WORKSPACE_DIR="$TMP_ROOT/workspace"
 AGENT_DIR="$TMP_ROOT/agent"
 TERMINAL_DIR="$TMP_ROOT/terminal"
@@ -45,15 +45,15 @@ export TTYD_PASSWORD="$PASSWORD"
 # by the test is host-owned and cleans up without permission errors.
 export PUID="${PUID:-$(id -u)}"
 export PGID="${PGID:-$(id -g)}"
-export HOLYGRAVITY_TERMINAL_PORT="$PORT"
-export HOLYGRAVITY_WORKSPACE="$WORKSPACE_DIR"
-export HOLYGRAVITY_AGENT_DIR="$AGENT_DIR"
-export HOLYGRAVITY_TERMINAL_STATE="$TERMINAL_DIR"
-export HOLYGRAVITY_GH_CONFIG_DIR="$GH_DIR"
-export HOLYGRAVITY_GLAB_CONFIG_DIR="$GLAB_DIR"
-export HOLYGRAVITY_BDATA_CONFIG_DIR="$BDATA_DIR"
-export HOLYGRAVITY_CONTAINER_NAME="holygravity-smoke-$$"
-export HOLYGRAVITY_IMAGE="${HOLYGRAVITY_IMAGE:-holygravity:local}"
+export HOLYCLAUDER_TERMINAL_PORT="$PORT"
+export HOLYCLAUDER_WORKSPACE="$WORKSPACE_DIR"
+export HOLYCLAUDER_AGENT_DIR="$AGENT_DIR"
+export HOLYCLAUDER_TERMINAL_STATE="$TERMINAL_DIR"
+export HOLYCLAUDER_GH_CONFIG_DIR="$GH_DIR"
+export HOLYCLAUDER_GLAB_CONFIG_DIR="$GLAB_DIR"
+export HOLYCLAUDER_BDATA_CONFIG_DIR="$BDATA_DIR"
+export HOLYCLAUDER_CONTAINER_NAME="holyclauder-smoke-$$"
+export HOLYCLAUDER_IMAGE="${HOLYCLAUDER_IMAGE:-holyclauder:local}"
 export COMPOSE_PROJECT_NAME="$PROJECT"
 
 compose() {
@@ -89,17 +89,17 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if docker image inspect "$HOLYGRAVITY_IMAGE" >/dev/null 2>&1; then
+if docker image inspect "$HOLYCLAUDER_IMAGE" >/dev/null 2>&1; then
     printf '[smoke] starting %s from the existing image (project=%s port=%s)\n' \
-        "$HOLYGRAVITY_IMAGE" "$PROJECT" "$PORT"
+        "$HOLYCLAUDER_IMAGE" "$PROJECT" "$PORT"
     compose up -d --no-build
 else
     printf '[smoke] building and starting %s (project=%s port=%s)\n' \
-        "$HOLYGRAVITY_IMAGE" "$PROJECT" "$PORT"
+        "$HOLYCLAUDER_IMAGE" "$PROJECT" "$PORT"
     compose up -d --build
 fi
 
-CONTAINER_ID="$(compose ps -q holygravity)"
+CONTAINER_ID="$(compose ps -q holyclauder)"
 [ -n "$CONTAINER_ID" ] || fail "compose did not start a container"
 
 URL="http://127.0.0.1:${PORT}/"
@@ -125,15 +125,15 @@ esac
 auth_code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -u ":${PASSWORD}" "$URL")"
 [ "$auth_code" = "200" ] || fail "authenticated request returned ${auth_code}, expected 200"
 
-agy_version="$(compose exec -T -u dev -e HOME=/home/dev holygravity agy --version | tr -d '\r')"
-agy_expected="$(compose exec -T holygravity cat /usr/local/share/holygravity/agy-version | tr -d '\r')"
-printf '[smoke] agy --version: %s (build manifest: %s)\n' "$agy_version" "$agy_expected"
-[ -n "$agy_expected" ] || fail "missing /usr/local/share/holygravity/agy-version"
+agy_version="$(compose exec -T -u dev -e HOME=/home/dev holyclauder claude --version | tr -d '\r')"
+agy_expected="$(compose exec -T holyclauder cat /usr/local/share/holyclauder/claude-version | tr -d '\r')"
+printf '[smoke] claude --version: %s (build manifest: %s)\n' "$agy_version" "$agy_expected"
+[ -n "$agy_expected" ] || fail "missing /usr/local/share/holyclauder/claude-version"
 printf '%s\n' "$agy_version" | grep -Fq "$agy_expected" \
-    || fail "agy --version did not report the build-time manifest version (${agy_expected})"
+    || fail "claude --version did not report the build-time manifest version (${agy_expected})"
 
-auto_update="$(compose exec -T holygravity printenv AGY_CLI_DISABLE_AUTO_UPDATE | tr -d '\r')"
-[ "$auto_update" = "true" ] || fail "AGY_CLI_DISABLE_AUTO_UPDATE is '${auto_update}', expected 'true'"
+auto_update="$(compose exec -T holyclauder printenv DISABLE_AUTOUPDATER | tr -d '\r')"
+[ "$auto_update" = "true" ] || fail "DISABLE_AUTOUPDATER is '${auto_update}', expected 'true'"
 
 if ! run_capped docker stop --time 20 "$CONTAINER_ID" >/dev/null; then
     fail "docker stop returned non-zero"
@@ -143,5 +143,5 @@ oom_killed="$(docker inspect -f '{{.State.OOMKilled}}' "$CONTAINER_ID")"
 [ "$exit_code" = "0" ] || fail "container exit code ${exit_code}, expected 0"
 [ "$oom_killed" = "false" ] || fail "container was OOM-killed"
 
-printf '[smoke] PASS: unauth=%s auth=%s agy=%s auto-update=%s exit=%s\n' \
+printf '[smoke] PASS: unauth=%s auth=%s claude=%s auto-update=%s exit=%s\n' \
     "$unauth_code" "$auth_code" "$agy_version" "$auto_update" "$exit_code"

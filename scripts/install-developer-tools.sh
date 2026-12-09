@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# HolyGravity — install the pinned developer CLI and package layer
+# HolyClauder — install the pinned developer CLI and package layer
 #
 # This is the issue #21 layer only: system CLIs, database clients, Chromium +
 # Playwright, gh/glab/bdata, ripgrep/fd/tmux/fzf/bat, Linux monitoring tools,
@@ -40,20 +40,20 @@ set -Eeuo pipefail
 : "${DOCKER_BUILDX_VERSION:?DOCKER_BUILDX_VERSION is required}"
 : "${DOCKER_BUILDX_SHA256:?DOCKER_BUILDX_SHA256 is required}"
 
-DOWNLOAD_SCRIPT="${HOLYGRAVITY_DOWNLOAD_SCRIPT:-/usr/local/bin/download.sh}"
+DOWNLOAD_SCRIPT="${HOLYCLAUDER_DOWNLOAD_SCRIPT:-/usr/local/bin/download.sh}"
 if [ ! -x "$DOWNLOAD_SCRIPT" ]; then
   DOWNLOAD_SCRIPT="$(command -v download.sh || true)"
 fi
 [ -n "$DOWNLOAD_SCRIPT" ] && [ -x "$DOWNLOAD_SCRIPT" ] || {
-  echo "[developer-tools] ERROR: download.sh not found; set HOLYGRAVITY_DOWNLOAD_SCRIPT" >&2
+  echo "[developer-tools] ERROR: download.sh not found; set HOLYCLAUDER_DOWNLOAD_SCRIPT" >&2
   exit 1
 }
 
 export DEBIAN_FRONTEND=noninteractive
 # Persistent package caches (BuildKit cache mounts in the Dockerfile) so a
 # rebuilt layer reuses npm metadata/wheels instead of re-downloading them.
-export npm_config_cache="${HOLYGRAVITY_NPM_CACHE:-${npm_config_cache:-/tmp/npm-cache}}"
-export PIP_CACHE_DIR="${HOLYGRAVITY_PIP_CACHE:-${PIP_CACHE_DIR:-/tmp/pip-cache}}"
+export npm_config_cache="${HOLYCLAUDER_NPM_CACHE:-${npm_config_cache:-/tmp/npm-cache}}"
+export PIP_CACHE_DIR="${HOLYCLAUDER_PIP_CACHE:-${PIP_CACHE_DIR:-/tmp/pip-cache}}"
 
 case "$TARGETARCH" in
   amd64) DEB_ARCH=amd64 ;;
@@ -220,9 +220,9 @@ rm -rf /var/lib/apt/lists/*
 # ------------------------------------------------------------------------------
 # Chromium wrapper: expose /usr/bin/chromium with the container security flags.
 # ------------------------------------------------------------------------------
-test -f /usr/local/bin/holygravity-chromium
-chmod 0755 /usr/local/bin/holygravity-chromium
-ln -sfn /usr/local/bin/holygravity-chromium /usr/bin/chromium
+test -f /usr/local/bin/holyclauder-chromium
+chmod 0755 /usr/local/bin/holyclauder-chromium
+ln -sfn /usr/local/bin/holyclauder-chromium /usr/bin/chromium
 test -x /usr/lib/chromium/chromium
 runuser -u dev -- test -r /usr/lib/chromium/chromium
 runuser -u dev -- test -x /usr/lib/chromium/chromium
@@ -288,7 +288,7 @@ pip install --break-system-packages \
 
 python_site="$(python3 -c 'import site; print(site.getsitepackages()[0])')"
 printf '%s\n' /usr/lib/python3/dist-packages \
-  > "${python_site}/holygravity-dist-packages.pth"
+  > "${python_site}/holyclauder-dist-packages.pth"
 
 # ------------------------------------------------------------------------------
 # Verification: pinned versions and Playwright bindings on both runtimes.

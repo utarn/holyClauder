@@ -1,11 +1,11 @@
 # Self-hosted runner provisioning
 
-HolyGravity publishes from a dedicated, repository-scoped GitHub Actions runner
+HolyClauder publishes from a dedicated, repository-scoped GitHub Actions runner
 on a Linux x86_64 host. The workflow selects it with the custom label
-`holygravity-linux`:
+`holyclauder-linux`:
 
 ```yaml
-runs-on: holygravity-linux
+runs-on: holyclauder-linux
 ```
 
 This runbook provisions that runner from scratch, including the SELinux
@@ -17,7 +17,7 @@ same machine.
 
 - Linux x86_64 host with Docker and Docker Buildx.
 - The runner host is reachable by GitHub over HTTPS.
-- A `gh` login with admin access to `utarn/holygravity` (`repo` scope is
+- A `gh` login with admin access to `utarn/holyclauder` (`repo` scope is
   enough for repository runner registration).
 - Passwordless `sudo` (or an operator who can run the systemd commands).
 - Node.js and `taskset` on the runner `PATH`. The workflow runs
@@ -38,7 +38,7 @@ Registration tokens are short lived. Fetch one and use it in the same shell
 without printing it:
 
 ```bash
-tok="$(gh api -X POST repos/utarn/holygravity/actions/runners/registration-token --jq .token)"
+tok="$(gh api -X POST repos/utarn/holyclauder/actions/runners/registration-token --jq .token)"
 ```
 
 Do not write the token to a file or paste it into a workflow. It is a
@@ -50,7 +50,7 @@ Use a repository-specific directory. Never reuse another repository's runner
 directory.
 
 ```bash
-runner_dir="/home/coding/actions-runners/holygravity"
+runner_dir="/home/coding/actions-runners/holyclauder"
 runner_version="2.338.2"
 mkdir -p "$runner_dir"
 cd "$runner_dir"
@@ -61,17 +61,17 @@ tar -xzf "actions-runner-linux-x64-${runner_version}.tar.gz"
 
 ## 3. Register with the repository labels
 
-The label list is `self-hosted,Linux,X64,ooh-zen2,holygravity-linux`. The
+The label list is `self-hosted,Linux,X64,ooh-zen2,holyclauder-linux`. The
 first three are conventionally automatic, but declaring them keeps the
-registration explicit. `holygravity-linux` is the custom label the workflow
+registration explicit. `holyclauder-linux` is the custom label the workflow
 targets.
 
 ```bash
 ./config.sh \
-  --url https://github.com/utarn/holygravity \
+  --url https://github.com/utarn/holyclauder \
   --token "$tok" \
-  --name ooh-zen2-holygravity \
-  --labels self-hosted,Linux,X64,ooh-zen2,holygravity-linux \
+  --name ooh-zen2-holyclauder \
+  --labels self-hosted,Linux,X64,ooh-zen2,holyclauder-linux \
   --unattended \
   --replace
 ```
@@ -92,7 +92,7 @@ Find the generated unit name:
 
 ```bash
 cat .service
-# actions.runner.utarn-holygravity.ooh-zen2-holygravity.service
+# actions.runner.utarn-holyclauder.ooh-zen2-holyclauder.service
 ```
 
 ## 5. Add the SELinux drop-in
@@ -103,7 +103,7 @@ unconfined user domain to execute `runsvc.sh` from the home directory and to
 extract/remove action directories. Add a drop-in:
 
 ```bash
-svc="actions.runner.utarn-holygravity.ooh-zen2-holygravity.service"
+svc="actions.runner.utarn-holyclauder.ooh-zen2-holyclauder.service"
 sudo mkdir -p "/etc/systemd/system/${svc}.d"
 sudo tee "/etc/systemd/system/${svc}.d/override.conf" >/dev/null <<'EOF'
 [Service]
@@ -126,7 +126,7 @@ declares the label so the workflow can be validated locally and in CI:
 ```yaml
 self-hosted-runner:
   labels:
-    - holygravity-linux
+    - holyclauder-linux
 ```
 
 Validate with:
@@ -140,7 +140,7 @@ actionlint .github/workflows/publish-image.yml
 Local service:
 
 ```bash
-svc="actions.runner.utarn-holygravity.ooh-zen2-holygravity.service"
+svc="actions.runner.utarn-holyclauder.ooh-zen2-holyclauder.service"
 systemctl is-active "$svc"
 sudo systemctl status "$svc" --no-pager
 sudo ls -l "/etc/systemd/system/${svc}.d/override.conf"
@@ -150,12 +150,12 @@ getenforce
 GitHub registration (name, status, and labels):
 
 ```bash
-gh api repos/utarn/holygravity/actions/runners \
+gh api repos/utarn/holyclauder/actions/runners \
   --jq '.runners[] | {name, status, busy, labels: [.labels[].name]}'
 ```
 
-Expected: `ooh-zen2-holygravity` is `online`/`idle` and its labels include
-`self-hosted`, `Linux`, `X64`, `ooh-zen2`, and `holygravity-linux`.
+Expected: `ooh-zen2-holyclauder` is `online`/`idle` and its labels include
+`self-hosted`, `Linux`, `X64`, `ooh-zen2`, and `holyclauder-linux`.
 
 The first workflow run performs its own preflight:
 
@@ -170,17 +170,17 @@ The first workflow run performs its own preflight:
   `df -h /var/lib/docker` instead.
 - Runs are serialized through the workflow's `concurrency` group. Do not enable
   `cancel-in-progress`.
-- **Second workflow on this runner.** The same `holygravity-linux` runner also
+- **Second workflow on this runner.** The same `holyclauder-linux` runner also
   serves `.github/workflows/publish-debian-dev.yml` (daily at `17 4 * * *` and
   manual dispatch). It has its own concurrency group
-  (`holygravity-debian-dev-publish`) but uses the same Buildx builder name
-  `holygravity-linux`; if a scheduled base publish overlaps an app publish, the
+  (`holyclauder-debian-dev-publish`) but uses the same Buildx builder name
+  `holyclauder-linux`; if a scheduled base publish overlaps an app publish, the
   two runs share that builder and its kept state.
 - The runner work directory and action cache stay under
-  `/home/coding/actions-runners/holygravity`; the SELinux drop-in is what lets
+  `/home/coding/actions-runners/holyclauder`; the SELinux drop-in is what lets
   the unconfined service write there.
 - Registry credentials are repository secrets and are rotated separately
   (issue #27). The workflow logs in with `--password-stdin` and never prints
   the password.
 - To remove the runner cleanly: `sudo ./svc.sh stop`, `sudo ./svc.sh uninstall`,
-  `./config.sh remove --token "$(gh api -X POST repos/utarn/holygravity/actions/runners/remove-token --jq .token)"`.
+  `./config.sh remove --token "$(gh api -X POST repos/utarn/holyclauder/actions/runners/remove-token --jq .token)"`.

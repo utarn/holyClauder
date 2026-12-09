@@ -36,7 +36,7 @@ function findExecutable(name) {
 const pwshPath = findExecutable('pwsh');
 
 function makeApp(template, scriptName) {
-  const dir = mkdtempSync(join(tmpdir(), 'holygravity-run-scripts-test-'));
+  const dir = mkdtempSync(join(tmpdir(), 'holyclauder-run-scripts-test-'));
   const binDir = join(dir, 'bin');
   mkdirSync(binDir);
 

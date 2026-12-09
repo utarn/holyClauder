@@ -1,50 +1,50 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# HolyGravity — Antigravity session, routing, and agent-state smoke check
+# HolyClauder — Claude Code session, routing, and agent-state smoke check
 #
 # Starts the already-built image via Compose (plus a throwaway TTYD_PASSWORD)
 # and verifies:
 #   - / rejects unauthenticated requests (401 + WWW-Authenticate) and returns
 #     200 with the configured Basic auth
-#   - /shell and /agy both return 200 with auth
-#   - Playwright (in-container Node) opens /agy over the router, establishes the
-#     ttyd WebSocket, and leaves a tmux session named `agy` running the agy TUI
+#   - /shell and /claude both return 200 with auth
+#   - Playwright (in-container Node) opens /claude over the router, establishes the
+#     ttyd WebSocket, and leaves a tmux session named `claude` running the claude TUI
 #     with --dangerously-skip-permissions
-#   - reconnecting to /agy resumes the same tmux session
-#   - fresh agy shows the headless Google OAuth login screen
+#   - reconnecting to /claude resumes the same tmux session
+#   - fresh claude shows the headless Google OAuth login screen
 #   - tmux 3.8 truecolor/hyperlinks/extended-keys/mouse/scrollback settings are in effect
 #   - multi-line OSC 8 hyperlinks (Google OAuth URL) remain clickable across wrapped
 #     lines and survive browser reconnects
-#   - bundled Antigravity CLI skills (utarn/engineer-skills + obra/superpowers)
-#     are staged in /usr/local/share/holygravity/skills and seeded into
-#     /home/dev/.gemini/config/skills with PUID:PGID ownership
+#   - bundled Claude Code CLI skills (utarn/engineer-skills + obra/superpowers)
+#     are staged in /usr/local/share/holyclauder/skills and seeded into
+#     /home/dev/.claude/config/skills with PUID:PGID ownership
 #   - the agent token path and a workspace sentinel survive `compose down`/`up`
 #     and `--force-recreate` with the same content and 0600 mode
-#   - docs/antigravity-auth.md exists in the repo
+#   - docs/claude-auth.md exists in the repo
 #
 # Build the image first, then run with a 4-vCPU cap:
 #   taskset -c 0-3 docker buildx build --platform linux/amd64 \
 #     --resource cpu-quota=400000 --resource cpu-period=100000 \
-#     --load -t holygravity:local .
-#   taskset -c 0-3 tests/agy_session_smoke.sh
+#     --load -t holyclauder:local .
+#   taskset -c 0-3 tests/claude_session_smoke.sh
 #
 # Every container, network, and temporary directory created here is removed.
-# A real Google OAuth round-trip is NOT attempted; see docs/antigravity-auth.md.
+# A real Google OAuth round-trip is NOT attempted; see docs/claude-auth.md.
 # ==============================================================================
 set -Eeuo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-COMPOSE_FILE="${HOLYGRAVITY_COMPOSE_FILE:-$REPO_ROOT/docker-compose.yml}"
-PROJECT="${HOLYGRAVITY_SMOKE_PROJECT:-holygravity-agy-$$}"
-PORT="${HOLYGRAVITY_SMOKE_PORT:-17684}"
-PASSWORD="${HOLYGRAVITY_SMOKE_PASSWORD:-smoke-$(date +%s)-$$-$$}"
-TIMEOUT="${HOLYGRAVITY_SMOKE_TIMEOUT:-300}"
-CPU_MASK="${HOLYGRAVITY_CPU_MASK:-0-3}"
-IMAGE="${HOLYGRAVITY_IMAGE:-holygravity:local}"
-SERVICE="holygravity"
-PW_HOME="/tmp/hg-agy-playwright-home"
+COMPOSE_FILE="${HOLYCLAUDER_COMPOSE_FILE:-$REPO_ROOT/docker-compose.yml}"
+PROJECT="${HOLYCLAUDER_SMOKE_PROJECT:-holyclauder-claude-$$}"
+PORT="${HOLYCLAUDER_SMOKE_PORT:-17684}"
+PASSWORD="${HOLYCLAUDER_SMOKE_PASSWORD:-smoke-$(date +%s)-$$-$$}"
+TIMEOUT="${HOLYCLAUDER_SMOKE_TIMEOUT:-300}"
+CPU_MASK="${HOLYCLAUDER_CPU_MASK:-0-3}"
+IMAGE="${HOLYCLAUDER_IMAGE:-holyclauder:local}"
+SERVICE="holyclauder"
+PW_HOME="/tmp/hc-claude-playwright-home"
 
-TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/holygravity-agy.XXXXXX")"
+TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/holyclauder-claude.XXXXXX")"
 WORKSPACE_DIR="$TMP_ROOT/workspace"
 AGENT_DIR="$TMP_ROOT/agent"
 TERMINAL_DIR="$TMP_ROOT/terminal"
@@ -55,22 +55,22 @@ CONTAINER_ID=""
 mkdir -p "$WORKSPACE_DIR" "$AGENT_DIR" "$TERMINAL_DIR" \
     "$GH_DIR" "$GLAB_DIR" "$BDATA_DIR"
 
-TOKEN_PATH="/home/dev/.gemini/antigravity-cli/antigravity-oauth-token"
-SENTINEL_PATH="/workspace/agy-session-sentinel-$$.txt"
-DOCS_FILE="$REPO_ROOT/docs/antigravity-auth.md"
+TOKEN_PATH="/home/dev/.claude/claude-cli/claude-oauth-token"
+SENTINEL_PATH="/workspace/claude-session-sentinel-$$.txt"
+DOCS_FILE="$REPO_ROOT/docs/claude-auth.md"
 
 export TTYD_PASSWORD="$PASSWORD"
 export PUID="${PUID:-$(id -u)}"
 export PGID="${PGID:-$(id -g)}"
-export HOLYGRAVITY_TERMINAL_PORT="$PORT"
-export HOLYGRAVITY_WORKSPACE="$WORKSPACE_DIR"
-export HOLYGRAVITY_AGENT_DIR="$AGENT_DIR"
-export HOLYGRAVITY_TERMINAL_STATE="$TERMINAL_DIR"
-export HOLYGRAVITY_GH_CONFIG_DIR="$GH_DIR"
-export HOLYGRAVITY_GLAB_CONFIG_DIR="$GLAB_DIR"
-export HOLYGRAVITY_BDATA_CONFIG_DIR="$BDATA_DIR"
-export HOLYGRAVITY_CONTAINER_NAME="holygravity-agy-$$"
-export HOLYGRAVITY_IMAGE="$IMAGE"
+export HOLYCLAUDER_TERMINAL_PORT="$PORT"
+export HOLYCLAUDER_WORKSPACE="$WORKSPACE_DIR"
+export HOLYCLAUDER_AGENT_DIR="$AGENT_DIR"
+export HOLYCLAUDER_TERMINAL_STATE="$TERMINAL_DIR"
+export HOLYCLAUDER_GH_CONFIG_DIR="$GH_DIR"
+export HOLYCLAUDER_GLAB_CONFIG_DIR="$GLAB_DIR"
+export HOLYCLAUDER_BDATA_CONFIG_DIR="$BDATA_DIR"
+export HOLYCLAUDER_CONTAINER_NAME="holyclauder-claude-$$"
+export HOLYCLAUDER_IMAGE="$IMAGE"
 export COMPOSE_PROJECT_NAME="$PROJECT"
 
 run_capped() {
@@ -94,8 +94,8 @@ tmux_exec() {
 }
 
 fail() {
-    printf '[agy-session] FAIL: %s\n' "$*" >&2
-    printf '[agy-session] --- docker compose logs ---\n' >&2
+    printf '[claude-session] FAIL: %s\n' "$*" >&2
+    printf '[claude-session] --- docker compose logs ---\n' >&2
     compose logs --no-color --tail 150 >&2 || true
     exit 1
 }
@@ -155,17 +155,17 @@ verify_persisted() {
     [ "$current_sentinel" = "$sentinel_digest" ] \
         || fail "$phase: sentinel content changed ($sentinel_digest -> $current_sentinel)"
 
-    printf '[agy-session] persistence %-14s token=mode:%s digest:%s sentinel:%s\n' \
+    printf '[claude-session] persistence %-14s token=mode:%s digest:%s sentinel:%s\n' \
         "$phase" "$current_mode" "${current_token:0:12}" "${current_sentinel:0:12}"
 }
 
 docker image inspect "$IMAGE" >/dev/null 2>&1 \
-    || fail "image '$IMAGE' not found; build it first (see tests/agy_session_smoke.sh header)"
+    || fail "image '$IMAGE' not found; build it first (see tests/claude_session_smoke.sh header)"
 
-[ -f "$DOCS_FILE" ] || fail "docs/antigravity-auth.md is missing"
-printf '[agy-session] docs %s present\n' "$DOCS_FILE"
+[ -f "$DOCS_FILE" ] || fail "docs/claude-auth.md is missing"
+printf '[claude-session] docs %s present\n' "$DOCS_FILE"
 
-printf '[agy-session] starting %s (project=%s port=%s)\n' "$IMAGE" "$PROJECT" "$PORT"
+printf '[claude-session] starting %s (project=%s port=%s)\n' "$IMAGE" "$PROJECT" "$PORT"
 compose up -d --no-build
 
 CONTAINER_ID="$(compose ps -q "$SERVICE")"
@@ -179,27 +179,27 @@ unauth_code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$URL/")"
 
 www_authenticate="$(curl -s -D- -o /dev/null --max-time 10 "$URL/" \
     | tr -d '\r' | grep -i '^www-authenticate:' || true)"
-printf '%s\n' "$www_authenticate" | grep -qi 'Basic realm="holygravity"' \
-    || fail "401 response lacks WWW-Authenticate: Basic realm=\"holygravity\""
+printf '%s\n' "$www_authenticate" | grep -qi 'Basic realm="holyclauder"' \
+    || fail "401 response lacks WWW-Authenticate: Basic realm=\"holyclauder\""
 
 auth_root="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -u ":${PASSWORD}" "$URL/")"
 auth_shell="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -u ":${PASSWORD}" "$URL/shell")"
-auth_agy="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -u ":${PASSWORD}" "$URL/agy")"
-unauth_agy="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$URL/agy")"
+auth_agy="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -u ":${PASSWORD}" "$URL/claude")"
+unauth_agy="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$URL/claude")"
 
 [ "$auth_root" = "200" ] || fail "authenticated / returned ${auth_root}, expected 200"
 [ "$auth_shell" = "200" ] || fail "authenticated /shell returned ${auth_shell}, expected 200"
-[ "$auth_agy" = "200" ] || fail "authenticated /agy returned ${auth_agy}, expected 200"
-[ "$unauth_agy" = "401" ] || fail "unauthenticated /agy returned ${unauth_agy}, expected 401"
-printf '[agy-session] routing root:unauth=%s/auth=%s shell=%s agy=%s agy-unauth=%s\n' \
+[ "$auth_agy" = "200" ] || fail "authenticated /claude returned ${auth_agy}, expected 200"
+[ "$unauth_agy" = "401" ] || fail "unauthenticated /claude returned ${unauth_agy}, expected 401"
+printf '[claude-session] routing root:unauth=%s/auth=%s shell=%s claude=%s claude-unauth=%s\n' \
     "$unauth_code" "$auth_root" "$auth_shell" "$auth_agy" "$unauth_agy"
 
-# ---------- Playwright: open /agy and establish the WebSocket ----------
+# ---------- Playwright: open /claude and establish the WebSocket ----------
 compose exec -T -u dev -e HOME="$PW_HOME" "$SERVICE" \
     sh -c "mkdir -p '$PW_HOME'" >/dev/null || fail "could not create Playwright home"
 
 compose exec -T -u dev -e HOME="$PW_HOME" "$SERVICE" \
-    tee /tmp/hg-agy-playwright.cjs >/dev/null <<'NODE'
+    tee /tmp/hc-claude-playwright.cjs >/dev/null <<'NODE'
 const { chromium } = require('playwright');
 
 const url = process.env.HG_URL;
@@ -240,7 +240,7 @@ const advanceOauth = process.env.HG_ADVANCE_OAUTH === '1';
   if (!websocketUrl) {
     throw new Error('page never opened a terminal WebSocket');
   }
-  if (!/\/agy\/ws(\?|$)/.test(websocketUrl)) {
+  if (!/\/claude\/ws(\?|$)/.test(websocketUrl)) {
     throw new Error(`unexpected websocket URL: ${websocketUrl}`);
   }
   await page.waitForSelector('.xterm', { timeout: 30000 });
@@ -276,7 +276,7 @@ const advanceOauth = process.env.HG_ADVANCE_OAUTH === '1';
       await page.waitForTimeout(300);
     }
     if (!oauthReady) {
-      throw new Error('OAuth URL did not appear in /agy terminal');
+      throw new Error('OAuth URL did not appear in /claude terminal');
     }
     await page.waitForTimeout(400);
 
@@ -317,11 +317,11 @@ const advanceOauth = process.env.HG_ADVANCE_OAUTH === '1';
     linkSummary = ` osc_lines=${oscInfo.oscLines.length} osc_len=${oscInfo.oscLines[0].len}`;
   }
 
-  console.log(`agy-playwright-ok ws=${websocketUrl} frames=${frames} page=${page.url()}${linkSummary}`);
+  console.log(`claude-playwright-ok ws=${websocketUrl} frames=${frames} page=${page.url()}${linkSummary}`);
   await context.close();
   await browser.close();
 })().catch((error) => {
-  console.error('agy-playwright-failed', error);
+  console.error('claude-playwright-failed', error);
   process.exit(1);
 });
 NODE
@@ -331,54 +331,54 @@ run_playwright() {
     local advance_oauth="${2:-0}"
     compose exec -T -u dev -e HOME="$PW_HOME" \
         -e NODE_PATH=/usr/local/lib/node_modules \
-        -e HG_URL="http://127.0.0.1:7681/agy" \
+        -e HG_URL="http://127.0.0.1:7681/claude" \
         -e HG_PASSWORD="$PASSWORD" \
         -e HG_CHECK_LINKS="$check_links" \
         -e HG_ADVANCE_OAUTH="$advance_oauth" \
-        "$SERVICE" taskset -c 0-3 node /tmp/hg-agy-playwright.cjs 2>&1 | tr -d '\r'
+        "$SERVICE" taskset -c 0-3 node /tmp/hc-claude-playwright.cjs 2>&1 | tr -d '\r'
 }
 
 if ! playwright_out="$(run_playwright)"; then
     printf '%s\n' "$playwright_out" >&2
-    fail "Playwright could not open /agy"
+    fail "Playwright could not open /claude"
 fi
-printf '[agy-session] playwright %s\n' "$playwright_out"
-printf '%s\n' "$playwright_out" | grep -q 'agy-playwright-ok' \
-    || fail "Playwright did not report a connected /agy terminal"
+printf '[claude-session] playwright %s\n' "$playwright_out"
+printf '%s\n' "$playwright_out" | grep -q 'claude-playwright-ok' \
+    || fail "Playwright did not report a connected /claude terminal"
 
-# ---------- tmux session and agy process ----------
-if ! tmux_exec has-session -t agy >/dev/null 2>&1; then
-    fail "tmux session 'agy' was not created by the /agy terminal"
+# ---------- tmux session and claude process ----------
+if ! tmux_exec has-session -t claude >/dev/null 2>&1; then
+    fail "tmux session 'claude' was not created by the /claude terminal"
 fi
-pane_command="$(tmux_exec list-panes -t agy -F '#{pane_current_command}' | tr -d '\r')"
-printf '[agy-session] tmux pane command: %s\n' "$pane_command"
+pane_command="$(tmux_exec list-panes -t claude -F '#{pane_current_command}' | tr -d '\r')"
+printf '[claude-session] tmux pane command: %s\n' "$pane_command"
 case "$pane_command" in
-    agy|antigravity) ;;
-    *) fail "tmux pane command is '${pane_command}', expected agy" ;;
+    claude|claude) ;;
+    *) fail "tmux pane command is '${pane_command}', expected claude" ;;
 esac
 
-pane_start_command="$(tmux_exec list-panes -t agy -F '#{pane_start_command}' | tr -d '\r')"
-printf '[agy-session] tmux pane start command: %s\n' "$pane_start_command"
+pane_start_command="$(tmux_exec list-panes -t claude -F '#{pane_start_command}' | tr -d '\r')"
+printf '[claude-session] tmux pane start command: %s\n' "$pane_start_command"
 case "$pane_start_command" in
     *--dangerously-skip-permissions*) ;;
     *) fail "tmux pane start command is '${pane_start_command}', expected --dangerously-skip-permissions" ;;
 esac
 
 session_marker="$(tmux_exec list-sessions -F '#{session_name}:#{session_id}:#{session_created}' \
-    | tr -d '\r' | grep '^agy:' || true)"
+    | tr -d '\r' | grep '^claude:' || true)"
 [ -n "$session_marker" ] || fail "could not read the tmux session identity"
-printf '[agy-session] tmux session id:created = %s\n' "$session_marker"
+printf '[claude-session] tmux session id:created = %s\n' "$session_marker"
 
 login_line=""
 for _attempt in $(seq 1 30); do
-    pane_text="$(tmux_exec capture-pane -p -t agy | tr -d '\r')"
+    pane_text="$(tmux_exec capture-pane -p -t claude | tr -d '\r')"
     login_line="$(printf '%s\n' "$pane_text" \
-        | grep -E 'Google OAuth|not signed in|Antigravity CLI' | head -n 1 || true)"
+        | grep -E 'Google OAuth|not signed in|Claude Code CLI' | head -n 1 || true)"
     [ -n "$login_line" ] && break
     sleep 0.5
 done
-[ -n "$login_line" ] || fail "fresh agy did not show the headless login screen"
-printf '[agy-session] agy login screen: %s\n' "$login_line"
+[ -n "$login_line" ] || fail "fresh claude did not show the headless login screen"
+printf '[claude-session] claude login screen: %s\n' "$login_line"
 
 # ---------- tmux configuration in effect ----------
 tmux_version="$(tmux_exec -V | tr -d '\r')"
@@ -406,22 +406,22 @@ printf '%s\n' "$server_options" | grep -Eq '^terminal-features\[[0-9]+\] \*:hype
     || fail "tmux hyperlinks terminal-features are missing"
 printf '%s\n' "$server_options" | grep -Eq '^terminal-features\[[0-9]+\] \*:extkeys$' \
     || fail "tmux extkeys terminal-features are missing"
-printf '[agy-session] tmux config: version=%s history-limit=50000 mouse=on default-terminal=tmux-256color truecolor=on hyperlinks=on extkeys=on passthrough=on\n' "$tmux_version"
+printf '[claude-session] tmux config: version=%s history-limit=50000 mouse=on default-terminal=tmux-256color truecolor=on hyperlinks=on extkeys=on passthrough=on\n' "$tmux_version"
 
 # ---------- Multi-line OSC 8 hyperlinks (Google OAuth URL) ----------
 if ! osc_out="$(run_playwright 1 1)"; then
     printf '%s\n' "$osc_out" >&2
-    fail "Playwright multi-line OSC 8 hyperlink check failed on /agy"
+    fail "Playwright multi-line OSC 8 hyperlink check failed on /claude"
 fi
-printf '[agy-session] playwright osc8 %s\n' "$osc_out"
+printf '[claude-session] playwright osc8 %s\n' "$osc_out"
 printf '%s\n' "$osc_out" | grep -q 'osc_lines=' \
     || fail "Playwright did not verify multi-line OSC 8 hyperlinks"
 
-# ---------- Bundled Antigravity CLI skills ----------
+# ---------- Bundled Claude Code CLI skills ----------
 # shellcheck disable=SC2016  # $HOME and loop vars expand inside the container subshell
 skills_summary="$(exec_dev bash -ec '
-    stage="/usr/local/share/holygravity/skills"
-    dest="$HOME/.gemini/config/skills"
+    stage="/usr/local/share/holyclauder/skills"
+    dest="$HOME/.claude/config/skills"
     test -d "$stage"
     test -d "$dest"
     staged_count=0
@@ -442,32 +442,32 @@ skills_summary="$(exec_dev bash -ec '
                  verification-before-completion; do
         test -r "$dest/$skill/SKILL.md"
     done
-    test -r "$dest/using-superpowers/references/antigravity-tools.md"
+    test -r "$dest/using-superpowers/references/claude-tools.md"
     test -x "$dest/executing-plans/scripts/task-start"
     test -x "$dest/subagent-driven-development/scripts/sdd-workspace"
     printf "staged=%s seeded=%s\n" "$staged_count" "$seeded_count"
-' | tr -d '\r')" || fail "Antigravity CLI skills were not seeded properly into ~/.gemini/config/skills"
-printf '[agy-session] skills %s\n' "$skills_summary"
+' | tr -d '\r')" || fail "Claude Code CLI skills were not seeded properly into ~/.claude/config/skills"
+printf '[claude-session] skills %s\n' "$skills_summary"
 
 # ---------- Reconnect resumes the same session and preserves OSC 8 links ----------
 if ! reconnect_out="$(run_playwright 1 0)"; then
     printf '%s\n' "$reconnect_out" >&2
-    fail "Playwright could not reconnect to /agy or OSC 8 links did not survive reconnect"
+    fail "Playwright could not reconnect to /claude or OSC 8 links did not survive reconnect"
 fi
-printf '[agy-session] playwright reconnect %s\n' "$reconnect_out"
-printf '%s\n' "$reconnect_out" | grep -q 'agy-playwright-ok' \
-    || fail "reconnect did not establish the /agy terminal"
+printf '[claude-session] playwright reconnect %s\n' "$reconnect_out"
+printf '%s\n' "$reconnect_out" | grep -q 'claude-playwright-ok' \
+    || fail "reconnect did not establish the /claude terminal"
 printf '%s\n' "$reconnect_out" | grep -q 'osc_lines=' \
     || fail "reconnect did not preserve multi-line OSC 8 hyperlinks"
 
-if ! tmux_exec has-session -t agy >/dev/null 2>&1; then
-    fail "tmux session 'agy' did not survive the browser reconnect"
+if ! tmux_exec has-session -t claude >/dev/null 2>&1; then
+    fail "tmux session 'claude' did not survive the browser reconnect"
 fi
 reconnect_marker="$(tmux_exec list-sessions -F '#{session_name}:#{session_id}:#{session_created}' \
-    | tr -d '\r' | grep '^agy:' || true)"
+    | tr -d '\r' | grep '^claude:' || true)"
 [ "$reconnect_marker" = "$session_marker" ] \
     || fail "tmux session changed across reconnect (${session_marker} -> ${reconnect_marker})"
-printf '[agy-session] reconnect resumed tmux session %s\n' "$reconnect_marker"
+printf '[claude-session] reconnect resumed tmux session %s\n' "$reconnect_marker"
 
 # ---------- Agent-state persistence ----------
 exec_dev sh -c "printf '%s\n' 'sentinel:$PROJECT' > '$SENTINEL_PATH'" \
@@ -484,7 +484,7 @@ fi
     || fail "agent token mode is not 0600 before persistence checks"
 token_digest="$(sha256_of "$TOKEN_PATH")" || fail "could not read the agent token"
 sentinel_digest="$(sha256_of "$SENTINEL_PATH")" || fail "could not read the sentinel"
-printf '[agy-session] token path=%s dummy-created=%s mode=%s\n' \
+printf '[claude-session] token path=%s dummy-created=%s mode=%s\n' \
     "$TOKEN_PATH" "$token_created" "$(mode_of "$TOKEN_PATH")"
 
 compose down >/dev/null
@@ -506,5 +506,5 @@ if [ "$token_created" = "1" ]; then
     exec_dev rm -f "$TOKEN_PATH" || true
 fi
 
-printf '[agy-session] PASS: root=%s/%s shell=%s agy=%s session=%s pane=%s persistence=down-up+force-recreate\n' \
+printf '[claude-session] PASS: root=%s/%s shell=%s claude=%s session=%s pane=%s persistence=down-up+force-recreate\n' \
     "$unauth_code" "$auth_root" "$auth_shell" "$auth_agy" "$session_marker" "$pane_command"

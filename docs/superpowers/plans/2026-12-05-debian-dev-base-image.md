@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Move HolyGravity's rarely-changing Debian 12 build layer (apt build dependencies + compiled tmux 3.8) into an idempotently published `registry2.zarimpun.com/ddmt/debian-dev:<Debian major.minor>` base image, and consume it from the app Dockerfile.
+**Goal:** Move HolyClauder's rarely-changing Debian 12 build layer (apt build dependencies + compiled tmux 3.8) into an idempotently published `registry2.zarimpun.com/ddmt/debian-dev:<Debian major.minor>` base image, and consume it from the app Dockerfile.
 
 **Architecture:** A new `Dockerfile.debian-dev` builds the base. A Node publisher reads `/etc/debian_version` from `debian:12`, skips when the derived tag already exists, otherwise builds, verifies, pushes, and re-checks the remote manifest. The main Dockerfile builds its `artifacts` stage `FROM` the pinned base and copies tmux into the runtime stage; the `tmux-builder` stage disappears.
 
@@ -47,19 +47,19 @@ Use this structure (comment text may be adjusted, values must not):
 
 ```dockerfile
 # syntax=docker/dockerfile:1
-# HolyGravity Debian build base: apt build dependencies and tmux 3.8.
+# HolyClauder Debian build base: apt build dependencies and tmux 3.8.
 # Rebuilt only when Debian's point release changes.
 ARG DEBIAN_BASE=debian:12
 FROM --platform=linux/amd64 ${DEBIAN_BASE}
 
 ENV DEBIAN_FRONTEND=noninteractive \
-    HOLYGRAVITY_DOWNLOAD_CACHE=/var/cache/holygravity/downloads
+    HOLYCLAUDER_DOWNLOAD_CACHE=/var/cache/holyclauder/downloads
 
 ARG TMUX_VERSION=3.8
 ARG TMUX_SHA256=e79c699c7e949dccd0a4a125e17b8d1261e311b16979dbc8eb34542f3966d82e
 ARG DEBIAN_VERSION=unknown
 
-RUN --mount=type=cache,id=holygravity-apt-debian-dev,target=/var/cache/apt,sharing=locked \
+RUN --mount=type=cache,id=holyclauder-apt-debian-dev,target=/var/cache/apt,sharing=locked \
     rm -f /etc/apt/apt.conf.d/docker-clean \
     && apt-get update && apt-get install -y --no-install-recommends \
     -o APT::Keep-Downloaded-Packages=true \
@@ -68,7 +68,7 @@ RUN --mount=type=cache,id=holygravity-apt-debian-dev,target=/var/cache/apt,shari
 
 COPY --chmod=0755 scripts/download.sh /usr/local/bin/download.sh
 
-RUN --mount=type=cache,target=/var/cache/holygravity,sharing=locked \
+RUN --mount=type=cache,target=/var/cache/holyclauder,sharing=locked \
     set -eux; \
     download.sh \
       "https://github.com/tmux/tmux/releases/download/${TMUX_VERSION}/tmux-${TMUX_VERSION}.tar.gz" \
@@ -83,10 +83,10 @@ RUN --mount=type=cache,target=/var/cache/holygravity,sharing=locked \
     test "$(/usr/local/bin/tmux -V)" = "tmux ${TMUX_VERSION}"; \
     rm -rf /tmp/tmux-src /tmp/tmux.tar.gz
 
-LABEL org.opencontainers.image.title="HolyGravity Debian dev base" \
-      org.opencontainers.image.description="Debian build base for HolyGravity" \
+LABEL org.opencontainers.image.title="HolyClauder Debian dev base" \
+      org.opencontainers.image.description="Debian build base for HolyClauder" \
       org.opencontainers.image.version="${DEBIAN_VERSION}" \
-      com.holygravity.tmux.version="${TMUX_VERSION}"
+      com.holyclauder.tmux.version="${TMUX_VERSION}"
 ```
 
 - [ ] **Step 2: Build the image**
@@ -97,7 +97,7 @@ Run:
 docker buildx build --platform linux/amd64 \
   --resource cpu-quota=400000 --resource cpu-period=100000 \
   -f Dockerfile.debian-dev --build-arg DEBIAN_VERSION=12.15 \
-  -t holygravity/debian-dev:local --load .
+  -t holyclauder/debian-dev:local --load .
 ```
 
 Expected: exit 0.
@@ -107,7 +107,7 @@ Expected: exit 0.
 Run:
 
 ```bash
-docker run --rm --platform linux/amd64 holygravity/debian-dev:local bash -ec '
+docker run --rm --platform linux/amd64 holyclauder/debian-dev:local bash -ec '
   set -eux
   tmux -V
   test "$(tmux -V)" = "tmux 3.8"
@@ -322,7 +322,7 @@ ARG DEBIAN_DEV_BASE=registry2.zarimpun.com/ddmt/debian-dev:12.15
 
 - [ ] **Step 2: Rebase the artifacts stage and drop its apt install**
 
-Change `FROM --platform=linux/amd64 ${DEBIAN_BASE} AS artifacts` to `${DEBIAN_DEV_BASE}`. Delete the `RUN --mount=type=cache,id=holygravity-apt-artifacts,...` apt block; keep `ENV DEBIAN_FRONTEND=noninteractive`, the download-jobs ENV, the download-cache ENV, and the `COPY --chmod=0755 scripts/download.sh`.
+Change `FROM --platform=linux/amd64 ${DEBIAN_BASE} AS artifacts` to `${DEBIAN_DEV_BASE}`. Delete the `RUN --mount=type=cache,id=holyclauder-apt-artifacts,...` apt block; keep `ENV DEBIAN_FRONTEND=noninteractive`, the download-jobs ENV, the download-cache ENV, and the `COPY --chmod=0755 scripts/download.sh`.
 
 - [ ] **Step 3: Delete the tmux-builder stage**
 
@@ -357,12 +357,12 @@ Run:
 
 ```bash
 docker buildx build --platform linux/amd64 --target artifacts \
-  --build-arg DEBIAN_DEV_BASE=holygravity/debian-dev:local \
-  -t holygravity/artifacts-check --load .
+  --build-arg DEBIAN_DEV_BASE=holyclauder/debian-dev:local \
+  -t holyclauder/artifacts-check --load .
 docker run --rm --platform linux/amd64 --entrypoint /usr/local/bin/tmux \
-  holygravity/artifacts-check -V
-docker run --rm --platform linux/amd64 --entrypoint sh holygravity/artifacts-check -c \
-  'test -x /out/usr/local/bin/ttyd && test -x /out/home/dev/.local/bin/agy'
+  holyclauder/artifacts-check -V
+docker run --rm --platform linux/amd64 --entrypoint sh holyclauder/artifacts-check -c \
+  'test -x /out/usr/local/bin/ttyd && test -x /out/home/dev/.local/bin/claude'
 ```
 
 Expected: `tmux 3.8`; artifacts exist; exit 0. A full runtime build is intentionally not run here (10+ GiB); the publish workflow covers it.
@@ -416,8 +416,8 @@ test('runs daily and by manual dispatch with a force input', () => {
 });
 
 test('targets the dedicated runner and is serialized', () => {
-  assert.match(workflow, /^ {4}runs-on: holygravity-linux$/m);
-  assert.match(workflow, /^ {2}group: holygravity-debian-dev-publish$/m);
+  assert.match(workflow, /^ {4}runs-on: holyclauder-linux$/m);
+  assert.match(workflow, /^ {2}group: holyclauder-debian-dev-publish$/m);
   assert.match(workflow, /^ {2}cancel-in-progress: false$/m);
 });
 
@@ -440,7 +440,7 @@ test('runs the publisher and wires the force input', () => {
 });
 
 test('persists the buildx state and verifies the native host', () => {
-  assert.match(workflow, /^ {10}name: holygravity-linux$/m);
+  assert.match(workflow, /^ {10}name: holyclauder-linux$/m);
   assert.match(workflow, /^ {10}keep-state: true$/m);
   assert.match(workflow, /run: test "\$\(uname -m\)" = x86_64/);
 });
@@ -457,11 +457,11 @@ Expected: FAIL (file missing).
 Create `.github/workflows/publish-debian-dev.yml` with:
 - `name: Publish Debian dev base image`
 - triggers: `schedule` cron `"17 4 * * *"`; `workflow_dispatch` boolean input `force` (default `false`)
-- `concurrency: group: holygravity-debian-dev-publish`, `cancel-in-progress: false`
+- `concurrency: group: holyclauder-debian-dev-publish`, `cancel-in-progress: false`
 - top-level `permissions: contents: read`
 - env `REGISTRY: registry2.zarimpun.com`, `IMAGE_NAME: registry2.zarimpun.com/ddmt/debian-dev`
-- job `publish`, `runs-on: holygravity-linux`, `timeout-minutes: 60`, `permissions: contents: read`
-- steps: pinned `actions/checkout` (`3d3c42e5aac5ba805825da76410c181273ba90b1`) with `persist-credentials: false`; native `uname -m` check; `DOCKER_CONFIG=${RUNNER_TEMP}/docker-config`; pinned `docker/setup-buildx-action` (`f87e5991a6d7451dcb8d9637bfbc97413f497069`) with `name: holygravity-linux`, `keep-state: true`; registry login with the two secrets and `--password-stdin`; a step that runs:
+- job `publish`, `runs-on: holyclauder-linux`, `timeout-minutes: 60`, `permissions: contents: read`
+- steps: pinned `actions/checkout` (`3d3c42e5aac5ba805825da76410c181273ba90b1`) with `persist-credentials: false`; native `uname -m` check; `DOCKER_CONFIG=${RUNNER_TEMP}/docker-config`; pinned `docker/setup-buildx-action` (`f87e5991a6d7451dcb8d9637bfbc97413f497069`) with `name: holyclauder-linux`, `keep-state: true`; registry login with the two secrets and `--password-stdin`; a step that runs:
   ```bash
   set -euo pipefail
   args=()

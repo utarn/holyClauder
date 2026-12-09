@@ -10,17 +10,17 @@ DEFAULT_LANG = "en"
 # Files, Studio, and terminal chrome. The on-screen keyboard layout remains a
 # separate Thai/English preference (`KEYBOARD_LANG_STORAGE_KEY`) so an English
 # or Chinese interface can still type Thai.
-UI_LANG_STORAGE_KEY = "holygravity.lang"
-KEYBOARD_LANG_STORAGE_KEY = "holygravity.keyboard.lang"
-THEME_STORAGE_KEY = "holygravity.theme"
+UI_LANG_STORAGE_KEY = "holyclauder.lang"
+KEYBOARD_LANG_STORAGE_KEY = "holyclauder.keyboard.lang"
+THEME_STORAGE_KEY = "holyclauder.theme"
 THEME_PREFERENCES = ("system", "light", "dark")
 
 UI_STRINGS: dict[str, dict[str, str]] = {
     "en": {
-        "page.dashboardTitle": "HolyGravity — Dashboard",
-        "page.filesTitle": "HolyGravity — Files",
-        "page.studioTitle": "HolyGravity — Studio",
-        "nav.ariaLabel": "HolyGravity navigation",
+        "page.dashboardTitle": "HolyClauder — Dashboard",
+        "page.filesTitle": "HolyClauder — Files",
+        "page.studioTitle": "HolyClauder — Studio",
+        "nav.ariaLabel": "HolyClauder navigation",
         "nav.home": "Home",
         "nav.agent": "Agent",
         "nav.studio": "Studio",
@@ -48,7 +48,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "Files save to /workspace/.uploads/ and paste into shell"
         ),
         "upload.uploading": "Uploading...",
-        "upload.uploadedMedia": "Attached to agy",
+        "upload.uploadedMedia": "Attached to claude",
         "upload.uploadedFile": "Inserted path",
         "upload.uploadedShell": "Saved to /workspace/.uploads/",
         "upload.copyPath": "Copy path",
@@ -67,9 +67,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "upload.errorNetwork": "Network error while uploading",
         "hero.title": "Ready to vibe code?",
         "hero.subtitle": (
-            "Describe your app to agy, preview it live, and undo mistakes in one click."
+            "Describe your app to claude, preview it live, and undo mistakes in one click."
         ),
-        "hero.startCoding": "Start Coding (/agy)",
+        "hero.startCoding": "Start Coding (/claude)",
         "hero.openStudio": "Open Split Studio (/studio)",
         "hero.openFiles": "Browse Files",
         "hero.openShell": "Open Shell",
@@ -91,11 +91,11 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "checklist.loadError": (
             "Could not load /api/status. Click Recheck to try again."
         ),
-        "checklist.agyTitle": "Antigravity (agy) — Sign in to start coding",
-        "checklist.agyHint": (
-            "Open /agy, choose Google OAuth, open the sign-in link, and paste the code."
+        "checklist.claudeTitle": "Claude Code (claude) — Sign in to start coding",
+        "checklist.claudeHint": (
+            "Open /claude, choose Google OAuth, open the sign-in link, and paste the code."
         ),
-        "checklist.agyAction": "Open /agy",
+        "checklist.claudeAction": "Open /claude",
         "checklist.gitTitle": "Git Identity & Shell — Optional personal commit author",
         "checklist.gitHint": (
             "Open /shell anytime to run commands or set your own Git name and email."
@@ -106,44 +106,44 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "Inspect tables and run SQL queries in pgAdmin without exposing extra ports."
         ),
         "checklist.dbAction": "Open /database",
-        "checklist.item.agy.name": "Antigravity (agy)",
-        "checklist.item.agy.okOauth": "Signed in via Google OAuth.",
-        "checklist.item.agy.okApiKey": "Authenticated via Gemini API key.",
-        "checklist.item.agy.okAdc": (
+        "checklist.item.claude.name": "Claude Code (claude)",
+        "checklist.item.claude.okOauth": "Signed in via Google OAuth.",
+        "checklist.item.claude.okApiKey": "Authenticated via Anthropic API token.",
+        "checklist.item.claude.okAdc": (
             "Authenticated via Application Default Credentials (ADC)."
         ),
-        "checklist.item.agy.missing": (
-            "Not signed in yet. Open /agy, choose Google OAuth, open the sign-in link "
+        "checklist.item.claude.missing": (
+            "Not signed in yet. Open /claude, choose Google OAuth, open the sign-in link "
             "in your browser, and paste the authorization code back into the terminal."
         ),
-        "checklist.item.agy.corruptedRace": (
+        "checklist.item.claude.corruptedRace": (
             'OAuth token was corrupted ({"token": null} race). Do not start a second '
-            "agy process. Remove the broken token in /shell, then reopen /agy to sign in again."
+            "claude process. Remove the broken token in /shell, then reopen /claude to sign in again."
         ),
-        "checklist.item.agy.corrupted": (
+        "checklist.item.claude.corrupted": (
             "OAuth token file is unreadable or invalid. Remove the broken file in /shell, "
-            "then reopen /agy to sign in again."
+            "then reopen /claude to sign in again."
         ),
-        "checklist.item.agy.expired": (
-            "Short-lived access token expired with no refresh token. Open /agy to sign in again."
+        "checklist.item.claude.expired": (
+            "Short-lived access token expired with no refresh token. Open /claude to sign in again."
         ),
-        "checklist.item.agy.missingGeminiKey": (
-            'settings.json sets modelProvider: "gemini", but GEMINI_API_KEY is unset. '
-            "Add GEMINI_API_KEY to your environment or switch settings.json back to OAuth."
+        "checklist.item.claude.missingClaudeKey": (
+            'settings.json sets modelProvider: "claude", but ANTHROPIC_AUTH_TOKEN is unset. '
+            "Add ANTHROPIC_AUTH_TOKEN to your environment or switch settings.json back to OAuth."
         ),
-        "checklist.item.agy.ignoredGeminiKey": (
-            "GEMINI_API_KEY is set, but ~/.gemini/antigravity-cli/settings.json does not set "
-            '"modelProvider": "gemini". Add that setting for API key mode, or sign in via Google OAuth in /agy.'
+        "checklist.item.claude.ignoredClaudeKey": (
+            "ANTHROPIC_AUTH_TOKEN is set, but ~/.claude/claude-cli/settings.json does not set "
+            '"modelProvider": "claude". Add that setting for API key mode, or sign in via Google OAuth in /claude.'
         ),
-        "checklist.item.agy.adcMissing": (
-            "AGY_ADC_AUTH=true is enabled, but ADC credentials are missing or invalid. "
+        "checklist.item.claude.adcMissing": (
+            "CLAUDE_ADC_AUTH=true is enabled, but ADC credentials are missing or invalid. "
             "Provide a valid JSON file at GOOGLE_APPLICATION_CREDENTIALS or ~/.config/gcloud/application_default_credentials.json."
         ),
-        "checklist.item.agy.permWarn": (
-            "Advisory: token permissions are too open — run chmod 600 ~/.gemini/antigravity-cli/antigravity-oauth-token."
+        "checklist.item.claude.permWarn": (
+            "Advisory: token permissions are too open — run chmod 600 ~/.claude/claude-cli/claude-oauth-token."
         ),
-        "checklist.item.agy.mismatchWarn": (
-            'Advisory: GEMINI_API_KEY is ignored unless settings.json sets "modelProvider": "gemini".'
+        "checklist.item.claude.mismatchWarn": (
+            'Advisory: ANTHROPIC_AUTH_TOKEN is ignored unless settings.json sets "modelProvider": "claude".'
         ),
         "checklist.item.postgres.name": "Companion PostgreSQL",
         "checklist.item.postgres.ok": (
@@ -184,7 +184,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "reset on container recreate. Save it to the persisted config in /shell."
         ),
         "checklist.item.git.placeholder": (
-            "Using the default placeholder identity (HolyGravity User). Set your real name "
+            "Using the default placeholder identity (HolyClauder User). Set your real name "
             "and email in the persisted Git config so commits survive container rebuilds."
         ),
         "checklist.item.git.missing": (
@@ -218,10 +218,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "apps.refreshing": "Refreshing...",
         "apps.emptyTitle": "No running web apps detected yet",
         "apps.emptyBody": (
-            "Ask agy to start a dev server or Docker app. Active web ports will appear "
+            "Ask claude to start a dev server or Docker app. Active web ports will appear "
             "here with one-click Preview and Studio links."
         ),
-        "apps.startAgy": "Start Coding (/agy)",
+        "apps.startAgy": "Start Coding (/claude)",
         "apps.emptyAction": "Open Studio",
         "apps.studio": "Studio",
         "apps.preview": "Preview",
@@ -235,7 +235,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "projects.badgeReady": "/workspace",
         "projects.emptyTitle": "Your projects and checkpoints live here",
         "projects.emptyBody": (
-            "Create a project in /workspace using agy or the shell, or upload files "
+            "Create a project in /workspace using claude or the shell, or upload files "
             "through the Files browser to start building."
         ),
         "projects.browseFiles": "Open Files",
@@ -391,7 +391,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "files.errorNetwork": "Network error — please try again",
         "studio.agentPaneAria": "Agent terminal",
         "studio.previewPaneAria": "Live app preview",
-        "studio.agentFrameTitle": "Antigravity Agent (agy)",
+        "studio.agentFrameTitle": "Claude Code Agent (claude)",
         "studio.previewFrameTitle": "Live application preview",
         "studio.splitterAria": "Resize Agent and Preview panes",
         "studio.mobileTabsAria": "Switch between Agent and Preview",
@@ -418,7 +418,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "studio.openDirectTitle": "Open directly on local host (http://127.0.0.1:<port>) in a new tab",
         "studio.emptyTitle": "No running app to preview yet",
         "studio.emptyBody": (
-            "Ask agy on the left to start your dev server, then click Refresh "
+            "Ask claude on the left to start your dev server, then click Refresh "
             "to inspect your app live here."
         ),
         "studio.emptyRefresh": "Refresh Apps",
@@ -428,10 +428,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
     },
     "th": {
-        "page.dashboardTitle": "HolyGravity — แดชบอร์ด",
-        "page.filesTitle": "HolyGravity — จัดการไฟล์",
-        "page.studioTitle": "HolyGravity — สตูดิโอ",
-        "nav.ariaLabel": "แถบนำทาง HolyGravity",
+        "page.dashboardTitle": "HolyClauder — แดชบอร์ด",
+        "page.filesTitle": "HolyClauder — จัดการไฟล์",
+        "page.studioTitle": "HolyClauder — สตูดิโอ",
+        "nav.ariaLabel": "แถบนำทาง HolyClauder",
         "nav.home": "หน้าหลัก",
         "nav.agent": "เอเจนต์",
         "nav.studio": "สตูดิโอ",
@@ -459,7 +459,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "บันทึกไฟล์ที่ /workspace/.uploads/ และวางพาธลงเทอร์มินัล"
         ),
         "upload.uploading": "กำลังอัปโหลด...",
-        "upload.uploadedMedia": "แนบไฟล์เข้า agy แล้ว",
+        "upload.uploadedMedia": "แนบไฟล์เข้า claude แล้ว",
         "upload.uploadedFile": "แทรกพาธไฟล์แล้ว",
         "upload.uploadedShell": "บันทึกไฟล์ที่ /workspace/.uploads/ แล้ว",
         "upload.copyPath": "คัดลอกพาธ",
@@ -478,9 +478,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "upload.errorNetwork": "เกิดข้อผิดพลาดเครือข่ายระหว่างอัปโหลด",
         "hero.title": "พร้อมเริ่ม Vibe Code แล้วหรือยัง?",
         "hero.subtitle": (
-            "พิมพ์บอก agy ให้สร้างแอป ดูตัวอย่างสด และกดย้อนกลับได้ในคลิกเดียว"
+            "พิมพ์บอก claude ให้สร้างแอป ดูตัวอย่างสด และกดย้อนกลับได้ในคลิกเดียว"
         ),
-        "hero.startCoding": "เริ่มคุยกับ AI (/agy)",
+        "hero.startCoding": "เริ่มคุยกับ AI (/claude)",
         "hero.openStudio": "เปิดหน้าจอคู่ (/studio)",
         "hero.openFiles": "จัดการไฟล์",
         "hero.openShell": "เปิดเทอร์มินัล",
@@ -502,11 +502,11 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "checklist.loadError": (
             "ไม่สามารถโหลด /api/status ได้ กดตรวจสอบอีกครั้งเพื่อลองใหม่"
         ),
-        "checklist.agyTitle": "Antigravity (agy) — ล็อกอินเพื่อเริ่มเขียนโค้ด",
-        "checklist.agyHint": (
-            "เปิด /agy เลือก Google OAuth เปิดลิงก์ล็อกอิน แล้วนำโค้ดกลับมาวาง"
+        "checklist.claudeTitle": "Claude Code (claude) — ล็อกอินเพื่อเริ่มเขียนโค้ด",
+        "checklist.claudeHint": (
+            "เปิด /claude เลือก Google OAuth เปิดลิงก์ล็อกอิน แล้วนำโค้ดกลับมาวาง"
         ),
-        "checklist.agyAction": "เปิด /agy",
+        "checklist.claudeAction": "เปิด /claude",
         "checklist.gitTitle": "ชื่อผู้ใช้ Git และเทอร์มินัล — ตั้งชื่อผู้บันทึกโค้ดได้ตามต้องการ",
         "checklist.gitHint": (
             "เปิด /shell ได้ทุกเมื่อเพื่อรันคำสั่งหรือตั้งชื่อและอีเมล Git ของคุณ"
@@ -517,44 +517,44 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "ดูตารางและรันคำสั่ง SQL ใน pgAdmin ได้ทันทีโดยไม่ต้องเปิดพอร์ตเพิ่ม"
         ),
         "checklist.dbAction": "เปิด /database",
-        "checklist.item.agy.name": "Antigravity (agy)",
-        "checklist.item.agy.okOauth": "ล็อกอินผ่าน Google OAuth เรียบร้อยแล้ว",
-        "checklist.item.agy.okApiKey": "ยืนยันตัวตนด้วย Gemini API key เรียบร้อยแล้ว",
-        "checklist.item.agy.okAdc": (
+        "checklist.item.claude.name": "Claude Code (claude)",
+        "checklist.item.claude.okOauth": "ล็อกอินผ่าน Google OAuth เรียบร้อยแล้ว",
+        "checklist.item.claude.okApiKey": "ยืนยันตัวตนด้วย Anthropic API token เรียบร้อยแล้ว",
+        "checklist.item.claude.okAdc": (
             "ยืนยันตัวตนด้วย Application Default Credentials (ADC) เรียบร้อยแล้ว"
         ),
-        "checklist.item.agy.missing": (
-            "ยังไม่ได้ล็อกอิน เปิด /agy เลือก Google OAuth เปิดลิงก์ล็อกอินในเบราว์เซอร์ "
+        "checklist.item.claude.missing": (
+            "ยังไม่ได้ล็อกอิน เปิด /claude เลือก Google OAuth เปิดลิงก์ล็อกอินในเบราว์เซอร์ "
             "แล้วนำรหัสยืนยันกลับมาวางในเทอร์มินัล"
         ),
-        "checklist.item.agy.corruptedRace": (
-            'โทเคน OAuth เสียหาย ({"token": null} จากการรันซ้อน) ห้ามเปิด agy ซ้อน '
-            "ให้ลบไฟล์โทเคนที่เสียใน /shell แล้วกลับไปล็อกอินใหม่ที่ /agy"
+        "checklist.item.claude.corruptedRace": (
+            'โทเคน OAuth เสียหาย ({"token": null} จากการรันซ้อน) ห้ามเปิด claude ซ้อน '
+            "ให้ลบไฟล์โทเคนที่เสียใน /shell แล้วกลับไปล็อกอินใหม่ที่ /claude"
         ),
-        "checklist.item.agy.corrupted": (
+        "checklist.item.claude.corrupted": (
             "ไฟล์โทเคน OAuth อ่านไม่ได้หรือไม่ถูกต้อง ลบไฟล์ที่เสียใน /shell "
-            "แล้วกลับไปล็อกอินใหม่ที่ /agy"
+            "แล้วกลับไปล็อกอินใหม่ที่ /claude"
         ),
-        "checklist.item.agy.expired": (
-            "โทเคนหมดอายุและไม่มี refresh token กรุณาเปิด /agy เพื่อล็อกอินใหม่อีกครั้ง"
+        "checklist.item.claude.expired": (
+            "โทเคนหมดอายุและไม่มี refresh token กรุณาเปิด /claude เพื่อล็อกอินใหม่อีกครั้ง"
         ),
-        "checklist.item.agy.missingGeminiKey": (
-            'settings.json ตั้งค่า modelProvider: "gemini" แต่ยังไม่ได้ตั้ง GEMINI_API_KEY '
-            "กรุณาเพิ่ม GEMINI_API_KEY หรือเปลี่ยน settings.json กลับไปใช้ OAuth"
+        "checklist.item.claude.missingClaudeKey": (
+            'settings.json ตั้งค่า modelProvider: "claude" แต่ยังไม่ได้ตั้ง ANTHROPIC_AUTH_TOKEN '
+            "กรุณาเพิ่ม ANTHROPIC_AUTH_TOKEN หรือเปลี่ยน settings.json กลับไปใช้ OAuth"
         ),
-        "checklist.item.agy.ignoredGeminiKey": (
-            "มีการตั้งค่า GEMINI_API_KEY แต่ ~/.gemini/antigravity-cli/settings.json ยังไม่ได้ตั้ง "
-            '"modelProvider": "gemini" เพิ่มค่าดังกล่าวเพื่อใช้ API key หรือล็อกอิน Google OAuth ที่ /agy'
+        "checklist.item.claude.ignoredClaudeKey": (
+            "มีการตั้งค่า ANTHROPIC_AUTH_TOKEN แต่ ~/.claude/claude-cli/settings.json ยังไม่ได้ตั้ง "
+            '"modelProvider": "claude" เพิ่มค่าดังกล่าวเพื่อใช้ API key หรือล็อกอิน Google OAuth ที่ /claude'
         ),
-        "checklist.item.agy.adcMissing": (
-            "เปิดใช้งาน AGY_ADC_AUTH=true แล้ว แต่ไม่พบไฟล์ข้อมูลรับรอง ADC ที่ถูกต้อง "
+        "checklist.item.claude.adcMissing": (
+            "เปิดใช้งาน CLAUDE_ADC_AUTH=true แล้ว แต่ไม่พบไฟล์ข้อมูลรับรอง ADC ที่ถูกต้อง "
             "กรุณาเตรียมไฟล์ JSON ที่ GOOGLE_APPLICATION_CREDENTIALS หรือ ~/.config/gcloud/application_default_credentials.json"
         ),
-        "checklist.item.agy.permWarn": (
-            "คำแนะนำ: สิทธิ์ไฟล์โทเคนเปิดกว้างเกินไป ควรรัน chmod 600 ~/.gemini/antigravity-cli/antigravity-oauth-token"
+        "checklist.item.claude.permWarn": (
+            "คำแนะนำ: สิทธิ์ไฟล์โทเคนเปิดกว้างเกินไป ควรรัน chmod 600 ~/.claude/claude-cli/claude-oauth-token"
         ),
-        "checklist.item.agy.mismatchWarn": (
-            'คำแนะนำ: ระบบจะไม่ใช้ GEMINI_API_KEY จนกว่า settings.json จะตั้ง "modelProvider": "gemini"'
+        "checklist.item.claude.mismatchWarn": (
+            'คำแนะนำ: ระบบจะไม่ใช้ ANTHROPIC_AUTH_TOKEN จนกว่า settings.json จะตั้ง "modelProvider": "claude"'
         ),
         "checklist.item.postgres.name": "ฐานข้อมูล PostgreSQL",
         "checklist.item.postgres.ok": (
@@ -595,7 +595,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "แนะนำให้บันทึกลงไฟล์ถาวรใน /shell"
         ),
         "checklist.item.git.placeholder": (
-            "กำลังใช้ค่าเริ่มต้นชั่วคราว (HolyGravity User) ตั้งชื่อและอีเมลจริงของคุณในไฟล์ Git config ถาวร "
+            "กำลังใช้ค่าเริ่มต้นชั่วคราว (HolyClauder User) ตั้งชื่อและอีเมลจริงของคุณในไฟล์ Git config ถาวร "
             "เพื่อให้คงอยู่หลังสร้างคอนเทนเนอร์ใหม่"
         ),
         "checklist.item.git.missing": (
@@ -629,9 +629,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "apps.refreshing": "กำลังรีเฟรช...",
         "apps.emptyTitle": "ยังไม่พบเว็บแอปที่กำลังรันอยู่",
         "apps.emptyBody": (
-            "สั่งให้ agy รัน dev server หรือแอป Docker แล้วลิงก์ดูตัวอย่างสดและสตูดิโอจะแสดงที่นี่"
+            "สั่งให้ claude รัน dev server หรือแอป Docker แล้วลิงก์ดูตัวอย่างสดและสตูดิโอจะแสดงที่นี่"
         ),
-        "apps.startAgy": "เริ่มคุยกับ AI (/agy)",
+        "apps.startAgy": "เริ่มคุยกับ AI (/claude)",
         "apps.emptyAction": "เปิดสตูดิโอ",
         "apps.studio": "สตูดิโอ",
         "apps.preview": "ดูตัวอย่าง",
@@ -645,7 +645,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "projects.badgeReady": "/workspace",
         "projects.emptyTitle": "โปรเจกต์และจุดเซฟของคุณจะแสดงที่นี่",
         "projects.emptyBody": (
-            "เริ่มสร้างโปรเจกต์ใน /workspace ด้วย agy หรือเทอร์มินัล หรืออัปโหลดไฟล์ผ่านหน้าจัดการไฟล์"
+            "เริ่มสร้างโปรเจกต์ใน /workspace ด้วย claude หรือเทอร์มินัล หรืออัปโหลดไฟล์ผ่านหน้าจัดการไฟล์"
         ),
         "projects.browseFiles": "เปิดหน้าไฟล์",
         "projects.openFiles": "ไฟล์",
@@ -800,7 +800,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "files.errorNetwork": "เกิดข้อผิดพลาดเครือข่าย กรุณาลองใหม่",
         "studio.agentPaneAria": "เทอร์มินัลเอเจนต์",
         "studio.previewPaneAria": "หน้าต่างดูตัวอย่างแอปสด",
-        "studio.agentFrameTitle": "เอเจนต์ Antigravity (agy)",
+        "studio.agentFrameTitle": "เอเจนต์ Claude Code (claude)",
         "studio.previewFrameTitle": "ดูตัวอย่างแอปพลิเคชันแบบสด",
         "studio.splitterAria": "ปรับขนาดหน้าต่างเอเจนต์และดูตัวอย่างสด",
         "studio.mobileTabsAria": "สลับระหว่างหน้าต่างเอเจนต์และดูตัวอย่าง",
@@ -827,7 +827,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "studio.openDirectTitle": "เปิดตรงผ่านพอร์ตบนเครื่อง (http://127.0.0.1:<port>) ในแท็บใหม่",
         "studio.emptyTitle": "ยังไม่มีแอปที่กำลังรันให้ดูตัวอย่าง",
         "studio.emptyBody": (
-            "สั่งให้ agy ทางซ้ายช่วยเริ่มรัน dev server แล้วกดรีเฟรช "
+            "สั่งให้ claude ทางซ้ายช่วยเริ่มรัน dev server แล้วกดรีเฟรช "
             "เพื่อดูตัวอย่างแอปแบบสดที่นี่"
         ),
         "studio.emptyRefresh": "รีเฟรชรายการแอป",
@@ -837,10 +837,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
     },
     "zh": {
-        "page.dashboardTitle": "HolyGravity — 仪表盘",
-        "page.filesTitle": "HolyGravity — 文件",
-        "page.studioTitle": "HolyGravity — 工作室",
-        "nav.ariaLabel": "HolyGravity 导航",
+        "page.dashboardTitle": "HolyClauder — 仪表盘",
+        "page.filesTitle": "HolyClauder — 文件",
+        "page.studioTitle": "HolyClauder — 工作室",
+        "nav.ariaLabel": "HolyClauder 导航",
         "nav.home": "主页",
         "nav.agent": "智能体",
         "nav.studio": "工作室",
@@ -868,7 +868,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "文件保存到 /workspace/.uploads/ 并粘贴到终端"
         ),
         "upload.uploading": "正在上传...",
-        "upload.uploadedMedia": "已附加到 agy",
+        "upload.uploadedMedia": "已附加到 claude",
         "upload.uploadedFile": "已插入路径",
         "upload.uploadedShell": "已保存到 /workspace/.uploads/",
         "upload.copyPath": "复制路径",
@@ -885,9 +885,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "upload.errorNetwork": "上传时网络错误",
         "hero.title": "准备好开始 Vibe Coding 了吗？",
         "hero.subtitle": (
-            "向 agy 描述你的应用，实时预览，并可一键撤销错误。"
+            "向 claude 描述你的应用，实时预览，并可一键撤销错误。"
         ),
-        "hero.startCoding": "开始编程 (/agy)",
+        "hero.startCoding": "开始编程 (/claude)",
         "hero.openStudio": "打开分屏工作室 (/studio)",
         "hero.openFiles": "浏览文件",
         "hero.openShell": "打开终端",
@@ -907,11 +907,11 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "checklist.requiredTag": "必需",
         "checklist.optionalTag": "可选",
         "checklist.loadError": "无法加载 /api/status。请点击“重新检查”重试。",
-        "checklist.agyTitle": "Antigravity (agy) — 登录后开始编程",
-        "checklist.agyHint": (
-            "打开 /agy，选择 Google OAuth，打开登录链接，然后粘贴授权码。"
+        "checklist.claudeTitle": "Claude Code (claude) — 登录后开始编程",
+        "checklist.claudeHint": (
+            "打开 /claude，选择 Google OAuth，打开登录链接，然后粘贴授权码。"
         ),
-        "checklist.agyAction": "打开 /agy",
+        "checklist.claudeAction": "打开 /claude",
         "checklist.gitTitle": "Git 身份与终端 — 可选的个人提交作者",
         "checklist.gitHint": (
             "随时打开 /shell 运行命令，或设置你自己的 Git 姓名和邮箱。"
@@ -922,48 +922,48 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "在 pgAdmin 中查看表并运行 SQL 查询，无需暴露额外端口。"
         ),
         "checklist.dbAction": "打开 /database",
-        "checklist.item.agy.name": "Antigravity (agy)",
-        "checklist.item.agy.okOauth": "已通过 Google OAuth 登录。",
-        "checklist.item.agy.okApiKey": "已通过 Gemini API 密钥完成身份验证。",
-        "checklist.item.agy.okAdc": (
+        "checklist.item.claude.name": "Claude Code (claude)",
+        "checklist.item.claude.okOauth": "已通过 Google OAuth 登录。",
+        "checklist.item.claude.okApiKey": "已通过 Claude API 密钥完成身份验证。",
+        "checklist.item.claude.okAdc": (
             "已通过应用默认凭据 (ADC) 完成身份验证。"
         ),
-        "checklist.item.agy.missing": (
-            "尚未登录。打开 /agy，选择 Google OAuth，在浏览器中打开登录链接，"
+        "checklist.item.claude.missing": (
+            "尚未登录。打开 /claude，选择 Google OAuth，在浏览器中打开登录链接，"
             "然后将授权码粘贴回终端。"
         ),
-        "checklist.item.agy.corruptedRace": (
-            'OAuth 令牌已损坏（{"token": null} 竞态）。请勿启动第二个 agy 进程。'
-            "请在 /shell 中删除损坏的令牌，然后重新打开 /agy 再次登录。"
+        "checklist.item.claude.corruptedRace": (
+            'OAuth 令牌已损坏（{"token": null} 竞态）。请勿启动第二个 claude 进程。'
+            "请在 /shell 中删除损坏的令牌，然后重新打开 /claude 再次登录。"
         ),
-        "checklist.item.agy.corrupted": (
+        "checklist.item.claude.corrupted": (
             "OAuth 令牌文件不可读或无效。请在 /shell 中删除损坏的文件，"
-            "然后重新打开 /agy 再次登录。"
+            "然后重新打开 /claude 再次登录。"
         ),
-        "checklist.item.agy.expired": (
-            "短期访问令牌已过期且没有刷新令牌。请打开 /agy 重新登录。"
+        "checklist.item.claude.expired": (
+            "短期访问令牌已过期且没有刷新令牌。请打开 /claude 重新登录。"
         ),
-        "checklist.item.agy.missingGeminiKey": (
-            'settings.json 设置了 modelProvider: "gemini"，但未设置 GEMINI_API_KEY。'
-            "请将 GEMINI_API_KEY 添加到环境变量，或将 settings.json 切回 OAuth。"
+        "checklist.item.claude.missingClaudeKey": (
+            'settings.json 设置了 modelProvider: "claude"，但未设置 ANTHROPIC_AUTH_TOKEN。'
+            "请将 ANTHROPIC_AUTH_TOKEN 添加到环境变量，或将 settings.json 切回 OAuth。"
         ),
-        "checklist.item.agy.ignoredGeminiKey": (
-            "已设置 GEMINI_API_KEY，但 ~/.gemini/antigravity-cli/settings.json 未设置 "
-            '"modelProvider": "gemini"。请添加该设置以使用 API 密钥模式，'
-            "或在 /agy 中通过 Google OAuth 登录。"
+        "checklist.item.claude.ignoredClaudeKey": (
+            "已设置 ANTHROPIC_AUTH_TOKEN，但 ~/.claude/claude-cli/settings.json 未设置 "
+            '"modelProvider": "claude"。请添加该设置以使用 API 密钥模式，'
+            "或在 /claude 中通过 Google OAuth 登录。"
         ),
-        "checklist.item.agy.adcMissing": (
-            "已启用 AGY_ADC_AUTH=true，但 ADC 凭据缺失或无效。请在 "
+        "checklist.item.claude.adcMissing": (
+            "已启用 CLAUDE_ADC_AUTH=true，但 ADC 凭据缺失或无效。请在 "
             "GOOGLE_APPLICATION_CREDENTIALS 或 "
             "~/.config/gcloud/application_default_credentials.json 提供有效的 JSON 文件。"
         ),
-        "checklist.item.agy.permWarn": (
+        "checklist.item.claude.permWarn": (
             "提示：令牌权限过于开放 — 请运行 chmod 600 "
-            "~/.gemini/antigravity-cli/antigravity-oauth-token。"
+            "~/.claude/claude-cli/claude-oauth-token。"
         ),
-        "checklist.item.agy.mismatchWarn": (
-            '提示：除非 settings.json 设置 "modelProvider": "gemini"，'
-            "否则 GEMINI_API_KEY 会被忽略。"
+        "checklist.item.claude.mismatchWarn": (
+            '提示：除非 settings.json 设置 "modelProvider": "claude"，'
+            "否则 ANTHROPIC_AUTH_TOKEN 会被忽略。"
         ),
         "checklist.item.postgres.name": "配套 PostgreSQL",
         "checklist.item.postgres.ok": (
@@ -1005,7 +1005,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "请在 /shell 中将其保存到持久化配置。"
         ),
         "checklist.item.git.placeholder": (
-            "正在使用默认占位身份（HolyGravity User）。请在持久化 Git 配置中"
+            "正在使用默认占位身份（HolyClauder User）。请在持久化 Git 配置中"
             "设置真实姓名和邮箱，以便提交在容器重建后仍然保留。"
         ),
         "checklist.item.git.missing": (
@@ -1040,10 +1040,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "apps.refreshing": "正在刷新...",
         "apps.emptyTitle": "尚未检测到运行中的 Web 应用",
         "apps.emptyBody": (
-            "让 agy 启动开发服务器或 Docker 应用。活跃的 Web 端口会出现在这里，"
+            "让 claude 启动开发服务器或 Docker 应用。活跃的 Web 端口会出现在这里，"
             "并提供一键预览和工作室链接。"
         ),
-        "apps.startAgy": "开始编程 (/agy)",
+        "apps.startAgy": "开始编程 (/claude)",
         "apps.emptyAction": "打开工作室",
         "apps.studio": "工作室",
         "apps.preview": "预览",
@@ -1057,7 +1057,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "projects.badgeReady": "/workspace",
         "projects.emptyTitle": "你的项目和检查点会显示在这里",
         "projects.emptyBody": (
-            "使用 agy 或终端在 /workspace 中创建项目，或通过文件浏览器"
+            "使用 claude 或终端在 /workspace 中创建项目，或通过文件浏览器"
             "上传文件开始构建。"
         ),
         "projects.browseFiles": "打开文件",
@@ -1238,7 +1238,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "files.errorNetwork": "网络错误 — 请重试",
         "studio.agentPaneAria": "智能体终端",
         "studio.previewPaneAria": "应用实时预览",
-        "studio.agentFrameTitle": "Antigravity 智能体 (agy)",
+        "studio.agentFrameTitle": "Claude Code 智能体 (claude)",
         "studio.previewFrameTitle": "应用实时预览",
         "studio.splitterAria": "调整智能体和预览窗格大小",
         "studio.mobileTabsAria": "在智能体和预览之间切换",
@@ -1267,7 +1267,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "studio.emptyTitle": "尚无可预览的运行中应用",
         "studio.emptyBody": (
-            "让左侧的 agy 启动你的开发服务器，然后点击“刷新”在此实时查看你的应用。"
+            "让左侧的 claude 启动你的开发服务器，然后点击“刷新”在此实时查看你的应用。"
         ),
         "studio.emptyRefresh": "刷新应用",
         "studio.emptyDashboard": "返回仪表盘",

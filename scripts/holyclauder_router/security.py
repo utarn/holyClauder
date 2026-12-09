@@ -1,4 +1,4 @@
-"""Shared security contract for the HolyGravity terminal router.
+"""Shared security contract for the HolyClauder terminal router.
 
 This module is intentionally stdlib-only so it can be unit-tested on any host
 and reused uniformly across every terminal router module:
@@ -28,7 +28,7 @@ from urllib.parse import urlsplit
 from .config import DEFAULT_WORKSPACE_ROOT
 
 REQUIRED_CSRF_HEADER = "X-Requested-With"
-REQUIRED_CSRF_VALUE = "holygravity"
+REQUIRED_CSRF_VALUE = "holyclauder"
 ALLOWED_SEC_FETCH_SITES = frozenset({"same-origin", "none"})
 SAFE_HTTP_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
@@ -263,7 +263,7 @@ def validate_mutating_request(request_or_headers: Any) -> None:
     """Enforce the uniform CSRF & same-origin contract for mutating endpoints.
 
     Checks:
-    1. ``X-Requested-With`` must be present and equal ``holygravity``.
+    1. ``X-Requested-With`` must be present and equal ``holyclauder``.
     2. When ``Sec-Fetch-Site`` is present, it must be ``same-origin`` or ``none``.
     3. When ``Origin`` is present, it must be a valid HTTP(S) origin whose host
        and effective port match the request's ``Host`` header.

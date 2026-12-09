@@ -18,12 +18,12 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
-const seedScript = join(repoRoot, 'scripts', 'seed-agy-skills.sh');
-const installScript = join(repoRoot, 'scripts', 'install-agy-skills.sh');
+const seedScript = join(repoRoot, 'scripts', 'seed-claude-skills.sh');
+const installScript = join(repoRoot, 'scripts', 'install-claude-skills.sh');
 const entrypointScript = join(repoRoot, 'scripts', 'entrypoint.sh');
 const dockerfilePath = join(repoRoot, 'Dockerfile');
 
-function makeTempDir(prefix = 'holygravity-skills-test-') {
+function makeTempDir(prefix = 'holyclauder-skills-test-') {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 
@@ -76,12 +76,12 @@ function runSeed(args) {
   };
 }
 
-test('seed-agy-skills.sh seeds an empty mount and preserves helper scripts and sibling refs', () => {
+test('seed-claude-skills.sh seeds an empty mount and preserves helper scripts and sibling refs', () => {
   const root = makeTempDir();
   try {
     const stageDir = join(root, 'stage', 'skills');
     const expected = createFakeStage(stageDir);
-    const destDir = join(root, 'gemini', 'config', 'skills');
+    const destDir = join(root, 'claude', 'config', 'skills');
 
     const res = runSeed(['--stage-dir', stageDir, '--dest-dir', destDir]);
     assert.equal(res.status, 0, res.stderr);
@@ -117,12 +117,12 @@ test('seed-agy-skills.sh seeds an empty mount and preserves helper scripts and s
   }
 });
 
-test('seed-agy-skills.sh is idempotent across repeated runs', () => {
+test('seed-claude-skills.sh is idempotent across repeated runs', () => {
   const root = makeTempDir();
   try {
     const stageDir = join(root, 'stage', 'skills');
     createFakeStage(stageDir);
-    const destDir = join(root, 'gemini', 'config', 'skills');
+    const destDir = join(root, 'claude', 'config', 'skills');
 
     const first = runSeed(['--stage-dir', stageDir, '--dest-dir', destDir]);
     assert.equal(first.status, 0, first.stderr);
@@ -136,21 +136,21 @@ test('seed-agy-skills.sh is idempotent across repeated runs', () => {
   }
 });
 
-test('seed-agy-skills.sh never clobbers user overrides, custom skills, or OAuth tokens', () => {
+test('seed-claude-skills.sh never clobbers user overrides, custom skills, or OAuth tokens', () => {
   const root = makeTempDir();
   try {
     const stageDir = join(root, 'stage', 'skills');
     createFakeStage(stageDir);
 
-    const geminiDir = join(root, 'gemini');
-    const cliDir = join(geminiDir, 'antigravity-cli');
-    const configDir = join(geminiDir, 'config');
+    const claudeDir = join(root, 'claude');
+    const cliDir = join(claudeDir, 'claude-cli');
+    const configDir = join(claudeDir, 'config');
     const destDir = join(configDir, 'skills');
     mkdirSync(cliDir, { recursive: true });
     mkdirSync(destDir, { recursive: true });
 
     // Existing OAuth token (mode 0600) and config.json must never be touched.
-    const tokenPath = join(cliDir, 'antigravity-oauth-token');
+    const tokenPath = join(cliDir, 'claude-oauth-token');
     writeFileSync(tokenPath, 'secret-token-content\n', { mode: 0o600 });
     chmodSync(tokenPath, 0o600);
     const configJsonPath = join(configDir, 'config.json');
@@ -198,15 +198,15 @@ test('seed-agy-skills.sh never clobbers user overrides, custom skills, or OAuth 
   }
 });
 
-test('seed-agy-skills.sh prunes stale managed symlinks and updates moved managed symlinks without deleting user dangling symlinks', () => {
+test('seed-claude-skills.sh prunes stale managed symlinks and updates moved managed symlinks without deleting user dangling symlinks', () => {
   const root = makeTempDir();
   try {
     const stageDir = join(root, 'stage', 'skills');
     createFakeStage(stageDir);
-    const destDir = join(root, 'gemini', 'config', 'skills');
+    const destDir = join(root, 'claude', 'config', 'skills');
     mkdirSync(destDir, { recursive: true });
 
-    // Stale HolyGravity-managed symlink pointing to a removed skill inside stageDir.
+    // Stale HolyClauder-managed symlink pointing to a removed skill inside stageDir.
     symlinkSync(join(stageDir, 'retired-skill'), join(destDir, 'retired-skill'));
     // Managed symlink pointing to an existing but different target inside stageDir.
     symlinkSync(join(stageDir, 'brainstorming'), join(destDir, 'tdd'));
@@ -225,7 +225,7 @@ test('seed-agy-skills.sh prunes stale managed symlinks and updates moved managed
   }
 });
 
-test('seed-agy-skills.sh degrades gracefully on missing stage dir, read-only dest, regular file dest, or self-symlink', () => {
+test('seed-claude-skills.sh degrades gracefully on missing stage dir, read-only dest, regular file dest, or self-symlink', () => {
   const root = makeTempDir();
   try {
     const stageDir = join(root, 'stage', 'skills');
@@ -292,12 +292,12 @@ test('Dockerfile pins both upstream skill repos with full commit SHAs and SHA-25
     );
   }
 
-  assert.match(dockerfile, /COPY scripts\/seed-agy-skills\.sh \/usr\/local\/bin\/seed-agy-skills\.sh/);
-  assert.match(dockerfile, /COPY scripts\/install-agy-skills\.sh \/tmp\/install-agy-skills\.sh/);
-  assert.match(dockerfile, /bash \/tmp\/install-agy-skills\.sh/);
+  assert.match(dockerfile, /COPY scripts\/seed-claude-skills\.sh \/usr\/local\/bin\/seed-claude-skills\.sh/);
+  assert.match(dockerfile, /COPY scripts\/install-claude-skills\.sh \/tmp\/install-claude-skills\.sh/);
+  assert.match(dockerfile, /bash \/tmp\/install-claude-skills\.sh/);
 });
 
-test('entrypoint.sh prepares agent config/skills and CLI config mount dirs and invokes seed-agy-skills.sh', () => {
+test('entrypoint.sh prepares agent config/skills and CLI config mount dirs and invokes seed-claude-skills.sh', () => {
   for (const script of [seedScript, installScript, entrypointScript]) {
     const syntax = spawnSync('bash', ['-n', script], { encoding: 'utf8' });
     assert.equal(syntax.status, 0, `bash -n failed for ${script}: ${syntax.stderr}`);
@@ -317,7 +317,7 @@ test('entrypoint.sh prepares agent config/skills and CLI config mount dirs and i
     'prepare_dir "$GH_CONFIG_DIR"',
     'prepare_dir "$GLAB_CONFIG_DIR"',
     'prepare_dir "$BRIGHTDATA_CONFIG_DIR"',
-    'SEED_SKILLS_SCRIPT="/usr/local/bin/seed-agy-skills.sh"',
+    'SEED_SKILLS_SCRIPT="/usr/local/bin/seed-claude-skills.sh"',
   ]) {
     assert.ok(entrypoint.includes(expectedDir), `entrypoint.sh missing: ${expectedDir}`);
   }

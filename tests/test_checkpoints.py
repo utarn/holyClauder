@@ -1,4 +1,4 @@
-"""Tests for the Git-backed Time Machine checkpoint engine and ``hg-checkpoint`` CLI."""
+"""Tests for the Git-backed Time Machine checkpoint engine and ``hc-checkpoint`` CLI."""
 from __future__ import annotations
 
 import json
@@ -11,13 +11,13 @@ import unittest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = REPO_ROOT / "scripts"
-CLI_PATH = SCRIPTS_DIR / "hg-checkpoint"
+CLI_PATH = SCRIPTS_DIR / "hc-checkpoint"
 
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-import holygravity_router  # noqa: E402
-from holygravity_router.checkpoints import (  # noqa: E402
+import holyclauder_router  # noqa: E402
+from holyclauder_router.checkpoints import (  # noqa: E402
     DEFAULT_BRANCH,
     FALLBACK_COMMITTER_EMAIL,
     FALLBACK_COMMITTER_NAME,
@@ -87,8 +87,8 @@ class TestCheckpointHelpers(unittest.TestCase):
             "is_guarded_secret_path",
         ):
             self.assertTrue(
-                hasattr(holygravity_router, symbol),
-                f"holygravity_router missing export {symbol}",
+                hasattr(holyclauder_router, symbol),
+                f"holyclauder_router missing export {symbol}",
             )
 
     def test_secret_path_classification(self) -> None:
@@ -128,7 +128,7 @@ class TestCheckpointHelpers(unittest.TestCase):
 
 class TestCheckpointCLI(unittest.TestCase):
     def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory(prefix="hg-checkpoint-test-")
+        self._tmp = tempfile.TemporaryDirectory(prefix="hc-checkpoint-test-")
         self.root = Path(self._tmp.name)
         self.home = self.root / "home"
         self.home.mkdir()
@@ -253,7 +253,7 @@ class TestCheckpointCLI(unittest.TestCase):
         (self.project / "nested" / ".env.staging.local").write_text("STG=1\n", encoding="utf-8")
         (self.project / ".env.example").write_text("API_SECRET=\n", encoding="utf-8")
 
-        # Even if user manually ran `git add -f .env` before `hg-checkpoint save`,
+        # Even if user manually ran `git add -f .env` before `hc-checkpoint save`,
         # an uncommitted newly-staged secret must be unstaged and ignored.
         self.assertEqual(
             _run_git(self.project, ["add", "-f", ".env"], env=self.env).returncode,

@@ -19,7 +19,7 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from holygravity_router.apps import (  # noqa: E402
+from holyclauder_router.apps import (  # noqa: E402
     APPS_CACHE_TTL_SECONDS,
     AppsService,
     DetectedApp,
@@ -28,8 +28,8 @@ from holygravity_router.apps import (  # noqa: E402
     parse_docker_containers_json,
     parse_proc_net_tcp,
 )
-from holygravity_router.config import RouterConfig  # noqa: E402
-from holygravity_router.routing import is_apps_api_path  # noqa: E402
+from holyclauder_router.config import RouterConfig  # noqa: E402
+from holyclauder_router.routing import is_apps_api_path  # noqa: E402
 
 try:
     import aiohttp
@@ -98,7 +98,7 @@ class TestInContainerDetector(unittest.TestCase):
     def test_parses_ipv4_ipv6_dual_stack_labels_projects_and_excludes_reserved_and_db_ports(
         self,
     ) -> None:
-        with tempfile.TemporaryDirectory(prefix="hg-proc-test-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="hc-proc-test-") as tmp:
             proc_root = Path(tmp) / "proc"
             (proc_root / "net").mkdir(parents=True)
 
@@ -268,15 +268,15 @@ class TestSiblingDockerDetector(unittest.TestCase):
         self,
     ) -> None:
         containers = [
-            # Excluded: HolyGravity core container itself
+            # Excluded: HolyClauder core container itself
             {
                 "Id": "aaaa11112222333344445555",
-                "Names": ["/holygravity"],
-                "Image": "holygravity:local",
+                "Names": ["/holyclauder"],
+                "Image": "holyclauder:local",
                 "State": "running",
                 "Labels": {
-                    "com.docker.compose.project": "holygravity",
-                    "com.docker.compose.service": "holygravity",
+                    "com.docker.compose.project": "holyclauder",
+                    "com.docker.compose.service": "holyclauder",
                 },
                 "Ports": [
                     {"IP": "127.0.0.1", "PrivatePort": 7681, "PublicPort": 7681, "Type": "tcp"},
@@ -286,11 +286,11 @@ class TestSiblingDockerDetector(unittest.TestCase):
             # Excluded: core postgres
             {
                 "Id": "bbbb11112222333344445555",
-                "Names": ["/holygravity-postgres-1"],
+                "Names": ["/holyclauder-postgres-1"],
                 "Image": "postgres:19.0-trixie",
                 "State": "running",
                 "Labels": {
-                    "com.docker.compose.project": "holygravity",
+                    "com.docker.compose.project": "holyclauder",
                     "com.docker.compose.service": "postgres",
                 },
                 "Ports": [
@@ -300,11 +300,11 @@ class TestSiblingDockerDetector(unittest.TestCase):
             # Excluded: core pgadmin
             {
                 "Id": "cccc11112222333344445555",
-                "Names": ["/holygravity-pgadmin-1"],
+                "Names": ["/holyclauder-pgadmin-1"],
                 "Image": "dpage/pgadmin4:9.12",
                 "State": "running",
                 "Labels": {
-                    "com.docker.compose.project": "holygravity",
+                    "com.docker.compose.project": "holyclauder",
                     "com.docker.compose.service": "pgadmin",
                 },
                 "Ports": [
@@ -352,7 +352,7 @@ class TestSiblingDockerDetector(unittest.TestCase):
                 "NetworkSettings": {
                     "Networks": {
                         "shop_default": {"IPAddress": "172.25.0.4"},
-                        "holygravity-preview": {"IPAddress": "172.26.0.2"},
+                        "holyclauder-preview": {"IPAddress": "172.26.0.2"},
                     }
                 },
                 "Ports": [
@@ -384,7 +384,7 @@ class TestSiblingDockerDetector(unittest.TestCase):
         apps = parse_docker_containers_json(
             containers,
             self_hostname="aaaa11112222",
-            self_container_name="holygravity",
+            self_container_name="holyclauder",
         )
         self.assertEqual(len(apps), 2)
 
@@ -402,7 +402,7 @@ class TestSiblingDockerDetector(unittest.TestCase):
         self.assertEqual(web_app.studio_url, "/studio?port=9000")
         self.assertEqual(web_app.direct_url, "http://127.0.0.1:9000")
         # Internal networks are retained on DetectedApp for #50, not leaked in public dict
-        self.assertEqual(web_app.networks.get("holygravity-preview"), "172.26.0.2")
+        self.assertEqual(web_app.networks.get("holyclauder-preview"), "172.26.0.2")
         self.assertNotIn("networks", web_app.to_public_dict())
 
         dash_app = by_port[9080]
@@ -416,7 +416,7 @@ class TestSiblingDockerDetector(unittest.TestCase):
         self,
     ) -> None:
         async def scenario() -> None:
-            with tempfile.TemporaryDirectory(prefix="hg-dockersock-") as tmp:
+            with tempfile.TemporaryDirectory(prefix="hc-dockersock-") as tmp:
                 # 1. Missing socket -> graceful empty list, status="unmounted"
                 missing = str(Path(tmp) / "does-not-exist.sock")
                 apps_missing, status_missing = await detect_sibling_apps(
@@ -561,7 +561,7 @@ class TestAppsServiceAndHttpApi(unittest.TestCase):
                             private_port=3000,
                             public_port=9000,
                             host_ip="127.0.0.1",
-                            networks={"holygravity-preview": "172.26.0.2"},
+                            networks={"holyclauder-preview": "172.26.0.2"},
                         )
                     ],
                     "ok",
@@ -587,7 +587,7 @@ class TestAppsServiceAndHttpApi(unittest.TestCase):
             self.assertIsNotNone(target)
             assert target is not None
             self.assertEqual(target.private_port, 3000)
-            self.assertEqual(target.networks.get("holygravity-preview"), "172.26.0.2")
+            self.assertEqual(target.networks.get("holyclauder-preview"), "172.26.0.2")
             self.assertEqual(counts, {"container": 1, "sibling": 1})
             self.assertIsNone(await service.find_app_by_port(9999))
 
@@ -681,7 +681,7 @@ class TestAppsServiceAndHttpApi(unittest.TestCase):
                         self.assertEqual(resp.status, 401)
                         self.assertEqual(
                             resp.headers.get("WWW-Authenticate"),
-                            'Basic realm="holygravity"',
+                            'Basic realm="holyclauder"',
                         )
 
                     # Authenticated GET -> 200 JSON, Cache-Control: no-store

@@ -7,14 +7,14 @@ Size: small change
 ## Intent
 
 ttyd-mobile's on-screen keyboard is English-only. Thai users need to type Thai
-in `/shell` and `/agy` from a phone or tablet without an OS-level Thai keyboard.
+in `/shell` and `/claude` from a phone or tablet without an OS-level Thai keyboard.
 Add a switchable Thai (Kedmanee) layout to the same on-screen keyboard while
 leaving the English keyboard unchanged.
 
 ## Goals
 
 - A floating `ไทย` / `EN` button sits next to the existing `⌨` button and works
-  on both `/shell` and `/agy` (they share one frontend).
+  on both `/shell` and `/claude` (they share one frontend).
 - English mode is the upstream ttyd-mobile keyboard, byte-for-byte unchanged.
 - Thai mode shows a full Kedmanee layout: the Thai number row, the three
   Kedmanee letter rows, a one-shot Shift, Bksp (hold to repeat), Space, and
@@ -22,9 +22,9 @@ leaving the English keyboard unchanged.
 - Every key sends through the terminal's normal input path, so Thai arrives at
   the PTY as UTF-8 and the user sees it echoed in xterm.
 - The language choice persists per browser in
-  `localStorage["holygravity.keyboard.lang"]` (`"th"` / `"en"`, default `"en"`).
+  `localStorage["holyclauder.keyboard.lang"]` (`"th"` / `"en"`, default `"en"`).
 - The language toggle composes correctly with the existing keyboard visibility
-  toggle (`holygravity.keyboard`): hiding the keyboard hides whichever layout is
+  toggle (`holyclauder.keyboard`): hiding the keyboard hides whichever layout is
   active, and showing it restores that layout.
 - Switching layout or visibility refits xterm so the terminal does not overlap
   the keyboard.
@@ -115,7 +115,7 @@ Controls: `Shift` (wide, one-shot), `Bksp` (wide, hold to repeat), `Space`,
   English is active, `EN` while Thai is active.
 - The Thai keyboard is appended into `#terminal-container` so it is a sibling
   flex child of the upstream `.keyboard`. CSS hides the inactive one.
-  `html.hg-th-active` hides the upstream keyboard; `html.hg-kb-hidden` still
+  `html.hc-th-active` hides the upstream keyboard; `html.hc-kb-hidden` still
   hides both.
 - Shift toggles the labels of the character keys between their unshifted and
   shifted values via `data-char` / `data-shift` attributes. It releases after
@@ -139,7 +139,7 @@ Controls: `Shift` (wide, one-shot), `Bksp` (wide, hold to repeat), `Space`,
 
 - `taskset -c 0-3 node --test tests/terminal-router-keyboard.test.mjs`.
 - Rebuild the image and run the stack. On touch emulation, toggle to Thai on
-  both `/shell` and `/agy`, type `สวัสดี`, exercise Shift (`ฎ`, `โ`), Bksp
+  both `/shell` and `/claude`, type `สวัสดี`, exercise Shift (`ฎ`, `โ`), Bksp
   repeat, Enter, and Space; reload and confirm the language persists; confirm
   the English layout is unchanged and that `⌨` hides/shows whichever layout is
   active.

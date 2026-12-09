@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# HolyGravity — idempotent Antigravity CLI checkpoint rule seeder
+# HolyClauder — idempotent Claude Code CLI checkpoint rule seeder
 #
-# Writes one global Antigravity CLI rule (default:
-# ~/.gemini/config/rules/holygravity-checkpoints.md) instructing `agy` to
+# Writes one global Claude Code CLI rule (default:
+# ~/.claude/config/rules/holyclauder-checkpoints.md) instructing `claude` to
 # initialize new projects with safe .gitignore defaults and save named
 # checkpoints before risky edits and after working milestones.
 #
@@ -19,15 +19,15 @@
 #     unusable so container startup succeeds.
 #
 # Usage:
-#   seed-agy-checkpoint-rule.sh [--dest-dir DIR] [--owner UID:GID] \
+#   seed-claude-checkpoint-rule.sh [--dest-dir DIR] [--owner UID:GID] \
 #                               [--check-user USER] [--log-prefix PREFIX]
 # ==============================================================================
 set -Eeuo pipefail
 
-RULE_NAME="holygravity-checkpoints.md"
-MARKER="<!-- managed-by: holygravity -->"
-DEST_DIR="${HOME:-/home/dev}/.gemini/config/rules"
-LOG_PREFIX="agy-checkpoint-rule"
+RULE_NAME="holyclauder-checkpoints.md"
+MARKER="<!-- managed-by: holyclauder -->"
+DEST_DIR="${HOME:-/home/dev}/.claude/config/rules"
+LOG_PREFIX="claude-checkpoint-rule"
 OWNER=""
 CHECK_USER=""
 
@@ -110,34 +110,34 @@ fi
 # The heredoc is deliberately quoted: it is static text, so no expansion or
 # command substitution can run against the environment.
 body="$(cat <<'RULE'
-<!-- managed-by: holygravity -->
+<!-- managed-by: holyclauder -->
 # Checkpoints and undo safety
 
-HolyGravity uses standard Git commits inside each project (`/workspace/<project>`) as checkpoints for Time Machine / Undo. Follow these habits so the user can always recover cleanly from mistakes.
+HolyClauder uses standard Git commits inside each project (`/workspace/<project>`) as checkpoints for Time Machine / Undo. Follow these habits so the user can always recover cleanly from mistakes.
 
 ## Initialize new projects safely
 
-- Whenever you create a new project directory under `/workspace/<project>`, initialize checkpoints with `hg-checkpoint init --dir /workspace/<project>` (or save an initial checkpoint with `hg-checkpoint save "Initial setup" --dir /workspace/<project>`).
+- Whenever you create a new project directory under `/workspace/<project>`, initialize checkpoints with `hc-checkpoint init --dir /workspace/<project>` (or save an initial checkpoint with `hc-checkpoint save "Initial setup" --dir /workspace/<project>`).
 - This sets up branch `main` and a safe default `.gitignore` covering `.env`, `.env*.local`, `*.pem`, `*.key`, `node_modules/`, `.venv/`, build outputs, and `.uploads/`.
 
 ## Save named checkpoints around risky changes
 
 - Before multi-file refactors, database or schema migrations, framework upgrades, or destructive edits, save a clear named checkpoint:
-  `hg-checkpoint save "Before <short description>"`
+  `hc-checkpoint save "Before <short description>"`
 - After finishing a working feature or milestone, save a milestone checkpoint:
-  `hg-checkpoint save "<short description>"`
-- Keep checkpoint messages short and written in plain language so the user recognizes them in the Dashboard timeline and `hg-checkpoint list`.
+  `hc-checkpoint save "<short description>"`
+- Keep checkpoint messages short and written in plain language so the user recognizes them in the Dashboard timeline and `hc-checkpoint list`.
 
 ## Prefer non-destructive undo and redo
 
 - Never discard user edits with raw `git reset --hard` or `git clean -fd` unless the user explicitly asks.
-- Use `hg-checkpoint undo` (or `hg-checkpoint undo --to <sha>`) so unsaved work is snapshotted onto `refs/holygravity/undo-backups/*` first and clean restores append a new restore commit without rewriting branch history.
-- Use `hg-checkpoint redo` to recover from an accidental undo and `hg-checkpoint status` to check unsaved changes.
+- Use `hc-checkpoint undo` (or `hc-checkpoint undo --to <sha>`) so unsaved work is snapshotted onto `refs/holyclauder/undo-backups/*` first and clean restores append a new restore commit without rewriting branch history.
+- Use `hc-checkpoint redo` to recover from an accidental undo and `hc-checkpoint status` to check unsaved changes.
 
 ## Never commit secrets
 
 - Keep `.env`, `.env.local`, `.env.*.local`, `*.pem`, and `*.key` out of Git; only commit safe templates such as `.env.example`, `.env.sample`, or `.env.template`.
-- `hg-checkpoint` enforces this secret guardrail automatically before every stage, ensuring untracked secrets are added to `.gitignore` and never committed.
+- `hc-checkpoint` enforces this secret guardrail automatically before every stage, ensuring untracked secrets are added to `.gitignore` and never committed.
 RULE
 )"
 

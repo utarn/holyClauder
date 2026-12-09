@@ -18,4 +18,4 @@ s6-overlay/** text eol=lf
 config/** text eol=lf
 
 # Extensionless executables.
-scripts/holygravity-chromium text eol=lf
+scripts/holyclauder-chromium text eol=lf

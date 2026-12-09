@@ -16,20 +16,20 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from holygravity_router.chrome import (  # noqa: E402
+from holyclauder_router.chrome import (  # noqa: E402
     MISSION_CONTROL_HEIGHT_PX,
     MISSION_CONTROL_MARKER,
     NAV_ITEMS,
     mission_control_css,
     render_mission_control_bar,
 )
-from holygravity_router.config import RouterConfig  # noqa: E402
-from holygravity_router.dashboard import (  # noqa: E402
+from holyclauder_router.config import RouterConfig  # noqa: E402
+from holyclauder_router.dashboard import (  # noqa: E402
     CHECKLIST_COLLAPSE_STORAGE_KEY,
     DASHBOARD_MARKER,
     render_dashboard_html,
 )
-from holygravity_router.i18n import (  # noqa: E402
+from holyclauder_router.i18n import (  # noqa: E402
     KEYBOARD_LANG_STORAGE_KEY,
     THEME_PREFERENCES,
     THEME_STORAGE_KEY,
@@ -65,35 +65,35 @@ class TestDashboardAndChromeRendering(unittest.TestCase):
     def test_dashboard_renders_variant_a_structure_and_slots(self) -> None:
         html = render_dashboard_html()
         self.assertIn("<!doctype html>", html.lower())
-        self.assertIn(f'class="{DASHBOARD_MARKER} hg-dash-main"', html)
+        self.assertIn(f'class="{DASHBOARD_MARKER} hc-dash-main"', html)
         self.assertIn(f'class="{MISSION_CONTROL_MARKER}"', html)
-        self.assertIn('data-hg-active="home"', html)
+        self.assertIn('data-hc-active="home"', html)
         self.assertIn(
-            'class="hg-mc-tab active" href="/" data-hg-nav="home" aria-current="page"',
+            'class="hc-mc-tab active" href="/" data-hc-nav="home" aria-current="page"',
             html,
         )
 
         # Collapsible First-Run Status Checklist slot
-        self.assertIn('id="hg-checklist-slot"', html)
-        self.assertIn('data-hg-slot="checklist"', html)
-        self.assertIn('id="hg-checklist-toggle"', html)
-        self.assertIn('aria-controls="hg-checklist-body"', html)
-        self.assertIn('id="hg-checklist-body"', html)
+        self.assertIn('id="hc-checklist-slot"', html)
+        self.assertIn('data-hc-slot="checklist"', html)
+        self.assertIn('id="hc-checklist-toggle"', html)
+        self.assertIn('aria-controls="hc-checklist-body"', html)
+        self.assertIn('id="hc-checklist-body"', html)
         self.assertIn(CHECKLIST_COLLAPSE_STORAGE_KEY, html)
 
-        # Hero launch actions for /agy and /studio
-        self.assertIn('data-hg-slot="hero"', html)
-        self.assertIn('href="/agy"', html)
+        # Hero launch actions for /claude and /studio
+        self.assertIn('data-hc-slot="hero"', html)
+        self.assertIn('href="/claude"', html)
         self.assertIn('href="/studio"', html)
 
         # Responsive two-column grid with Running Apps and Workspace Projects slots
-        self.assertIn('class="hg-grid"', html)
+        self.assertIn('class="hc-grid"', html)
         self.assertIn("grid-template-columns:repeat(2,minmax(0,1fr))", html)
         self.assertIn("@media (max-width:760px)", html)
-        self.assertIn('id="hg-apps-slot"', html)
-        self.assertIn('data-hg-slot="running-apps"', html)
-        self.assertIn('id="hg-projects-slot"', html)
-        self.assertIn('data-hg-slot="workspace-projects"', html)
+        self.assertIn('id="hc-apps-slot"', html)
+        self.assertIn('data-hc-slot="running-apps"', html)
+        self.assertIn('id="hc-projects-slot"', html)
+        self.assertIn('data-hc-slot="workspace-projects"', html)
 
     def test_mission_control_strip_contains_all_six_routes_and_database_new_tab(
         self,
@@ -101,10 +101,10 @@ class TestDashboardAndChromeRendering(unittest.TestCase):
         self.assertEqual(MISSION_CONTROL_HEIGHT_PX, 40)
         self.assertEqual(
             [item.href for item in NAV_ITEMS],
-            ["/", "/agy", "/studio", "/files", "/shell", "/database"],
+            ["/", "/claude", "/studio", "/files", "/shell", "/database"],
         )
         bar = render_mission_control_bar(active_tab="home")
-        for href in ("/", "/agy", "/studio", "/files", "/shell", "/database"):
+        for href in ("/", "/claude", "/studio", "/files", "/shell", "/database"):
             self.assertIn(f'href="{href}"', bar)
         self.assertRegex(
             bar,
@@ -123,7 +123,7 @@ class TestDashboardAndChromeRendering(unittest.TestCase):
 
         dashboard_html = render_dashboard_html()
         terminal_bar = render_mission_control_bar(
-            active_tab="agy", include_terminal_controls=True
+            active_tab="claude", include_terminal_controls=True
         )
         used_keys = _extract_i18n_keys(dashboard_html) | _extract_i18n_keys(
             terminal_bar
@@ -149,44 +149,44 @@ class TestDashboardAndChromeRendering(unittest.TestCase):
         self.assertEqual(translate("nav.home", "en"), "Home")
         self.assertEqual(translate("nav.home", "th"), "หน้าหลัก")
         self.assertEqual(translate("nav.home", "zh"), "主页")
-        self.assertEqual(UI_LANG_STORAGE_KEY, "holygravity.lang")
-        self.assertEqual(KEYBOARD_LANG_STORAGE_KEY, "holygravity.keyboard.lang")
-        self.assertEqual(THEME_STORAGE_KEY, "holygravity.theme")
+        self.assertEqual(UI_LANG_STORAGE_KEY, "holyclauder.lang")
+        self.assertEqual(KEYBOARD_LANG_STORAGE_KEY, "holyclauder.keyboard.lang")
+        self.assertEqual(THEME_STORAGE_KEY, "holyclauder.theme")
         self.assertEqual(THEME_PREFERENCES, ("system", "light", "dark"))
 
         html = render_dashboard_html()
         self.assertLess(html.index(THEME_STORAGE_KEY), html.index("<style>"))
-        self.assertIn('data-hg-lang-select="1"', html)
-        self.assertIn('data-hg-theme-select="1"', html)
-        self.assertIn("html[data-hg-theme='light']", html)
+        self.assertIn('data-hc-lang-select="1"', html)
+        self.assertIn('data-hc-theme-select="1"', html)
+        self.assertIn("html[data-hc-theme='light']", html)
         self.assertIn('<option value="zh"', html)
 
     def test_terminal_rewriter_injects_bar_on_shell_and_agy_but_not_database(
         self,
     ) -> None:
         sample = b"<html><head><title>ttyd</title></head><body><div id='terminal-container'></div></body></html>"
-        for target, active_tab in (("/shell/", "shell"), ("/agy/", "agy")):
+        for target, active_tab in (("/shell/", "shell"), ("/claude/", "claude")):
             rewritten, removed = terminal_router_html.rewrite_response(
                 "GET", target, sample, "text/html; charset=utf-8", ""
             )
             self.assertFalse(removed)
             text = rewritten.decode("utf-8")
             self.assertIn(f'class="{MISSION_CONTROL_MARKER}"', text)
-            self.assertIn(f'data-hg-active="{active_tab}"', text)
+            self.assertIn(f'data-hc-active="{active_tab}"', text)
             self.assertIn("top:calc(40px + env(safe-area-inset-top,0px))!important", text)
             self.assertIn("height:calc(100% - 40px - env(safe-area-inset-top,0px))!important", text)
             # Keyboard toggle & language buttons live inside the top bar, not position:fixed
             bar_match = re.search(
-                r'<header class="hg-mc-bar"[\s\S]*?</header>', text
+                r'<header class="hc-mc-bar"[\s\S]*?</header>', text
             )
             self.assertIsNotNone(bar_match)
             assert bar_match is not None
-            self.assertIn('class="hg-kb-toggle"', bar_match.group(0))
-            self.assertIn('class="hg-kb-lang"', bar_match.group(0))
-            self.assertIn('data-hg-lang-select', bar_match.group(0))
-            self.assertIn('data-hg-theme-select', bar_match.group(0))
-            self.assertNotIn(".hg-kb-toggle{position:fixed", text)
-            self.assertNotIn(".hg-kb-lang{position:fixed", text)
+            self.assertIn('class="hc-kb-toggle"', bar_match.group(0))
+            self.assertIn('class="hc-kb-lang"', bar_match.group(0))
+            self.assertIn('data-hc-lang-select', bar_match.group(0))
+            self.assertIn('data-hc-theme-select', bar_match.group(0))
+            self.assertNotIn(".hc-kb-toggle{position:fixed", text)
+            self.assertNotIn(".hc-kb-lang{position:fixed", text)
 
         # pgAdmin /database responses must remain untouched
         pgadmin_html = b"<html><head><title>pgAdmin 4</title></head><body><h1>pgAdmin</h1></body></html>"
@@ -230,7 +230,7 @@ class TestRouterHttpIntegration(unittest.TestCase):
             async def agy_handler(request: web.Request) -> web.Response:
                 agy_hits.append(request.raw_path)
                 return web.Response(
-                    text="<html><head><title>agy</title></head><body><div id='terminal-container'>agy-body</div></body></html>",
+                    text="<html><head><title>claude</title></head><body><div id='terminal-container'>claude-body</div></body></html>",
                     content_type="text/html",
                 )
 
@@ -273,7 +273,7 @@ class TestRouterHttpIntegration(unittest.TestCase):
                 cfg = RouterConfig(
                     password=b"test-pass",
                     shell_backend=shell_url,
-                    agy_backend=agy_url,
+                    claude_backend=agy_url,
                     pgadmin_backend=pg_url,
                 )
                 router_app = router_mod.create_app(cfg)
@@ -284,12 +284,12 @@ class TestRouterHttpIntegration(unittest.TestCase):
 
                 async with ClientSession() as client:
                     # 1. Unauthenticated & bad-password requests receive 401 Basic Auth challenge
-                    for path in ("/", "/shell", "/agy", "/database"):
+                    for path in ("/", "/shell", "/claude", "/database"):
                         async with client.get(router_url + path) as resp:
                             self.assertEqual(resp.status, 401, f"{path} unauth")
                             self.assertEqual(
                                 resp.headers.get("WWW-Authenticate"),
-                                'Basic realm="holygravity"',
+                                'Basic realm="holyclauder"',
                             )
                     async with client.get(router_url + "/", headers=bad_headers) as resp:
                         self.assertEqual(resp.status, 401)
@@ -302,10 +302,10 @@ class TestRouterHttpIntegration(unittest.TestCase):
                         )
                         self.assertEqual(resp.headers.get("Cache-Control"), "no-store")
                         body = await resp.text()
-                        self.assertIn(f'class="{DASHBOARD_MARKER} hg-dash-main"', body)
+                        self.assertIn(f'class="{DASHBOARD_MARKER} hc-dash-main"', body)
                         self.assertIn(f'class="{MISSION_CONTROL_MARKER}"', body)
-                        self.assertIn('data-hg-active="home"', body)
-                        self.assertIn('href="/agy"', body)
+                        self.assertIn('data-hc-active="home"', body)
+                        self.assertIn('href="/claude"', body)
                         self.assertIn('href="/studio"', body)
                         self.assertEqual(shell_hits, [])
 
@@ -324,22 +324,22 @@ class TestRouterHttpIntegration(unittest.TestCase):
                         self.assertEqual(resp.status, 200)
                         body = await resp.text()
                         self.assertIn("shell-body", body)
-                        self.assertIn('data-hg-active="shell"', body)
-                        self.assertIn('class="hg-kb-toggle"', body)
-                        self.assertIn('class="hg-kb-lang"', body)
+                        self.assertIn('data-hc-active="shell"', body)
+                        self.assertIn('class="hc-kb-toggle"', body)
+                        self.assertIn('class="hc-kb-lang"', body)
                     self.assertEqual(shell_hits, ["/shell/"])
 
-                    # 5. Authenticated /agy serves agy terminal with Mission Control Strip & bar controls
+                    # 5. Authenticated /claude serves claude terminal with Mission Control Strip & bar controls
                     async with client.get(
-                        router_url + "/agy", headers=auth_headers
+                        router_url + "/claude", headers=auth_headers
                     ) as resp:
                         self.assertEqual(resp.status, 200)
                         body = await resp.text()
-                        self.assertIn("agy-body", body)
-                        self.assertIn('data-hg-active="agy"', body)
-                        self.assertIn('class="hg-kb-toggle"', body)
-                        self.assertIn('class="hg-kb-lang"', body)
-                    self.assertEqual(agy_hits, ["/agy/"])
+                        self.assertIn("claude-body", body)
+                        self.assertIn('data-hc-active="claude"', body)
+                        self.assertIn('class="hc-kb-toggle"', body)
+                        self.assertIn('class="hc-kb-lang"', body)
+                    self.assertEqual(agy_hits, ["/claude/"])
 
                     # 6. Authenticated /database serves pgAdmin markup untouched with X-Script-Name
                     async with client.get(
@@ -349,7 +349,7 @@ class TestRouterHttpIntegration(unittest.TestCase):
                         body = await resp.text()
                         self.assertEqual(body, pgadmin_markup)
                         self.assertNotIn(MISSION_CONTROL_MARKER, body)
-                        self.assertNotIn("hg-kb-toggle", body)
+                        self.assertNotIn("hc-kb-toggle", body)
                     self.assertEqual(pgadmin_hits, [("/database/", "/database")])
 
                     # 7. Unknown route returns 404

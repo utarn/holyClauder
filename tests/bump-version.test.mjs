@@ -23,7 +23,7 @@ const README = [
     '',
     '```text',
     '.',
-    '├── VERSION                    # HolyGravity image and application version (1.0.0)',
+    '├── VERSION                    # HolyClauder image and application version (1.0.0)',
     '└── Dockerfile',
     '```',
     '',
@@ -35,11 +35,11 @@ function fixture({
     readme = README,
     dockerfile,
 } = {}) {
-    const root = mkdtempSync(join(tmpdir(), 'holygravity-bump-'));
+    const root = mkdtempSync(join(tmpdir(), 'holyclauder-bump-'));
     writeFileSync(join(root, 'VERSION'), `${version}\n`, 'utf8');
     writeFileSync(
         join(root, 'Dockerfile'),
-        dockerfile ?? `FROM scratch\nARG HOLYGRAVITY_VERSION=${dockerfileVersion}\nCOPY VERSION /v\n`,
+        dockerfile ?? `FROM scratch\nARG HOLYCLAUDER_VERSION=${dockerfileVersion}\nCOPY VERSION /v\n`,
         'utf8',
     );
     writeFileSync(join(root, 'README.md'), readme, 'utf8');
@@ -95,7 +95,7 @@ test('planBump and applyBump rewrite all four spots', () => {
         applyBump(plan.changes);
 
         assert.equal(read(root, 'VERSION'), '1.1.0\n');
-        assert.match(read(root, 'Dockerfile'), /^ARG HOLYGRAVITY_VERSION=1\.1\.0$/m);
+        assert.match(read(root, 'Dockerfile'), /^ARG HOLYCLAUDER_VERSION=1\.1\.0$/m);
         const readme = read(root, 'README.md');
         assert.match(readme, /\(currently `1\.1\.0`\)/);
         assert.match(readme, /application version \(1\.1\.0\)/);
@@ -111,7 +111,7 @@ test('planBump rewrites a drifted Dockerfile to the new target', () => {
         const plan = planBump({ root, targetInput: 'patch' });
         assert.equal(plan.targetVersion, '2.0.1');
         applyBump(plan.changes);
-        assert.match(read(root, 'Dockerfile'), /^ARG HOLYGRAVITY_VERSION=2\.0\.1$/m);
+        assert.match(read(root, 'Dockerfile'), /^ARG HOLYCLAUDER_VERSION=2\.0\.1$/m);
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
@@ -122,7 +122,7 @@ test('planBump aborts without writing when a pattern is missing', () => {
     try {
         assert.throws(() => planBump({ root, targetInput: 'patch' }), /README\.md/);
         assert.equal(read(root, 'VERSION'), '1.0.0\n');
-        assert.match(read(root, 'Dockerfile'), /HOLYGRAVITY_VERSION=1\.0\.0/);
+        assert.match(read(root, 'Dockerfile'), /HOLYCLAUDER_VERSION=1\.0\.0/);
         assert.equal(read(root, 'README.md'), 'no version here\n');
     } finally {
         rmSync(root, { recursive: true, force: true });
@@ -143,16 +143,16 @@ test('planBump aborts without writing when the Dockerfile declares the ARG twice
     const root = fixture({
         dockerfile: [
             'FROM scratch',
-            'ARG HOLYGRAVITY_VERSION=1.0.0',
+            'ARG HOLYCLAUDER_VERSION=1.0.0',
             'FROM scratch',
-            'ARG HOLYGRAVITY_VERSION=1.0.0',
+            'ARG HOLYCLAUDER_VERSION=1.0.0',
             '',
         ].join('\n'),
     });
     try {
         assert.throws(() => planBump({ root, targetInput: 'patch' }), /Dockerfile/);
         assert.equal(read(root, 'VERSION'), '1.0.0\n');
-        assert.match(read(root, 'Dockerfile'), /ARG HOLYGRAVITY_VERSION=1\.0\.0/);
+        assert.match(read(root, 'Dockerfile'), /ARG HOLYCLAUDER_VERSION=1\.0\.0/);
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
@@ -171,7 +171,7 @@ test('planBump aborts without writing when VERSION is missing', () => {
 
 test('planBump aborts when only one README mention is present', () => {
     const root = fixture({
-        readme: '├── VERSION                    # HolyGravity image and application version (1.0.0)\n',
+        readme: '├── VERSION                    # HolyClauder image and application version (1.0.0)\n',
     });
     try {
         assert.throws(() => planBump({ root, targetInput: 'patch' }), /README\.md/);
@@ -197,7 +197,7 @@ test('--dry-run reports without writing', () => {
         assert.match(result.stdout, /1\.0\.0 -> 1\.0\.1/);
         assert.match(result.stdout, /would update VERSION/);
         assert.equal(read(root, 'VERSION'), '1.0.0\n');
-        assert.match(read(root, 'Dockerfile'), /HOLYGRAVITY_VERSION=1\.0\.0/);
+        assert.match(read(root, 'Dockerfile'), /HOLYCLAUDER_VERSION=1\.0\.0/);
     } finally {
         rmSync(root, { recursive: true, force: true });
     }

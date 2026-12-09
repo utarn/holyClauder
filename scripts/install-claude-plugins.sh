@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# HolyGravity — install and verify pinned Antigravity CLI skills
+# HolyClauder — install and verify pinned Claude Code CLI skills
 #
 # Downloads checksum-verified source archives of:
 #   1. https://github.com/utarn/engineer-skills
@@ -8,8 +8,8 @@
 #
 # Stages every skill directory (preserving SKILL.md and all supporting scripts,
 # references, prompts, templates, and metadata) into an image-owned flat
-# directory (/usr/local/share/holygravity/skills) so cross-skill relative
-# references resolve cleanly, pre-seeds /home/dev/.gemini/config/skills for
+# directory (/usr/local/share/holyclauder/skills) so cross-skill relative
+# references resolve cleanly, pre-seeds /home/dev/.claude/config/skills for
 # runs without a bind mount, and validates every staged SKILL.md frontmatter
 # at build time.
 #
@@ -26,22 +26,22 @@ set -Eeuo pipefail
 : "${SUPERPOWERS_COMMIT:?SUPERPOWERS_COMMIT is required}"
 : "${SUPERPOWERS_SHA256:?SUPERPOWERS_SHA256 is required}"
 
-DOWNLOAD_SCRIPT="${HOLYGRAVITY_DOWNLOAD_SCRIPT:-/usr/local/bin/download.sh}"
+DOWNLOAD_SCRIPT="${HOLYCLAUDER_DOWNLOAD_SCRIPT:-/usr/local/bin/download.sh}"
 if [ ! -x "$DOWNLOAD_SCRIPT" ]; then
   DOWNLOAD_SCRIPT="$(command -v download.sh || true)"
 fi
 [ -n "$DOWNLOAD_SCRIPT" ] && [ -x "$DOWNLOAD_SCRIPT" ] || {
-  echo "[agy-skills] ERROR: download.sh not found; set HOLYGRAVITY_DOWNLOAD_SCRIPT" >&2
+  echo "[claude-skills] ERROR: download.sh not found; set HOLYCLAUDER_DOWNLOAD_SCRIPT" >&2
   exit 1
 }
 
-STAGE_DIR="${HOLYGRAVITY_SKILLS_STAGE_DIR:-/usr/local/share/holygravity/skills}"
-MANIFEST_PATH="${HOLYGRAVITY_SKILLS_MANIFEST:-/usr/local/share/holygravity/skills-manifest.json}"
-SEED_SCRIPT="${HOLYGRAVITY_SEED_SCRIPT:-/usr/local/bin/seed-agy-skills.sh}"
-DEV_HOME="${HOLYGRAVITY_DEV_HOME:-/home/dev}"
-DEV_USER="${HOLYGRAVITY_DEV_USER:-dev}"
+STAGE_DIR="${HOLYCLAUDER_SKILLS_STAGE_DIR:-/usr/local/share/holyclauder/skills}"
+MANIFEST_PATH="${HOLYCLAUDER_SKILLS_MANIFEST:-/usr/local/share/holyclauder/skills-manifest.json}"
+SEED_SCRIPT="${HOLYCLAUDER_SEED_SCRIPT:-/usr/local/bin/seed-claude-skills.sh}"
+DEV_HOME="${HOLYCLAUDER_DEV_HOME:-/home/dev}"
+DEV_USER="${HOLYCLAUDER_DEV_USER:-dev}"
 
-TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/holygravity-skills.XXXXXX")"
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/holyclauder-skills.XXXXXX")"
 # shellcheck disable=SC2329  # invoked via EXIT trap
 cleanup() {
     rm -rf "$TMP_DIR"
@@ -56,7 +56,7 @@ stage_repo_skills() {
     local count=0
 
     [ -d "$skills_root" ] || {
-        echo "[agy-skills] ERROR: ${label} skills directory missing at ${skills_root}" >&2
+        echo "[claude-skills] ERROR: ${label} skills directory missing at ${skills_root}" >&2
         exit 1
     }
 
@@ -66,7 +66,7 @@ stage_repo_skills() {
         name="$(basename "$src")"
         dst="${STAGE_DIR}/${name}"
         if [ -e "$dst" ]; then
-            echo "[agy-skills] ERROR: skill name collision for '${name}' while staging ${label}" >&2
+            echo "[claude-skills] ERROR: skill name collision for '${name}' while staging ${label}" >&2
             exit 1
         fi
         cp -a "$src" "$dst"
@@ -75,13 +75,13 @@ stage_repo_skills() {
     done < <(find "$skills_root" -name SKILL.md -not -path '*/node_modules/*' -not -path '*/deprecated/*' -print0 | LC_ALL=C sort -z)
 
     if [ "$count" -eq 0 ]; then
-        echo "[agy-skills] ERROR: found 0 skills in ${label}" >&2
+        echo "[claude-skills] ERROR: found 0 skills in ${label}" >&2
         exit 1
     fi
-    printf '[agy-skills] staged %s skill(s) from %s\n' "$count" "$label"
+    printf '[claude-skills] staged %s skill(s) from %s\n' "$count" "$label"
 }
 
-echo "[agy-skills] fetching pinned skill archives in parallel"
+echo "[claude-skills] fetching pinned skill archives in parallel"
 {
     printf '%s %s %s\n' \
         "https://github.com/utarn/engineer-skills/archive/${ENGINEER_SKILLS_COMMIT}.tar.gz" \
@@ -90,7 +90,7 @@ echo "[agy-skills] fetching pinned skill archives in parallel"
         "https://github.com/obra/superpowers/archive/${SUPERPOWERS_COMMIT}.tar.gz" \
         "$SUPERPOWERS_SHA256" "${TMP_DIR}/superpowers.tar.gz"
 } | "$DOWNLOAD_SCRIPT" --parallel
-printf '[agy-skills] fetched engineer-skills %s and superpowers %s\n' \
+printf '[claude-skills] fetched engineer-skills %s and superpowers %s\n' \
     "$ENGINEER_SKILLS_VERSION" "$SUPERPOWERS_VERSION"
 
 mkdir -p "${TMP_DIR}/engineer-skills" "${TMP_DIR}/superpowers"
@@ -100,13 +100,13 @@ tar -xzf "${TMP_DIR}/superpowers.tar.gz" -C "${TMP_DIR}/superpowers" --strip-com
 # Verify extracted manifest versions match the pinned ARGs.
 es_manifest_ver="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["version"])' "${TMP_DIR}/engineer-skills/.claude-plugin/plugin.json")"
 test "$es_manifest_ver" = "$ENGINEER_SKILLS_VERSION" || {
-    echo "[agy-skills] ERROR: engineer-skills version mismatch: expected ${ENGINEER_SKILLS_VERSION}, got ${es_manifest_ver}" >&2
+    echo "[claude-skills] ERROR: engineer-skills version mismatch: expected ${ENGINEER_SKILLS_VERSION}, got ${es_manifest_ver}" >&2
     exit 1
 }
 
-sp_manifest_ver="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["version"])' "${TMP_DIR}/superpowers/.antigravity-plugin/plugin.json")"
+sp_manifest_ver="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["version"])' "${TMP_DIR}/superpowers/.claude-plugin/plugin.json")"
 test "$sp_manifest_ver" = "$SUPERPOWERS_VERSION" || {
-    echo "[agy-skills] ERROR: superpowers version mismatch: expected ${SUPERPOWERS_VERSION}, got ${sp_manifest_ver}" >&2
+    echo "[claude-skills] ERROR: superpowers version mismatch: expected ${SUPERPOWERS_VERSION}, got ${sp_manifest_ver}" >&2
     exit 1
 }
 
@@ -178,15 +178,15 @@ manifest = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
 skill_dirs = sorted(p for p in stage_dir.iterdir() if p.is_dir())
 expected_total = manifest["total_skills"]
 if len(skill_dirs) != expected_total:
-    raise SystemExit(f"[agy-skills] ERROR: staged {len(skill_dirs)} dirs, manifest expects {expected_total}")
+    raise SystemExit(f"[claude-skills] ERROR: staged {len(skill_dirs)} dirs, manifest expects {expected_total}")
 
 sources = {s["repo"]: s for s in manifest["sources"]}
 es_count = sources["https://github.com/utarn/engineer-skills"]["skill_count"]
 sp_count = sources["https://github.com/obra/superpowers"]["skill_count"]
 if es_count < 50:
-    raise SystemExit(f"[agy-skills] ERROR: unexpected engineer-skills count: {es_count}")
+    raise SystemExit(f"[claude-skills] ERROR: unexpected engineer-skills count: {es_count}")
 if sp_count < 14:
-    raise SystemExit(f"[agy-skills] ERROR: unexpected superpowers count: {sp_count}")
+    raise SystemExit(f"[claude-skills] ERROR: unexpected superpowers count: {sp_count}")
 
 required_skills = [
     # utarn/engineer-skills
@@ -211,7 +211,7 @@ required_skills = [
 present = {p.name for p in skill_dirs}
 missing = [name for name in required_skills if name not in present]
 if missing:
-    raise SystemExit(f"[agy-skills] ERROR: missing expected skills: {missing}")
+    raise SystemExit(f"[claude-skills] ERROR: missing expected skills: {missing}")
 
 errors = []
 for skill_dir in skill_dirs:
@@ -232,7 +232,7 @@ for skill_dir in skill_dirs:
 
 # Verify bundled helper files and executable scripts survived staging intact.
 required_files = [
-    ("using-superpowers/references/antigravity-tools.md", False),
+    ("using-superpowers/references/claude-tools.md", False),
     ("brainstorming/scripts/start-server.sh", True),
     ("executing-plans/scripts/task-start", True),
     ("executing-plans/scripts/task-done", True),
@@ -249,28 +249,28 @@ for rel_path, must_exec in required_files:
 
 if errors:
     for err in errors:
-        print(f"[agy-skills] ERROR: {err}", file=sys.stderr)
+        print(f"[claude-skills] ERROR: {err}", file=sys.stderr)
     sys.exit(1)
 
 print(
-    f"[agy-skills] validated {len(skill_dirs)} skills "
+    f"[claude-skills] validated {len(skill_dirs)} skills "
     f"(engineer-skills={es_count}, superpowers={sp_count}) and helper files"
 )
 PY
 
-# Pre-seed DEV_HOME/.gemini/config/skills at build time so skills are present
-# even if the container runs without a bind mount on /home/dev/.gemini.
+# Pre-seed DEV_HOME/.claude/config/skills at build time so skills are present
+# even if the container runs without a bind mount on /home/dev/.claude.
 if [ -d "$DEV_HOME" ]; then
-    mkdir -p "${DEV_HOME}/.gemini/config/skills"
+    mkdir -p "${DEV_HOME}/.claude/config/skills"
     seed_args=(
         --stage-dir "$STAGE_DIR"
-        --dest-dir "${DEV_HOME}/.gemini/config/skills"
-        --log-prefix "agy-skills"
+        --dest-dir "${DEV_HOME}/.claude/config/skills"
+        --log-prefix "claude-skills"
     )
     if [ "$(id -u)" -eq 0 ] && id "$DEV_USER" >/dev/null 2>&1; then
         dev_uid="$(id -u "$DEV_USER")"
         dev_gid="$(id -g "$DEV_USER")"
-        chown "${dev_uid}:${dev_gid}" "${DEV_HOME}/.gemini" "${DEV_HOME}/.gemini/config" "${DEV_HOME}/.gemini/config/skills"
+        chown "${dev_uid}:${dev_gid}" "${DEV_HOME}/.claude" "${DEV_HOME}/.claude/config" "${DEV_HOME}/.claude/config/skills"
         seed_args+=(--owner "${dev_uid}:${dev_gid}" --check-user "$DEV_USER")
     fi
     bash "$SEED_SCRIPT" "${seed_args[@]}"
@@ -280,14 +280,14 @@ if [ -d "$DEV_HOME" ]; then
         # shellcheck disable=SC2016  # $HOME and $f are intentionally expanded by the dev subshell
         runuser -u "$DEV_USER" -- env HOME="$DEV_HOME" bash -ec '
             count=0
-            for f in "$HOME"/.gemini/config/skills/*/SKILL.md; do
+            for f in "$HOME"/.claude/config/skills/*/SKILL.md; do
                 test -r "$f"
                 count=$((count + 1))
             done
             test "$count" -ge 68
-            printf "[agy-skills] verified dev user can read %s pre-seeded SKILL.md files\n" "$count"
+            printf "[claude-skills] verified dev user can read %s pre-seeded SKILL.md files\n" "$count"
         '
     fi
 fi
 
-echo "[agy-skills] complete: engineer-skills ${ENGINEER_SKILLS_VERSION} + superpowers ${SUPERPOWERS_VERSION}"
+echo "[claude-skills] complete: engineer-skills ${ENGINEER_SKILLS_VERSION} + superpowers ${SUPERPOWERS_VERSION}"

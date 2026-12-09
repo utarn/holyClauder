@@ -21,7 +21,7 @@ function getDashboardHtml() {
     [
       'import json, sys',
       'sys.path.insert(0, "scripts")',
-      'from holygravity_router.dashboard import render_dashboard_html',
+      'from holyclauder_router.dashboard import render_dashboard_html',
       'json.dump({"html": render_dashboard_html()}, sys.stdout)',
     ].join('\n'),
   );
@@ -270,14 +270,14 @@ function createStorage(initial = {}) {
 }
 
 function setLang(page, lang) {
-  const select = page.document.querySelector('[data-hg-lang-select]');
+  const select = page.document.querySelector('[data-hc-lang-select]');
   assert.ok(select, 'language select should be present');
   select.value = lang;
   select.dispatch('change');
 }
 
 function setTheme(page, pref) {
-  const select = page.document.querySelector('[data-hg-theme-select]');
+  const select = page.document.querySelector('[data-hc-theme-select]');
   assert.ok(select, 'theme select should be present');
   select.value = pref;
   select.dispatch('change');
@@ -378,10 +378,10 @@ function mountPage(
   };
 }
 
-test('every script block on /, /agy/, and /shell/ parses as valid JavaScript', () => {
+test('every script block on /, /claude/, and /shell/ parses as valid JavaScript', () => {
   for (const [label, html] of [
     ['/', getDashboardHtml()],
-    ['/agy/', getTerminalHtml('/agy/')],
+    ['/claude/', getTerminalHtml('/claude/')],
     ['/shell/', getTerminalHtml('/shell/')],
   ]) {
     const scripts = extractScripts(html);
@@ -401,15 +401,15 @@ test('Dashboard language select switches EN/TH/ZH chrome & copy and persists acr
   assert.equal(first.document.querySelector('[data-i18n="hero.title"]').textContent, 'Ready to vibe code?');
   assert.equal(first.document.querySelector('[data-i18n="nav.home"]').textContent, 'Home');
   assert.equal(first.document.querySelector('[data-i18n="nav.database"]').textContent, 'Database');
-  const langSelect = first.document.querySelector('[data-hg-lang-select]');
+  const langSelect = first.document.querySelector('[data-hc-lang-select]');
   assert.equal(langSelect.value, 'en');
   assert.equal(langSelect.querySelectorAll('option').length, 3);
 
   // Switch EN -> TH
   setLang(first, 'th');
   assert.equal(first.document.documentElement.lang, 'th');
-  assert.equal(storage.getItem('holygravity.lang'), 'th');
-  assert.equal(storage.getItem('holygravity.keyboard.lang'), null);
+  assert.equal(storage.getItem('holyclauder.lang'), 'th');
+  assert.equal(storage.getItem('holyclauder.keyboard.lang'), null);
   assert.equal(
     first.document.querySelector('[data-i18n="hero.title"]').textContent,
     'พร้อมเริ่ม Vibe Code แล้วหรือยัง?',
@@ -430,12 +430,12 @@ test('Dashboard language select switches EN/TH/ZH chrome & copy and persists acr
   const reloaded = mountPage(dashboardHtml, { pathname: '/', storage });
   assert.equal(reloaded.document.documentElement.lang, 'th');
   assert.equal(reloaded.document.querySelector('[data-i18n="nav.home"]').textContent, 'หน้าหลัก');
-  assert.equal(reloaded.document.querySelector('[data-hg-lang-select]').value, 'th');
+  assert.equal(reloaded.document.querySelector('[data-hc-lang-select]').value, 'th');
 
   // Switch TH -> ZH and verify Chinese copy
   setLang(reloaded, 'zh');
   assert.equal(reloaded.document.documentElement.lang, 'zh');
-  assert.equal(storage.getItem('holygravity.lang'), 'zh');
+  assert.equal(storage.getItem('holyclauder.lang'), 'zh');
   assert.equal(
     reloaded.document.querySelector('[data-i18n="hero.title"]').textContent,
     '准备好开始 Vibe Coding 了吗？',
@@ -452,62 +452,62 @@ test('Dashboard language select switches EN/TH/ZH chrome & copy and persists acr
   const zhReload = mountPage(dashboardHtml, { pathname: '/', storage });
   assert.equal(zhReload.document.documentElement.lang, 'zh');
   assert.equal(zhReload.document.querySelector('[data-i18n="nav.home"]').textContent, '主页');
-  assert.equal(zhReload.document.querySelector('[data-hg-lang-select]').value, 'zh');
+  assert.equal(zhReload.document.querySelector('[data-hc-lang-select]').value, 'zh');
   setLang(zhReload, 'en');
   assert.equal(zhReload.document.documentElement.lang, 'en');
-  assert.equal(storage.getItem('holygravity.lang'), 'en');
+  assert.equal(storage.getItem('holyclauder.lang'), 'en');
   assert.equal(zhReload.document.querySelector('[data-i18n="nav.home"]').textContent, 'Home');
 });
 
-test('language select stays coordinated across Dashboard, /agy/, and /shell/ while keyboard layout stays independent', () => {
+test('language select stays coordinated across Dashboard, /claude/, and /shell/ while keyboard layout stays independent', () => {
   const dashboardHtml = getDashboardHtml();
-  const agyHtml = getTerminalHtml('/agy/');
+  const agyHtml = getTerminalHtml('/claude/');
   const shellHtml = getTerminalHtml('/shell/');
   const storage = createStorage();
 
   // Start on Dashboard and switch to Thai
   const dash = mountPage(dashboardHtml, { pathname: '/', storage });
   setLang(dash, 'th');
-  assert.equal(storage.getItem('holygravity.lang'), 'th');
+  assert.equal(storage.getItem('holyclauder.lang'), 'th');
 
-  // Open /agy/ on desktop (fine pointer): Thai UI, Thai keyboard layout defaulted from UI, keyboard hidden
-  const agy = mountPage(agyHtml, { pathname: '/agy', storage, finePointer: true });
-  assert.equal(agy.document.documentElement.classList.contains('hg-th-active'), true);
-  assert.equal(agy.document.documentElement.classList.contains('hg-kb-hidden'), true);
-  assert.equal(agy.document.querySelector('[data-i18n="nav.agent"]').textContent, 'เอเจนต์');
-  assert.equal(agy.document.querySelector('.hg-kb-lang').textContent, 'EN');
-  assert.ok(agy.fitCount > 0, 'terminal should refit on init');
+  // Open /claude/ on desktop (fine pointer): Thai UI, Thai keyboard layout defaulted from UI, keyboard hidden
+  const claude = mountPage(agyHtml, { pathname: '/claude', storage, finePointer: true });
+  assert.equal(claude.document.documentElement.classList.contains('hc-th-active'), true);
+  assert.equal(claude.document.documentElement.classList.contains('hc-kb-hidden'), true);
+  assert.equal(claude.document.querySelector('[data-i18n="nav.agent"]').textContent, 'เอเจนต์');
+  assert.equal(claude.document.querySelector('.hc-kb-lang').textContent, 'EN');
+  assert.ok(claude.fitCount > 0, 'terminal should refit on init');
 
   // Show keyboard independently without changing language
-  agy.document.querySelector('.hg-kb-toggle').dispatch('click');
-  assert.equal(agy.document.documentElement.classList.contains('hg-kb-hidden'), false);
-  assert.equal(agy.document.documentElement.classList.contains('hg-th-active'), true);
-  assert.equal(storage.getItem('holygravity.keyboard'), 'shown');
+  claude.document.querySelector('.hc-kb-toggle').dispatch('click');
+  assert.equal(claude.document.documentElement.classList.contains('hc-kb-hidden'), false);
+  assert.equal(claude.document.documentElement.classList.contains('hc-th-active'), true);
+  assert.equal(storage.getItem('holyclauder.keyboard'), 'shown');
 
   // Keyboard layout toggle only changes the layout, not the UI language
-  agy.document.querySelector('.hg-kb-lang').dispatch('pointerdown');
-  assert.equal(agy.document.documentElement.classList.contains('hg-th-active'), false);
-  assert.equal(agy.document.documentElement.classList.contains('hg-kb-hidden'), false);
-  assert.equal(agy.document.querySelector('[data-i18n="nav.agent"]').textContent, 'เอเจนต์');
-  assert.equal(agy.document.querySelector('.hg-kb-lang').textContent, 'ไทย');
-  assert.equal(storage.getItem('holygravity.lang'), 'th');
-  assert.equal(storage.getItem('holygravity.keyboard.lang'), 'en');
+  claude.document.querySelector('.hc-kb-lang').dispatch('pointerdown');
+  assert.equal(claude.document.documentElement.classList.contains('hc-th-active'), false);
+  assert.equal(claude.document.documentElement.classList.contains('hc-kb-hidden'), false);
+  assert.equal(claude.document.querySelector('[data-i18n="nav.agent"]').textContent, 'เอเจนต์');
+  assert.equal(claude.document.querySelector('.hc-kb-lang').textContent, 'ไทย');
+  assert.equal(storage.getItem('holyclauder.lang'), 'th');
+  assert.equal(storage.getItem('holyclauder.keyboard.lang'), 'en');
 
   // UI language select switches to EN without resetting the keyboard layout
-  setLang(agy, 'en');
-  assert.equal(agy.document.documentElement.classList.contains('hg-th-active'), false);
-  assert.equal(agy.document.querySelector('[data-i18n="nav.agent"]').textContent, 'Agent');
-  assert.equal(storage.getItem('holygravity.lang'), 'en');
+  setLang(claude, 'en');
+  assert.equal(claude.document.documentElement.classList.contains('hc-th-active'), false);
+  assert.equal(claude.document.querySelector('[data-i18n="nav.agent"]').textContent, 'Agent');
+  assert.equal(storage.getItem('holyclauder.lang'), 'en');
 
   // Navigating to /shell/ reflects EN language AND persisted shown keyboard
   const shell = mountPage(shellHtml, { pathname: '/shell', storage, finePointer: true });
-  assert.equal(shell.document.documentElement.classList.contains('hg-th-active'), false);
-  assert.equal(shell.document.documentElement.classList.contains('hg-kb-hidden'), false);
+  assert.equal(shell.document.documentElement.classList.contains('hc-th-active'), false);
+  assert.equal(shell.document.documentElement.classList.contains('hc-kb-hidden'), false);
   assert.equal(shell.document.querySelector('[data-i18n="nav.shell"]').textContent, 'Shell');
 });
 
-test('legacy holygravity.keyboard.lang preference upgrades seamlessly to shared chrome', () => {
-  const storage = createStorage({ 'holygravity.keyboard.lang': 'th' });
+test('legacy holyclauder.keyboard.lang preference upgrades seamlessly to shared chrome', () => {
+  const storage = createStorage({ 'holyclauder.keyboard.lang': 'th' });
   const dash = mountPage(getDashboardHtml(), { pathname: '/', storage });
   assert.equal(dash.document.documentElement.lang, 'th');
   assert.equal(dash.document.querySelector('[data-i18n="nav.home"]').textContent, 'หน้าหลัก');
@@ -520,19 +520,19 @@ test('legacy holygravity.keyboard.lang preference upgrades seamlessly to shared 
 
 test('Dashboard theme select applies system/light/dark, persists, and bootstraps before paint', () => {
   const html = getDashboardHtml();
-  assert.ok(html.indexOf('holygravity.theme') >= 0);
-  assert.ok(html.indexOf('holygravity.theme') < html.indexOf('<style'));
-  assert.match(html, /html\[data-hg-theme='light'\]/);
+  assert.ok(html.indexOf('holyclauder.theme') >= 0);
+  assert.ok(html.indexOf('holyclauder.theme') < html.indexOf('<style'));
+  assert.match(html, /html\[data-hc-theme='light'\]/);
 
   const storage = createStorage();
   const page = mountPage(html, { pathname: '/', storage });
-  assert.equal(page.document.documentElement.getAttribute('data-hg-theme'), 'dark');
-  assert.equal(page.document.documentElement.getAttribute('data-hg-theme-pref'), 'system');
-  assert.equal(page.document.querySelector('[data-hg-theme-select]').value, 'system');
+  assert.equal(page.document.documentElement.getAttribute('data-hc-theme'), 'dark');
+  assert.equal(page.document.documentElement.getAttribute('data-hc-theme-pref'), 'system');
+  assert.equal(page.document.querySelector('[data-hc-theme-select]').value, 'system');
 
   // Language and theme selects live in the compact settings popover.
-  const settingsButton = page.document.querySelector('[data-hg-settings-toggle]');
-  const settingsPanel = page.document.querySelector('[data-hg-settings-panel]');
+  const settingsButton = page.document.querySelector('[data-hc-settings-toggle]');
+  const settingsPanel = page.document.querySelector('[data-hc-settings-panel]');
   assert.equal(settingsPanel.hidden, true);
   settingsButton.dispatch('click');
   assert.equal(settingsPanel.hidden, false);
@@ -542,17 +542,17 @@ test('Dashboard theme select applies system/light/dark, persists, and bootstraps
   assert.equal(settingsButton.getAttribute('aria-expanded'), 'false');
 
   setTheme(page, 'light');
-  assert.equal(page.document.documentElement.getAttribute('data-hg-theme'), 'light');
-  assert.equal(page.document.documentElement.getAttribute('data-hg-theme-pref'), 'light');
-  assert.equal(storage.getItem('holygravity.theme'), 'light');
+  assert.equal(page.document.documentElement.getAttribute('data-hc-theme'), 'light');
+  assert.equal(page.document.documentElement.getAttribute('data-hc-theme-pref'), 'light');
+  assert.equal(storage.getItem('holyclauder.theme'), 'light');
 
   const reloaded = mountPage(html, { pathname: '/', storage });
-  assert.equal(reloaded.document.documentElement.getAttribute('data-hg-theme'), 'light');
-  assert.equal(reloaded.document.querySelector('[data-hg-theme-select]').value, 'light');
+  assert.equal(reloaded.document.documentElement.getAttribute('data-hc-theme'), 'light');
+  assert.equal(reloaded.document.querySelector('[data-hc-theme-select]').value, 'light');
 
   setTheme(reloaded, 'dark');
-  assert.equal(reloaded.document.documentElement.getAttribute('data-hg-theme'), 'dark');
-  assert.equal(storage.getItem('holygravity.theme'), 'dark');
+  assert.equal(reloaded.document.documentElement.getAttribute('data-hc-theme'), 'dark');
+  assert.equal(storage.getItem('holyclauder.theme'), 'dark');
 
   // system preference resolves to light when the OS prefers light
   const systemLight = mountPage(html, {
@@ -560,12 +560,12 @@ test('Dashboard theme select applies system/light/dark, persists, and bootstraps
     storage: createStorage(),
     prefersLight: true,
   });
-  assert.equal(systemLight.document.documentElement.getAttribute('data-hg-theme'), 'light');
-  assert.equal(systemLight.document.documentElement.getAttribute('data-hg-theme-pref'), 'system');
+  assert.equal(systemLight.document.documentElement.getAttribute('data-hc-theme'), 'light');
+  assert.equal(systemLight.document.documentElement.getAttribute('data-hc-theme-pref'), 'system');
 
   // terminal pages share the same bootstrap and xterm theming hook
-  const terminal = getTerminalHtml('/agy/');
-  assert.match(terminal, /data-hg-theme/);
+  const terminal = getTerminalHtml('/claude/');
+  assert.match(terminal, /data-hc-theme/);
   assert.match(terminal, /prefers-color-scheme: light/);
   assert.match(terminal, /LIGHT_TERM_THEME/);
   assert.match(terminal, /var\(--term-bg\)/);
@@ -576,8 +576,8 @@ test('Dashboard First-Run Status Checklist collapses, updates localized button t
   const storage = createStorage();
 
   const page = mountPage(dashboardHtml, { pathname: '/', storage });
-  const body = page.document.getElementById('hg-checklist-body');
-  const toggle = page.document.getElementById('hg-checklist-toggle');
+  const body = page.document.getElementById('hc-checklist-body');
+  const toggle = page.document.getElementById('hc-checklist-toggle');
 
   assert.equal(body.hidden, false);
   assert.equal(toggle.getAttribute('aria-expanded'), 'true');
@@ -587,7 +587,7 @@ test('Dashboard First-Run Status Checklist collapses, updates localized button t
   assert.equal(body.hidden, true);
   assert.equal(toggle.getAttribute('aria-expanded'), 'false');
   assert.equal(toggle.textContent, 'Show');
-  assert.equal(storage.getItem('holygravity.checklist.collapsed'), '1');
+  assert.equal(storage.getItem('holyclauder.checklist.collapsed'), '1');
 
   // Switching to Thai while collapsed updates toggle label to แสดง
   setLang(page, 'th');
@@ -595,8 +595,8 @@ test('Dashboard First-Run Status Checklist collapses, updates localized button t
 
   // Reloading keeps collapsed state and Thai label
   const reloaded = mountPage(dashboardHtml, { pathname: '/', storage });
-  assert.equal(reloaded.document.getElementById('hg-checklist-body').hidden, true);
-  assert.equal(reloaded.document.getElementById('hg-checklist-toggle').textContent, 'แสดง');
+  assert.equal(reloaded.document.getElementById('hc-checklist-body').hidden, true);
+  assert.equal(reloaded.document.getElementById('hc-checklist-toggle').textContent, 'แสดง');
 });
 
 async function flushMicrotasks() {
@@ -614,12 +614,12 @@ test('Dashboard checklist stays expanded when required checks fail, renders EN/T
     checked_at: '2026-12-07T06:00:00Z',
     required_ready: false,
     checks: {
-      agy: { status: 'corrupted', mode: 'oauth', detail_code: 'token_null_race' },
+      claude: { status: 'corrupted', mode: 'oauth', detail_code: 'token_null_race' },
       postgres: {
         status: 'ok',
         host: 'postgres',
         port: 5432,
-        database: 'holygravity',
+        database: 'holyclauder',
         detail_code: 'pg_accepting',
       },
       gh: {
@@ -631,7 +631,7 @@ test('Dashboard checklist stays expanded when required checks fail, renders EN/T
       },
       git: {
         status: 'placeholder',
-        name: '<img src=x> HolyGravity User',
+        name: '<img src=x> HolyClauder User',
         email: 'mdmt@scigrad.com',
         persisted: true,
         detail_code: 'git_identity_placeholder',
@@ -648,12 +648,12 @@ test('Dashboard checklist stays expanded when required checks fail, renders EN/T
     checked_at: '2026-12-07T06:05:00Z',
     required_ready: true,
     checks: {
-      agy: { status: 'ok', mode: 'oauth', detail_code: 'oauth_configured', permissions_ok: true },
+      claude: { status: 'ok', mode: 'oauth', detail_code: 'oauth_configured', permissions_ok: true },
       postgres: {
         status: 'ok',
         host: 'postgres',
         port: 5432,
-        database: 'holygravity',
+        database: 'holyclauder',
         detail_code: 'pg_accepting',
       },
       gh: {
@@ -697,11 +697,11 @@ test('Dashboard checklist stays expanded when required checks fail, renders EN/T
   const page = mountPage(dashboardHtml, { pathname: '/', storage, fetchImpl });
   await flushMicrotasks();
 
-  const section = page.document.getElementById('hg-checklist-slot');
-  const head = page.document.getElementById('hg-checklist-head');
-  const body = page.document.getElementById('hg-checklist-body');
-  const summary = page.document.getElementById('hg-checklist-summary');
-  const recheck = page.document.getElementById('hg-checklist-recheck');
+  const section = page.document.getElementById('hc-checklist-slot');
+  const head = page.document.getElementById('hc-checklist-head');
+  const body = page.document.getElementById('hc-checklist-body');
+  const summary = page.document.getElementById('hc-checklist-summary');
+  const recheck = page.document.getElementById('hc-checklist-recheck');
 
   // Initial load calls /api/status (without refresh=1) and stays expanded
   assert.deepEqual(
@@ -713,44 +713,44 @@ test('Dashboard checklist stays expanded when required checks fail, renders EN/T
   assert.equal(summary.textContent, 'Setup needed');
 
   // All 5 rows render in order with expected guidance, actions, and XSS-safe metadata
-  const rows = body.querySelectorAll('[data-hg-check]');
+  const rows = body.querySelectorAll('[data-hc-check]');
   assert.deepEqual(
-    rows.map((r) => r.getAttribute('data-hg-check')),
-    ['agy', 'postgres', 'gh', 'git', 'docker'],
+    rows.map((r) => r.getAttribute('data-hc-check')),
+    ['claude', 'postgres', 'gh', 'git', 'docker'],
   );
-  const agyRow = body.querySelector('[data-hg-check="agy"]');
+  const agyRow = body.querySelector('[data-hc-check="claude"]');
   assert.ok(agyRow.textContent.includes('{"token": null}'));
-  assert.ok(agyRow.querySelector('[href="/agy"]'));
+  assert.ok(agyRow.querySelector('[href="/claude"]'));
   assert.ok(agyRow.querySelector('[href="/shell"]'));
 
   // Copy button works for recovery command
-  const agyCopyBtn = agyRow.querySelector('[data-hg-copy-cmd]');
+  const agyCopyBtn = agyRow.querySelector('[data-hc-copy-cmd]');
   assert.equal(
-    agyCopyBtn.getAttribute('data-hg-copy-cmd'),
-    'rm -f ~/.gemini/antigravity-cli/antigravity-oauth-token',
+    agyCopyBtn.getAttribute('data-hc-copy-cmd'),
+    'rm -f ~/.claude/claude-cli/claude-oauth-token',
   );
   agyCopyBtn.dispatch('click');
   await flushMicrotasks();
   assert.deepEqual(page.copiedTexts, [
-    'rm -f ~/.gemini/antigravity-cli/antigravity-oauth-token',
+    'rm -f ~/.claude/claude-cli/claude-oauth-token',
   ]);
   assert.equal(agyCopyBtn.textContent, 'Copied!');
 
   // Git metadata is rendered as plain text (no injected <img> element)
-  const gitRow = body.querySelector('[data-hg-check="git"]');
+  const gitRow = body.querySelector('[data-hc-check="git"]');
   assert.equal(gitRow.querySelector('img'), null);
-  assert.ok(gitRow.textContent.includes('<img src=x> HolyGravity User'));
+  assert.ok(gitRow.textContent.includes('<img src=x> HolyClauder User'));
 
   // Docker unmounted renders cleanly without breaking other checks
-  const dockerRow = body.querySelector('[data-hg-check="docker"]');
-  assert.equal(dockerRow.getAttribute('data-hg-status'), 'unmounted');
+  const dockerRow = body.querySelector('[data-hc-check="docker"]');
+  assert.equal(dockerRow.getAttribute('data-hc-status'), 'unmounted');
   assert.ok(dockerRow.textContent.includes('not mounted'));
 
   // Switch EN -> TH updates all dynamic checklist text immediately
   setLang(page, 'th');
   assert.equal(summary.textContent, 'ต้องตั้งค่าก่อนเริ่ม');
   assert.equal(recheck.textContent, 'ตรวจสอบอีกครั้ง');
-  assert.ok(body.querySelector('[data-hg-check="agy"]').textContent.includes('โทเคน OAuth เสียหาย'));
+  assert.ok(body.querySelector('[data-hc-check="claude"]').textContent.includes('โทเคน OAuth เสียหาย'));
 
   // Now simulate both required services becoming healthy and click Recheck
   currentPayload = allReadyPayload;
@@ -824,26 +824,26 @@ test('Dashboard renders Workspace Project cards with bilingual EN/TH Smart ZIP a
   await flushMicrotasks();
 
   assert.ok(fetchUrls.includes('/api/projects'));
-  const projectsList = page.document.getElementById('hg-projects-list');
-  const cards = projectsList.querySelectorAll('.hg-project-card');
+  const projectsList = page.document.getElementById('hc-projects-list');
+  const cards = projectsList.querySelectorAll('.hc-project-card');
   assert.equal(cards.length, 2, 'only top-level non-hidden directories should render as projects');
-  assert.equal(cards[0].getAttribute('data-hg-project'), 'alpha-app');
-  assert.equal(cards[1].getAttribute('data-hg-project'), '<img src=x>beta');
+  assert.equal(cards[0].getAttribute('data-hc-project'), 'alpha-app');
+  assert.equal(cards[1].getAttribute('data-hc-project'), '<img src=x>beta');
 
   // XSS-safe: no injected <img> elements
   assert.equal(projectsList.querySelector('img'), null);
   assert.ok(cards[1].textContent.includes('<img src=x>beta'));
 
   // Extensibility slots for Issue #48 Time Machine controls exist on each project card
-  assert.ok(cards[0].querySelector('[data-hg-slot="project-checkpoint-status"]'));
-  assert.ok(cards[0].querySelector('[data-hg-slot="project-checkpoint-actions"]'));
+  assert.ok(cards[0].querySelector('[data-hc-slot="project-checkpoint-status"]'));
+  assert.ok(cards[0].querySelector('[data-hc-slot="project-checkpoint-actions"]'));
 
   // Links to /files?path=<project> and /api/files/zip?path=<project>&include_env=0
-  const alphaFiles = cards[0].querySelector('[data-hg-action="open-project-files"]');
-  const alphaZip = cards[0].querySelector('[data-hg-action="download-zip"]');
-  const alphaCheck = cards[0].querySelector('[data-hg-action="toggle-zip-include-env"]');
-  const betaZip = cards[1].querySelector('[data-hg-action="download-zip"]');
-  const betaCheck = cards[1].querySelector('[data-hg-action="toggle-zip-include-env"]');
+  const alphaFiles = cards[0].querySelector('[data-hc-action="open-project-files"]');
+  const alphaZip = cards[0].querySelector('[data-hc-action="download-zip"]');
+  const alphaCheck = cards[0].querySelector('[data-hc-action="toggle-zip-include-env"]');
+  const betaZip = cards[1].querySelector('[data-hc-action="download-zip"]');
+  const betaCheck = cards[1].querySelector('[data-hc-action="toggle-zip-include-env"]');
 
   assert.equal(alphaFiles.getAttribute('href'), '/files?path=alpha-app');
   assert.equal(alphaZip.getAttribute('href'), '/api/files/zip?path=alpha-app&include_env=0');
@@ -865,7 +865,7 @@ test('Dashboard renders Workspace Project cards with bilingual EN/TH Smart ZIP a
 
   // Switching EN -> TH translates card actions while preserving alpha-app's checked state
   setLang(page, 'th');
-  const thCards = projectsList.querySelectorAll('.hg-project-card');
+  const thCards = projectsList.querySelectorAll('.hc-project-card');
   assert.equal(
     thCards[0].querySelector('[data-i18n="projects.downloadZip"]').textContent,
     'ดาวน์โหลด ZIP',
@@ -879,29 +879,29 @@ test('Dashboard renders Workspace Project cards with bilingual EN/TH Smart ZIP a
     'ไฟล์',
   );
   assert.equal(
-    thCards[0].querySelector('[data-hg-action="toggle-zip-include-env"]').checked,
+    thCards[0].querySelector('[data-hc-action="toggle-zip-include-env"]').checked,
     true,
   );
   assert.equal(
-    thCards[0].querySelector('[data-hg-action="download-zip"]').getAttribute('href'),
+    thCards[0].querySelector('[data-hc-action="download-zip"]').getAttribute('href'),
     '/api/files/zip?path=alpha-app&include_env=1',
   );
   assert.equal(
-    thCards[1].querySelector('[data-hg-action="toggle-zip-include-env"]').checked,
+    thCards[1].querySelector('[data-hc-action="toggle-zip-include-env"]').checked,
     false,
   );
 
   // Error + Retry flow
   failList = true;
-  page.document.getElementById('hg-projects-refresh').dispatch('click');
+  page.document.getElementById('hc-projects-refresh').dispatch('click');
   await flushMicrotasks();
-  const retryBtn = projectsList.querySelector('[data-hg-action="retry-projects"]');
+  const retryBtn = projectsList.querySelector('[data-hc-action="retry-projects"]');
   assert.ok(retryBtn, 'expected retry button on project load error');
 
   failList = false;
   retryBtn.dispatch('click');
   await flushMicrotasks();
-  assert.equal(projectsList.querySelectorAll('.hg-project-card').length, 2);
+  assert.equal(projectsList.querySelectorAll('.hc-project-card').length, 2);
 });
 
 test('Dashboard Time Machine wires Save Checkpoint, Undo, conditional Redo, expandable Timeline restore, .env links, and EN/TH live switching', async () => {
@@ -1093,44 +1093,44 @@ test('Dashboard Time Machine wires Save Checkpoint, Undo, conditional Redo, expa
   const page = mountPage(dashboardHtml, { pathname: '/', storage, fetchImpl });
   await flushMicrotasks();
 
-  const list = page.document.getElementById('hg-projects-list');
-  const shopCard = list.querySelector('[data-hg-project="shop-app"]');
-  const freshCard = list.querySelector('[data-hg-project="fresh-app"]');
-  const plainCard = list.querySelector('[data-hg-project="plain-app"]');
+  const list = page.document.getElementById('hc-projects-list');
+  const shopCard = list.querySelector('[data-hc-project="shop-app"]');
+  const freshCard = list.querySelector('[data-hc-project="fresh-app"]');
+  const plainCard = list.querySelector('[data-hc-project="plain-app"]');
 
   // 1. Jargon-free status badges
-  assert.ok(shopCard.querySelector('[data-hg-status-badge="count"]').textContent.includes('2 checkpoints'));
-  assert.equal(shopCard.querySelector('[data-hg-status-badge="dirty"]').textContent, 'Unsaved changes (3)');
-  assert.equal(freshCard.querySelector('[data-hg-status-badge="untracked"]').textContent, 'Not tracked yet');
+  assert.ok(shopCard.querySelector('[data-hc-status-badge="count"]').textContent.includes('2 checkpoints'));
+  assert.equal(shopCard.querySelector('[data-hc-status-badge="dirty"]').textContent, 'Unsaved changes (3)');
+  assert.equal(freshCard.querySelector('[data-hc-status-badge="untracked"]').textContent, 'Not tracked yet');
 
   // 2. Quick .env links reflect has_env vs has_env_example vs neither
   assert.equal(
-    shopCard.querySelector('[data-hg-action="open-project-env"]').getAttribute('href'),
+    shopCard.querySelector('[data-hc-action="open-project-env"]').getAttribute('href'),
     '/files?path=shop-app&file=shop-app%2F.env',
   );
   assert.equal(
-    freshCard.querySelector('[data-hg-action="open-project-env"]').getAttribute('href'),
+    freshCard.querySelector('[data-hc-action="open-project-env"]').getAttribute('href'),
     '/files?path=fresh-app',
   );
-  assert.equal(plainCard.querySelector('[data-hg-action="open-project-env"]'), null);
+  assert.equal(plainCard.querySelector('[data-hc-action="open-project-env"]'), null);
 
   // 3. Conditional Redo hidden initially; Undo disabled on untracked project
-  assert.equal(shopCard.querySelector('[data-hg-action="redo-checkpoint"]'), null);
-  assert.equal(shopCard.querySelector('[data-hg-action="undo-checkpoint"]').disabled, false);
-  assert.equal(freshCard.querySelector('[data-hg-action="undo-checkpoint"]').disabled, true);
+  assert.equal(shopCard.querySelector('[data-hc-action="redo-checkpoint"]'), null);
+  assert.equal(shopCard.querySelector('[data-hc-action="undo-checkpoint"]').disabled, false);
+  assert.equal(freshCard.querySelector('[data-hc-action="undo-checkpoint"]').disabled, true);
 
   // 4. Save Checkpoint with optional note sends CSRF header + JSON body
-  const noteInput = shopCard.querySelector('[data-hg-checkpoint-note="shop-app"]');
+  const noteInput = shopCard.querySelector('[data-hc-checkpoint-note="shop-app"]');
   noteInput.value = 'Before payment refactor';
   noteInput.dispatch('input');
-  shopCard.querySelector('[data-hg-action="save-checkpoint"]').dispatch('click');
+  shopCard.querySelector('[data-hc-action="save-checkpoint"]').dispatch('click');
   await flushMicrotasks();
 
   const saveCall = calls.find((c) => c.url === '/api/checkpoints/save');
   assert.ok(saveCall, 'expected POST /api/checkpoints/save');
   assert.equal(saveCall.opts.method, 'POST');
   assert.equal(saveCall.opts.credentials, 'same-origin');
-  assert.equal(saveCall.opts.headers['X-Requested-With'], 'holygravity');
+  assert.equal(saveCall.opts.headers['X-Requested-With'], 'holyclauder');
   assert.equal(saveCall.opts.headers['Content-Type'], 'application/json');
   assert.deepEqual(JSON.parse(saveCall.opts.body), {
     project: 'shop-app',
@@ -1138,31 +1138,31 @@ test('Dashboard Time Machine wires Save Checkpoint, Undo, conditional Redo, expa
   });
 
   // After save: All saved badge, 3 checkpoints, feedback shows secret protection note
-  const shopAfterSave = list.querySelector('[data-hg-project="shop-app"]');
-  assert.equal(shopAfterSave.querySelector('[data-hg-status-badge="clean"]').textContent, 'All saved');
-  assert.equal(shopAfterSave.querySelector('[data-hg-status-badge="count"]').textContent, '3 checkpoints');
+  const shopAfterSave = list.querySelector('[data-hc-project="shop-app"]');
+  assert.equal(shopAfterSave.querySelector('[data-hc-status-badge="clean"]').textContent, 'All saved');
+  assert.equal(shopAfterSave.querySelector('[data-hc-status-badge="count"]').textContent, '3 checkpoints');
   assert.ok(
-    shopAfterSave.querySelector('[data-hg-slot="project-feedback"]').textContent.includes('Secret files'),
+    shopAfterSave.querySelector('[data-hc-slot="project-feedback"]').textContent.includes('Secret files'),
   );
 
   // 5. Expand timeline -> fetches GET /api/checkpoints?project=shop-app, XSS-safe, Restore this point works
-  shopAfterSave.querySelector('[data-hg-action="toggle-timeline"]').dispatch('click');
+  shopAfterSave.querySelector('[data-hc-action="toggle-timeline"]').dispatch('click');
   await flushMicrotasks();
 
   const tlCall = calls.find((c) => c.url.startsWith('/api/checkpoints?project=shop-app'));
   assert.ok(tlCall, 'expected GET /api/checkpoints?project=shop-app');
-  const shopWithTl = list.querySelector('[data-hg-project="shop-app"]');
-  const timelineEl = shopWithTl.querySelector('[data-hg-slot="project-timeline"]');
+  const shopWithTl = list.querySelector('[data-hc-project="shop-app"]');
+  const timelineEl = shopWithTl.querySelector('[data-hc-slot="project-timeline"]');
   assert.ok(timelineEl, 'timeline panel should be visible');
   assert.equal(timelineEl.querySelector('script'), null, 'timeline messages must be XSS-safe');
   assert.ok(timelineEl.textContent.includes('<script>alert(1)</script> Initial setup'));
-  assert.ok(timelineEl.querySelector('[data-hg-current-checkpoint="1"]'), 'top clean checkpoint shows Current');
+  assert.ok(timelineEl.querySelector('[data-hc-current-checkpoint="1"]'), 'top clean checkpoint shows Current');
 
   // Click "Restore this point" on the earliest checkpoint
-  const restoreBtns = timelineEl.querySelectorAll('[data-hg-action="restore-checkpoint"]');
+  const restoreBtns = timelineEl.querySelectorAll('[data-hc-action="restore-checkpoint"]');
   assert.equal(restoreBtns.length, 2);
   const oldestBtn = restoreBtns.find(
-    (b) => b.getAttribute('data-hg-checkpoint-sha') === '1111111111111111',
+    (b) => b.getAttribute('data-hc-checkpoint-sha') === '1111111111111111',
   );
   assert.ok(oldestBtn);
   oldestBtn.dispatch('click');
@@ -1170,7 +1170,7 @@ test('Dashboard Time Machine wires Save Checkpoint, Undo, conditional Redo, expa
 
   const restoreCall = calls.find((c) => c.url === '/api/checkpoints/undo');
   assert.ok(restoreCall);
-  assert.equal(restoreCall.opts.headers['X-Requested-With'], 'holygravity');
+  assert.equal(restoreCall.opts.headers['X-Requested-With'], 'holyclauder');
   assert.deepEqual(JSON.parse(restoreCall.opts.body), {
     project: 'shop-app',
     to: '1111111111111111',
@@ -1178,11 +1178,11 @@ test('Dashboard Time Machine wires Save Checkpoint, Undo, conditional Redo, expa
 
   // 6. Conditional Redo now appears! Switch EN -> TH and verify Thai copy before clicking Redo
   setLang(page, 'th');
-  const shopTh = list.querySelector('[data-hg-project="shop-app"]');
-  assert.equal(shopTh.querySelector('[data-hg-status-badge="clean"]').textContent, 'บันทึกแล้ว');
-  assert.equal(shopTh.querySelector('[data-hg-action="save-checkpoint"]').textContent, 'บันทึกจุดเซฟ');
-  assert.equal(shopTh.querySelector('[data-hg-action="undo-checkpoint"]').textContent, 'ย้อนกลับ');
-  const redoBtn = shopTh.querySelector('[data-hg-action="redo-checkpoint"]');
+  const shopTh = list.querySelector('[data-hc-project="shop-app"]');
+  assert.equal(shopTh.querySelector('[data-hc-status-badge="clean"]').textContent, 'บันทึกแล้ว');
+  assert.equal(shopTh.querySelector('[data-hc-action="save-checkpoint"]').textContent, 'บันทึกจุดเซฟ');
+  assert.equal(shopTh.querySelector('[data-hc-action="undo-checkpoint"]').textContent, 'ย้อนกลับ');
+  const redoBtn = shopTh.querySelector('[data-hc-action="redo-checkpoint"]');
   assert.ok(redoBtn, 'Redo button should appear when can_redo is true');
   assert.equal(redoBtn.textContent, 'ทำซ้ำ');
 
@@ -1192,10 +1192,10 @@ test('Dashboard Time Machine wires Save Checkpoint, Undo, conditional Redo, expa
 
   const redoCall = calls.find((c) => c.url === '/api/checkpoints/redo');
   assert.ok(redoCall);
-  assert.equal(redoCall.opts.headers['X-Requested-With'], 'holygravity');
+  assert.equal(redoCall.opts.headers['X-Requested-With'], 'holyclauder');
   assert.deepEqual(JSON.parse(redoCall.opts.body), { project: 'shop-app' });
-  const shopAfterRedo = list.querySelector('[data-hg-project="shop-app"]');
-  assert.equal(shopAfterRedo.querySelector('[data-hg-action="redo-checkpoint"]'), null);
+  const shopAfterRedo = list.querySelector('[data-hc-project="shop-app"]');
+  assert.equal(shopAfterRedo.querySelector('[data-hc-action="redo-checkpoint"]'), null);
 });
 
 test('Dashboard Running Apps panel renders live in-container & sibling Docker cards, XSS-safe labels, empty/error states, Refresh, and EN/TH switching', async () => {
@@ -1261,16 +1261,16 @@ test('Dashboard Running Apps panel renders live in-container & sibling Docker ca
   const page = mountPage(dashboardHtml, { pathname: '/', storage, fetchImpl });
   await flushMicrotasks();
 
-  const appsList = page.document.getElementById('hg-apps-list');
-  const appsCount = page.document.getElementById('hg-apps-count');
-  const appsRefresh = page.document.getElementById('hg-apps-refresh');
+  const appsList = page.document.getElementById('hc-apps-list');
+  const appsCount = page.document.getElementById('hc-apps-count');
+  const appsRefresh = page.document.getElementById('hc-apps-refresh');
 
   // 1. Initial load calls /api/apps and renders EN empty state
   assert.deepEqual(
     fetchUrls.filter((u) => u.startsWith('/api/apps')),
     ['/api/apps'],
   );
-  assert.equal(appsList.querySelectorAll('.hg-app-card').length, 0);
+  assert.equal(appsList.querySelectorAll('.hc-app-card').length, 0);
   assert.equal(
     appsList.querySelector('[data-i18n="apps.emptyTitle"]').textContent,
     'No running web apps detected yet',
@@ -1296,7 +1296,7 @@ test('Dashboard Running Apps panel renders live in-container & sibling Docker ca
     ['/api/apps', '/api/apps?refresh=1'],
   );
   assert.equal(appsCount.textContent, '2 running');
-  const cards = appsList.querySelectorAll('.hg-app-card');
+  const cards = appsList.querySelectorAll('.hc-app-card');
   assert.equal(cards.length, 2);
 
   // XSS-safe rendering: no injected <img> elements
@@ -1304,51 +1304,51 @@ test('Dashboard Running Apps panel renders live in-container & sibling Docker ca
   assert.ok(cards[0].textContent.includes('<img src=x>todo-web (vite)'));
 
   // Card 0: in-container app
-  assert.equal(cards[0].getAttribute('data-hg-app-port'), '5173');
-  assert.equal(cards[0].getAttribute('data-hg-app-source'), 'container');
-  assert.equal(cards[0].querySelector('[data-hg-app-badge="port"]').textContent, ':5173');
-  assert.equal(cards[0].querySelector('[data-hg-app-badge="source"]').textContent, 'In-container');
+  assert.equal(cards[0].getAttribute('data-hc-app-port'), '5173');
+  assert.equal(cards[0].getAttribute('data-hc-app-source'), 'container');
+  assert.equal(cards[0].querySelector('[data-hc-app-badge="port"]').textContent, ':5173');
+  assert.equal(cards[0].querySelector('[data-hc-app-badge="source"]').textContent, 'In-container');
   assert.equal(
-    cards[0].querySelector('[data-hg-action="open-app-studio"]').getAttribute('href'),
+    cards[0].querySelector('[data-hc-action="open-app-studio"]').getAttribute('href'),
     '/studio?port=5173',
   );
   assert.equal(
-    cards[0].querySelector('[data-hg-action="open-app-preview"]').getAttribute('href'),
+    cards[0].querySelector('[data-hc-action="open-app-preview"]').getAttribute('href'),
     '/preview/5173/',
   );
-  const direct0 = cards[0].querySelector('[data-hg-action="open-app-direct"]');
+  const direct0 = cards[0].querySelector('[data-hc-action="open-app-direct"]');
   assert.equal(direct0.getAttribute('href'), 'http://127.0.0.1:5173');
   assert.equal(direct0.getAttribute('target'), '_blank');
   assert.equal(direct0.getAttribute('rel'), 'noopener noreferrer');
 
   // Card 1: Docker sibling app
-  assert.equal(cards[1].getAttribute('data-hg-app-port'), '9000');
-  assert.equal(cards[1].getAttribute('data-hg-app-source'), 'docker');
-  assert.equal(cards[1].querySelector('[data-hg-app-badge="port"]').textContent, ':9000');
-  assert.equal(cards[1].querySelector('[data-hg-app-badge="source"]').textContent, 'Docker sibling');
+  assert.equal(cards[1].getAttribute('data-hc-app-port'), '9000');
+  assert.equal(cards[1].getAttribute('data-hc-app-source'), 'docker');
+  assert.equal(cards[1].querySelector('[data-hc-app-badge="port"]').textContent, ':9000');
+  assert.equal(cards[1].querySelector('[data-hc-app-badge="source"]').textContent, 'Docker sibling');
   assert.equal(
-    cards[1].querySelector('[data-hg-action="open-app-studio"]').getAttribute('href'),
+    cards[1].querySelector('[data-hc-action="open-app-studio"]').getAttribute('href'),
     '/studio?port=9000',
   );
   assert.equal(
-    cards[1].querySelector('[data-hg-action="open-app-preview"]').getAttribute('href'),
+    cards[1].querySelector('[data-hc-action="open-app-preview"]').getAttribute('href'),
     '/preview/9000/',
   );
   assert.equal(
-    cards[1].querySelector('[data-hg-action="open-app-direct"]').getAttribute('href'),
+    cards[1].querySelector('[data-hc-action="open-app-direct"]').getAttribute('href'),
     'http://127.0.0.1:9000',
   );
 
   // Switch EN -> TH updates count badge, source badges, and action labels
   setLang(page, 'th');
   assert.equal(appsCount.textContent, 'กำลังรัน 2 แอป');
-  const thCards = appsList.querySelectorAll('.hg-app-card');
+  const thCards = appsList.querySelectorAll('.hc-app-card');
   assert.equal(
-    thCards[0].querySelector('[data-hg-app-badge="source"]').textContent,
+    thCards[0].querySelector('[data-hc-app-badge="source"]').textContent,
     'ในคอนเทนเนอร์',
   );
   assert.equal(
-    thCards[1].querySelector('[data-hg-app-badge="source"]').textContent,
+    thCards[1].querySelector('[data-hc-app-badge="source"]').textContent,
     'Docker แยกคอนเทนเนอร์',
   );
   assert.equal(
@@ -1368,11 +1368,11 @@ test('Dashboard Running Apps panel renders live in-container & sibling Docker ca
   appsMode = 'error';
   appsRefresh.dispatch('click');
   await flushMicrotasks();
-  const retryBtn = appsList.querySelector('[data-hg-action="retry-apps"]');
+  const retryBtn = appsList.querySelector('[data-hc-action="retry-apps"]');
   assert.ok(retryBtn, 'expected Retry button on /api/apps error');
 
   appsMode = 'populated';
   retryBtn.dispatch('click');
   await flushMicrotasks();
-  assert.equal(appsList.querySelectorAll('.hg-app-card').length, 2);
+  assert.equal(appsList.querySelectorAll('.hc-app-card').length, 2);
 });

@@ -1,6 +1,6 @@
 """Shared 40px Mission Control Strip chrome and bilingual client runtime.
 
-Reused across the Dashboard (/), terminal pages (/agy/, /shell/), and upcoming
+Reused across the Dashboard (/), terminal pages (/claude/, /shell/), and upcoming
 router-owned routes (/files, /studio) so every surface shares one navigation
 bar and one persisted EN/TH language switch.
 """
@@ -18,7 +18,7 @@ from .i18n import (
     ui_strings_json,
 )
 
-MISSION_CONTROL_MARKER = "hg-mc-bar"
+MISSION_CONTROL_MARKER = "hc-mc-bar"
 MISSION_CONTROL_HEIGHT_PX = 40
 
 
@@ -34,7 +34,7 @@ class NavItem:
 
 NAV_ITEMS: tuple[NavItem, ...] = (
     NavItem("home", "/", "⚡", "nav.home"),
-    NavItem("agy", "/agy", "🤖", "nav.agent"),
+    NavItem("claude", "/claude", "🤖", "nav.agent"),
     NavItem("studio", "/studio", "◫", "nav.studio"),
     NavItem("files", "/files", "📁", "nav.files"),
     NavItem("shell", "/shell", "$_", "nav.shell"),
@@ -53,7 +53,7 @@ def mission_control_css(*, terminal_mode: bool = False) -> str:
     """Return CSS for the 40px Mission Control Strip (without <style> tags)."""
     base = (
         # --- shared design tokens (dark defaults, light overrides) ---
-        ":root,html[data-hg-theme='dark']{"
+        ":root,html[data-hc-theme='dark']{"
         "color-scheme:dark;"
         "--bg:#0f1117;--surface:#171a23;--surface-2:#1f2432;--border:#2a3042;"
         "--text:#e8ecf5;--muted:#94a0b8;--accent:#6c8cff;--accent-2:#4f6ef7;"
@@ -78,7 +78,7 @@ def mission_control_css(*, terminal_mode: bool = False) -> str:
         "--kb-accent:#0078d4;--kb-enter:#0d6efd;"
         "--term-bg:#000;--term-fg:#fff"
         "}"
-        "html[data-hg-theme='light']{"
+        "html[data-hc-theme='light']{"
         "color-scheme:light;"
         "--bg:#f4f6fb;--surface:#fff;--surface-2:#eef2f9;--border:#d5dceb;"
         "--text:#1b2233;--muted:#5b667d;--accent:#3b5bfd;--accent-2:#3350e8;"
@@ -100,8 +100,8 @@ def mission_control_css(*, terminal_mode: bool = False) -> str:
         "--kb-accent:#3b5bfd;--kb-enter:#3b5bfd;"
         "--term-bg:#f7f8fb;--term-fg:#1f2430"
         "}"
-        ".hg-mc-bar,.hg-mc-bar *{box-sizing:border-box}"
-        ".hg-mc-bar{"
+        ".hc-mc-bar,.hc-mc-bar *{box-sizing:border-box}"
+        ".hc-mc-bar{"
         "height:calc(40px + env(safe-area-inset-top,0px));"
         "min-height:40px;"
         "padding:env(safe-area-inset-top,0px) 10px 0 10px;"
@@ -112,13 +112,13 @@ def mission_control_css(*, terminal_mode: bool = False) -> str:
         "display:flex;align-items:center;justify-content:space-between;gap:8px;"
         "user-select:none;-webkit-user-select:none"
         "}"
-        ".hg-mc-tabs{"
+        ".hc-mc-tabs{"
         "display:flex;align-items:center;gap:4px;"
         "overflow-x:auto;overflow-y:hidden;min-width:0;flex:1 1 auto;"
         "scrollbar-width:none;-webkit-overflow-scrolling:touch"
         "}"
-        ".hg-mc-tabs::-webkit-scrollbar{display:none}"
-        ".hg-mc-tab{"
+        ".hc-mc-tabs::-webkit-scrollbar{display:none}"
+        ".hc-mc-tab{"
         "display:inline-flex;align-items:center;gap:5px;flex-shrink:0;"
         "height:28px;padding:0 10px;border-radius:6px;"
         "border:1px solid transparent;background:transparent;"
@@ -126,66 +126,66 @@ def mission_control_css(*, terminal_mode: bool = False) -> str:
         "white-space:nowrap;cursor:pointer;"
         "touch-action:manipulation;-webkit-tap-highlight-color:transparent"
         "}"
-        ".hg-mc-tab:hover{background:var(--surface-2);color:var(--text-strong)}"
-        ".hg-mc-tab.active{background:var(--surface-2);border-color:var(--accent);color:var(--text-strong);font-weight:600}"
-        ".hg-mc-ext{font-size:11px;opacity:.75}"
-        ".hg-embed-title{display:none;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--text);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
-        ".hg-mc-right{display:flex;align-items:center;gap:6px;flex-shrink:0;position:relative}"
-        ".hg-mc-slot-actions{display:inline-flex;align-items:center;gap:6px}"
-        ".hg-mc-slot-actions:empty{display:none}"
-        ".hg-mc-tool,.hg-kb-toggle,.hg-kb-lang{"
+        ".hc-mc-tab:hover{background:var(--surface-2);color:var(--text-strong)}"
+        ".hc-mc-tab.active{background:var(--surface-2);border-color:var(--accent);color:var(--text-strong);font-weight:600}"
+        ".hc-mc-ext{font-size:11px;opacity:.75}"
+        ".hc-embed-title{display:none;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--text);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
+        ".hc-mc-right{display:flex;align-items:center;gap:6px;flex-shrink:0;position:relative}"
+        ".hc-mc-slot-actions{display:inline-flex;align-items:center;gap:6px}"
+        ".hc-mc-slot-actions:empty{display:none}"
+        ".hc-mc-tool,.hc-kb-toggle,.hc-kb-lang{"
         "position:static;display:inline-flex;align-items:center;justify-content:center;gap:4px;"
         "height:28px;min-width:34px;padding:0 8px;border-radius:6px;"
         "border:1px solid var(--border);background:var(--surface-2);color:var(--text);"
         "font:inherit;font-size:12px;font-weight:600;line-height:1;"
         "cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent"
         "}"
-        ".hg-kb-toggle{width:34px;padding:0;font-size:15px;font-weight:400}"
-        ".hg-kb-lang{min-width:38px;font-size:13px}"
-        ".hg-settings-toggle{width:34px;padding:0;font-size:15px;font-weight:400}"
-        ".hg-mc-tool:hover,.hg-kb-toggle:hover,.hg-kb-lang:hover,.hg-settings-toggle:hover{border-color:var(--accent);background:var(--active)}"
-        ".hg-mc-tool:active,.hg-kb-toggle:active,.hg-kb-lang:active,.hg-settings-toggle:active{background:var(--active)}"
-        ".hg-settings-panel{"
+        ".hc-kb-toggle{width:34px;padding:0;font-size:15px;font-weight:400}"
+        ".hc-kb-lang{min-width:38px;font-size:13px}"
+        ".hc-settings-toggle{width:34px;padding:0;font-size:15px;font-weight:400}"
+        ".hc-mc-tool:hover,.hc-kb-toggle:hover,.hc-kb-lang:hover,.hc-settings-toggle:hover{border-color:var(--accent);background:var(--active)}"
+        ".hc-mc-tool:active,.hc-kb-toggle:active,.hc-kb-lang:active,.hc-settings-toggle:active{background:var(--active)}"
+        ".hc-settings-panel{"
         "position:absolute;top:calc(100% + 6px);right:0;z-index:70;"
         "display:flex;flex-direction:column;gap:8px;min-width:216px;padding:10px;"
         "border:1px solid var(--border);border-radius:10px;background:var(--surface);"
         "box-shadow:var(--shadow)"
         "}"
-        ".hg-settings-panel[hidden]{display:none}"
-        ".hg-settings-field{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;color:var(--muted);white-space:nowrap}"
-        ".hg-settings-field .hg-mc-select{max-width:none;min-width:120px}"
-        ".hg-mc-select{"
+        ".hc-settings-panel[hidden]{display:none}"
+        ".hc-settings-field{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;color:var(--muted);white-space:nowrap}"
+        ".hc-settings-field .hc-mc-select{max-width:none;min-width:120px}"
+        ".hc-mc-select{"
         "height:28px;max-width:118px;padding:0 5px;border-radius:6px;"
         "border:1px solid var(--border);background:var(--surface-2);color:var(--text);"
         "font:inherit;font-size:12px;cursor:pointer;"
         "touch-action:manipulation;-webkit-tap-highlight-color:transparent"
         "}"
-        ".hg-mc-select:hover{border-color:var(--accent)}"
-        ".hg-mc-select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}"
-        ".hg-lang-select{max-width:96px}"
-        ".hg-theme-select{max-width:118px}"
+        ".hc-mc-select:hover{border-color:var(--accent)}"
+        ".hc-mc-select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}"
+        ".hc-lang-select{max-width:96px}"
+        ".hc-theme-select{max-width:118px}"
         "@media (max-width:600px){"
-        ".hg-mc-bar{padding:env(safe-area-inset-top,0px) 6px 0 6px;gap:6px}"
-        ".hg-mc-tab{padding:0 8px;font-size:12px}"
-        ".hg-mc-select{max-width:88px;font-size:11.5px}"
-        ".hg-theme-select{max-width:96px}"
+        ".hc-mc-bar{padding:env(safe-area-inset-top,0px) 6px 0 6px;gap:6px}"
+        ".hc-mc-tab{padding:0 8px;font-size:12px}"
+        ".hc-mc-select{max-width:88px;font-size:11.5px}"
+        ".hc-theme-select{max-width:96px}"
         "}"
         # On wide screens the settings selects sit inline in the bar; on phones
         # they collapse into the gear popover to keep the tab strip usable.
         "@media (min-width:601px){"
-        ".hg-settings-toggle{display:none}"
-        ".hg-settings-panel{"
+        ".hc-settings-toggle{display:none}"
+        ".hc-settings-panel{"
         "position:static;display:flex;flex-direction:row;gap:8px;align-items:center;"
         "min-width:0;padding:0;border:0;background:transparent;box-shadow:none"
         "}"
-        ".hg-settings-panel[hidden]{display:flex}"
-        ".hg-settings-field>span{display:none}"
-        ".hg-settings-field .hg-mc-select{min-width:0}"
+        ".hc-settings-panel[hidden]{display:flex}"
+        ".hc-settings-field>span{display:none}"
+        ".hc-settings-field .hc-mc-select{min-width:0}"
         "}"
     )
     if terminal_mode:
         base += (
-            ".hg-mc-bar{position:fixed;top:0;left:0;right:0;z-index:60}"
+            ".hc-mc-bar{position:fixed;top:0;left:0;right:0;z-index:60}"
             "#terminal-container{"
             "position:fixed!important;"
             "top:calc(40px + env(safe-area-inset-top,0px))!important;"
@@ -194,25 +194,25 @@ def mission_control_css(*, terminal_mode: bool = False) -> str:
             "height:calc(100% - 40px - env(safe-area-inset-top,0px))!important;"
             "box-sizing:border-box!important"
             "}"
-            "html.hg-embed-mode .hg-mc-bar{padding-top:0;height:40px;min-height:40px;background:var(--surface)}"
-            "html.hg-embed-mode .hg-mc-tabs{display:none}"
-            "html.hg-embed-mode .hg-embed-title{display:inline-flex}"
-            "html.hg-embed-mode #terminal-container{"
+            "html.hc-embed-mode .hc-mc-bar{padding-top:0;height:40px;min-height:40px;background:var(--surface)}"
+            "html.hc-embed-mode .hc-mc-tabs{display:none}"
+            "html.hc-embed-mode .hc-embed-title{display:inline-flex}"
+            "html.hc-embed-mode #terminal-container{"
             "top:40px!important;height:calc(100% - 40px)!important"
             "}"
         )
     else:
-        base += ".hg-mc-bar{position:sticky;top:0;z-index:60}"
+        base += ".hc-mc-bar{position:sticky;top:0;z-index:60}"
     return base
 
 
 def _render_nav_link(item: NavItem, active_tab: str, lang: str) -> str:
     is_active = bool(active_tab) and item.key == active_tab
-    classes = "hg-mc-tab active" if is_active else "hg-mc-tab"
+    classes = "hc-mc-tab active" if is_active else "hc-mc-tab"
     attrs = [
         f'class="{classes}"',
         f'href="{escape(item.href, quote=True)}"',
-        f'data-hg-nav="{escape(item.key, quote=True)}"',
+        f'data-hc-nav="{escape(item.key, quote=True)}"',
     ]
     if is_active:
         attrs.append('aria-current="page"')
@@ -224,7 +224,7 @@ def _render_nav_link(item: NavItem, active_tab: str, lang: str) -> str:
         attrs.append(f'title="{title_text}"')
         attrs.append(f'data-i18n-title="{escape(item.title_i18n_key, quote=True)}"')
     label = escape(translate(item.i18n_key, lang))
-    ext = ' <span class="hg-mc-ext" aria-hidden="true">↗</span>' if item.external else ""
+    ext = ' <span class="hc-mc-ext" aria-hidden="true">↗</span>' if item.external else ""
     return (
         f'<a {" ".join(attrs)}>'
         f'<span aria-hidden="true">{escape(item.icon)}</span>'
@@ -248,7 +248,7 @@ def render_mission_control_bar(
     kb_aria = escape(translate("nav.keyboardHide", lang), quote=True)
 
     lang_select = (
-        f'<select class="hg-mc-select hg-lang-select" data-hg-lang-select="1" '
+        f'<select class="hc-mc-select hc-lang-select" data-hc-lang-select="1" '
         f'aria-label="{lang_aria}" data-i18n-aria-label="nav.langLabel">'
         '<option value="en"'
         f'{" selected" if lang == "en" else ""}>English</option>'
@@ -259,7 +259,7 @@ def render_mission_control_bar(
         "</select>"
     )
     theme_select = (
-        f'<select class="hg-mc-select hg-theme-select" data-hg-theme-select="1" '
+        f'<select class="hc-mc-select hc-theme-select" data-hc-theme-select="1" '
         f'aria-label="{theme_aria}" data-i18n-aria-label="theme.ariaLabel">'
         '<option value="system" selected'
         f' data-i18n="theme.system">{escape(translate("theme.system", lang))}</option>'
@@ -271,17 +271,17 @@ def render_mission_control_bar(
     lang_label = escape(translate("nav.langLabel", lang))
     theme_label = escape(translate("theme.ariaLabel", lang))
     settings_button = (
-        '<button type="button" class="hg-mc-tool hg-settings-toggle" '
-        'data-hg-settings-toggle="1" aria-expanded="false" aria-controls="hg-settings-panel" '
+        '<button type="button" class="hc-mc-tool hc-settings-toggle" '
+        'data-hc-settings-toggle="1" aria-expanded="false" aria-controls="hc-settings-panel" '
         f'title="{settings_aria}" data-i18n-title="nav.settings" '
         f'aria-label="{settings_aria}" data-i18n-aria-label="nav.settings">⚙</button>'
     )
     settings_panel = (
-        '<div class="hg-settings-panel" id="hg-settings-panel" '
-        'data-hg-settings-panel="1" hidden>'
-        f'<label class="hg-settings-field"><span data-i18n="nav.langLabel">{lang_label}</span>'
+        '<div class="hc-settings-panel" id="hc-settings-panel" '
+        'data-hc-settings-panel="1" hidden>'
+        f'<label class="hc-settings-field"><span data-i18n="nav.langLabel">{lang_label}</span>'
         f"{lang_select}</label>"
-        f'<label class="hg-settings-field"><span data-i18n="theme.ariaLabel">{theme_label}</span>'
+        f'<label class="hc-settings-field"><span data-i18n="theme.ariaLabel">{theme_label}</span>'
         f"{theme_select}</label>"
         "</div>"
     )
@@ -292,33 +292,33 @@ def render_mission_control_bar(
         embed_key = "nav.shell" if active_tab == "shell" else "nav.agent"
         embed_label = escape(translate(embed_key, lang))
         embed_title = (
-            f'<div class="hg-embed-title">'
+            f'<div class="hc-embed-title">'
             f'<span aria-hidden="true">{escape(embed_icon)}</span>'
             f'<span data-i18n="{embed_key}">{embed_label}</span>'
             f"</div>"
         )
         right_controls = (
-            f'<span class="hg-mc-slot-actions" data-hg-slot="bar-actions">{extra_right_html}</span>'
+            f'<span class="hc-mc-slot-actions" data-hc-slot="bar-actions">{extra_right_html}</span>'
             f"{settings_button}"
-            f'<button type="button" class="hg-kb-toggle" aria-label="{kb_aria}" aria-pressed="true">⌨</button>'
-            f'<button type="button" class="hg-kb-lang" '
+            f'<button type="button" class="hc-kb-toggle" aria-label="{kb_aria}" aria-pressed="true">⌨</button>'
+            f'<button type="button" class="hc-kb-lang" '
             f'aria-label="{escape(translate("nav.langSwitchToTh", lang), quote=True)}">ไทย</button>'
             f"{settings_panel}"
         )
     else:
         right_controls = (
-            f'<span class="hg-mc-slot-actions" data-hg-slot="bar-actions">{extra_right_html}</span>'
+            f'<span class="hc-mc-slot-actions" data-hc-slot="bar-actions">{extra_right_html}</span>'
             f"{settings_button}"
             f"{settings_panel}"
         )
 
     return (
-        f'<header class="{MISSION_CONTROL_MARKER}" data-hg-active="{escape(active_tab, quote=True)}" role="banner">'
+        f'<header class="{MISSION_CONTROL_MARKER}" data-hc-active="{escape(active_tab, quote=True)}" role="banner">'
         f"{embed_title}"
-        f'<nav class="hg-mc-tabs" aria-label="{nav_aria}" data-i18n-aria-label="nav.ariaLabel">'
+        f'<nav class="hc-mc-tabs" aria-label="{nav_aria}" data-i18n-aria-label="nav.ariaLabel">'
         f"{nav_links}"
         f"</nav>"
-        f'<div class="hg-mc-right">{right_controls}</div>'
+        f'<div class="hc-mc-right">{right_controls}</div>'
         f"</header>"
     )
 
@@ -354,22 +354,22 @@ def render_i18n_script() -> str:
         "    return key;\n"
         "  }\n"
         "  function syncActiveTab() {\n"
-        '    var bar = document.querySelector(".hg-mc-bar");\n'
+        '    var bar = document.querySelector(".hc-mc-bar");\n'
         "    if (!bar) return;\n"
-        '    var active = bar.getAttribute("data-hg-active");\n'
+        '    var active = bar.getAttribute("data-hc-active");\n'
         "    if (!active && window.location && window.location.pathname) {\n"
         "      var p = window.location.pathname;\n"
         '      if (p === "/") active = "home";\n'
-        '      else if (/^\\/agy(\\/|$)/.test(p)) active = "agy";\n'
+        '      else if (/^\\/claude(\\/|$)/.test(p)) active = "claude";\n'
         '      else if (/^\\/studio(\\/|$)/.test(p)) active = "studio";\n'
         '      else if (/^\\/files(\\/|$)/.test(p)) active = "files";\n'
         '      else if (/^\\/shell(\\/|$)/.test(p)) active = "shell";\n'
         '      else if (/^\\/database(\\/|$)/.test(p)) active = "database";\n'
         "    }\n"
         "    if (!active) return;\n"
-        '    var links = bar.querySelectorAll("[data-hg-nav]");\n'
+        '    var links = bar.querySelectorAll("[data-hc-nav]");\n'
         "    for (var i = 0; i < links.length; i++) {\n"
-        '      var match = links[i].getAttribute("data-hg-nav") === active;\n'
+        '      var match = links[i].getAttribute("data-hc-nav") === active;\n'
         '      links[i].classList.toggle("active", match);\n'
         '      if (match) links[i].setAttribute("aria-current", "page");\n'
         '      else links[i].removeAttribute("aria-current");\n'
@@ -379,7 +379,7 @@ def render_i18n_script() -> str:
         "    var scope = rootNode || document;\n"
         "    if (document.documentElement) {\n"
         "      document.documentElement.lang = current;\n"
-        '      document.documentElement.setAttribute("data-hg-lang", current);\n'
+        '      document.documentElement.setAttribute("data-hc-lang", current);\n'
         '      var titleKey = document.documentElement.getAttribute("data-i18n-page-title");\n'
         "      if (titleKey) document.title = t(titleKey);\n"
         "    }\n"
@@ -399,7 +399,7 @@ def render_i18n_script() -> str:
         "    for (var p = 0; p < placeholderNodes.length; p++) {\n"
         '      placeholderNodes[p].setAttribute("placeholder", t(placeholderNodes[p].getAttribute("data-i18n-placeholder")));\n'
         "    }\n"
-        '    var selects = scope.querySelectorAll("[data-hg-lang-select]");\n'
+        '    var selects = scope.querySelectorAll("[data-hc-lang-select]");\n'
         "    for (var s = 0; s < selects.length; s++) {\n"
         "      selects[s].value = current;\n"
         "    }\n"
@@ -493,10 +493,10 @@ def render_i18n_script() -> str:
         "    var resolved = resolveTheme(themePref);\n"
         "    var root = document.documentElement;\n"
         "    if (root) {\n"
-        '      root.setAttribute("data-hg-theme", resolved);\n'
-        '      root.setAttribute("data-hg-theme-pref", themePref);\n'
+        '      root.setAttribute("data-hc-theme", resolved);\n'
+        '      root.setAttribute("data-hc-theme-pref", themePref);\n'
         "    }\n"
-        '    var selects = (rootNode || document).querySelectorAll("[data-hg-theme-select]");\n'
+        '    var selects = (rootNode || document).querySelectorAll("[data-hc-theme-select]");\n'
         "    for (var i = 0; i < selects.length; i++) {\n"
         "      selects[i].value = themePref;\n"
         "    }\n"
@@ -524,7 +524,7 @@ def render_i18n_script() -> str:
         "  function subscribeTheme(fn) {\n"
         '    if (typeof fn === "function") themeListeners.push(fn);\n'
         "  }\n"
-        "  window.HolyGravityI18n = {\n"
+        "  window.HolyClauderI18n = {\n"
         "    getLang: function () { return current; },\n"
         "    setLang: setLang,\n"
         "    toggleLang: toggleLang,\n"
@@ -533,29 +533,29 @@ def render_i18n_script() -> str:
         "    subscribe: subscribe,\n"
         "    STRINGS: STRINGS\n"
         "  };\n"
-        "  window.HolyGravityTheme = {\n"
+        "  window.HolyClauderTheme = {\n"
         "    getPreference: function () { return themePref; },\n"
         "    getTheme: function () { return resolveTheme(themePref); },\n"
         "    setTheme: setTheme,\n"
         "    subscribe: subscribeTheme,\n"
         "    STORAGE_KEY: THEME_KEY\n"
         "  };\n"
-        '  var langSelects = document.querySelectorAll("[data-hg-lang-select]");\n'
+        '  var langSelects = document.querySelectorAll("[data-hc-lang-select]");\n'
         "  for (var ls = 0; ls < langSelects.length; ls++) {\n"
         "    (function (select) {\n"
         "      select.value = current;\n"
         '      select.addEventListener("change", function () { setLang(select.value); });\n'
         "    })(langSelects[ls]);\n"
         "  }\n"
-        '  var themeSelects = document.querySelectorAll("[data-hg-theme-select]");\n'
+        '  var themeSelects = document.querySelectorAll("[data-hc-theme-select]");\n'
         "  for (var ts = 0; ts < themeSelects.length; ts++) {\n"
         "    (function (select) {\n"
         "      select.value = themePref;\n"
         '      select.addEventListener("change", function () { setTheme(select.value); });\n'
         "    })(themeSelects[ts]);\n"
         "  }\n"
-        '  var settingsButton = document.querySelector("[data-hg-settings-toggle]");\n'
-        '  var settingsPanel = document.querySelector("[data-hg-settings-panel]");\n'
+        '  var settingsButton = document.querySelector("[data-hc-settings-toggle]");\n'
+        '  var settingsPanel = document.querySelector("[data-hc-settings-panel]");\n'
         "  function setSettingsOpen(open) {\n"
         "    if (!settingsButton || !settingsPanel) return;\n"
         "    settingsPanel.hidden = !open;\n"
@@ -648,8 +648,8 @@ def render_theme_bootstrap_script() -> str:
         "      } catch (e) {}\n"
         "    }\n"
         '    if (root) {\n'
-        '      root.setAttribute("data-hg-theme", resolved);\n'
-        '      root.setAttribute("data-hg-theme-pref", pref);\n'
+        '      root.setAttribute("data-hc-theme", resolved);\n'
+        '      root.setAttribute("data-hc-theme-pref", pref);\n'
         "    }\n"
         "  } catch (e) {}\n"
         "})();\n"

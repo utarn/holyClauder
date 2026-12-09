@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# HolyGravity — idempotent Antigravity CLI skill seeder
+# HolyClauder — idempotent Claude Code CLI skill seeder
 #
 # Links every image-staged skill from STAGE_DIR (default:
-# /usr/local/share/holygravity/skills) into DEST_DIR (default:
-# /home/dev/.gemini/config/skills), the global Antigravity CLI discovery path.
+# /usr/local/share/holyclauder/skills) into DEST_DIR (default:
+# /home/dev/.claude/config/skills), the global Claude Code CLI discovery path.
 #
 # Safety guarantees:
 #   - Idempotent: re-running on an already-seeded directory is a no-op.
@@ -17,13 +17,13 @@
 #     without failing if DEST_DIR is unwritable so container startup succeeds.
 #
 # Usage:
-#   seed-agy-skills.sh [--stage-dir DIR] [--dest-dir DIR] [--owner UID:GID] \
+#   seed-claude-skills.sh [--stage-dir DIR] [--dest-dir DIR] [--owner UID:GID] \
 #                      [--check-user USER] [--log-prefix PREFIX]
 # ==============================================================================
 set -Eeuo pipefail
 
-STAGE_DIR="${HOLYGRAVITY_SKILLS_STAGE_DIR:-/usr/local/share/holygravity/skills}"
-DEST_DIR="${HOLYGRAVITY_SKILLS_DEST_DIR:-/home/dev/.gemini/config/skills}"
+STAGE_DIR="${HOLYCLAUDER_SKILLS_STAGE_DIR:-/usr/local/share/holyclauder/skills}"
+DEST_DIR="${HOLYCLAUDER_SKILLS_DEST_DIR:-/home/dev/.claude/config/skills}"
 OWNER=""
 CHECK_USER=""
 LOG_PREFIX="skills"
@@ -115,7 +115,7 @@ elif [ -w "$DEST_DIR" ]; then
 fi
 
 if [ "$dir_writable" -ne 1 ]; then
-    warn "${DEST_DIR} is not writable; skipping Antigravity skill seeding"
+    warn "${DEST_DIR} is not writable; skipping Claude Code skill seeding"
     exit 0
 fi
 
@@ -128,7 +128,7 @@ preserved=0
 
 shopt -s nullglob
 
-# Prune dangling symlinks that previously pointed into HolyGravity's stage dir.
+# Prune dangling symlinks that previously pointed into HolyClauder's stage dir.
 for entry in "$DEST_DIR"/*; do
     if [ -L "$entry" ]; then
         link_target="$(readlink "$entry" 2>/dev/null || true)"
@@ -193,4 +193,4 @@ for skill_path in "$STAGE_DIR"/*/; do
     fi
 done
 
-log "Antigravity skills ready in ${DEST_DIR} (seeded=${seeded}, unchanged=${unchanged}, updated=${updated}, preserved=${preserved}, pruned=${pruned})"
+log "Claude Code skills ready in ${DEST_DIR} (seeded=${seeded}, unchanged=${unchanged}, updated=${updated}, preserved=${preserved}, pruned=${pruned})"

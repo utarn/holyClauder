@@ -1,20 +1,20 @@
 #!/bin/bash
 # ==============================================================================
-# HolyGravity — container entrypoint
+# HolyClauder — container entrypoint
 #
 # Runs as PID 1 before s6-overlay. It prepares UID/GID mapping, bind-mount
 # directories, and terminal configuration, then hands off to /init.
 #
 # The entrypoint (and s6-supervise) may run as root because remapping the user
 # requires it. Every user-facing process — both ttyd instances, the terminal
-# router, tmux, agy, and login shells — is launched with s6-setuidgid dev. sshd
+# router, tmux, claude, and login shells — is launched with s6-setuidgid dev. sshd
 # runs as root because it authenticates users and binds the privileged port 22.
 # ==============================================================================
 set -Eeuo pipefail
 
 # Files created by the entrypoint and inherited by services default to
 # 0755/0644. The s6 service scripts set the same umask before exec'ing ttyd, so
-# shells/tmux/agy started in the terminal create host-visible files as
+# shells/tmux/claude started in the terminal create host-visible files as
 # PUID:PGID with predictable modes.
 umask 0022
 
@@ -22,23 +22,23 @@ DEV_USER="dev"
 DEV_HOME="/home/dev"
 WORKSPACE_DIR="/workspace"
 TERMINAL_STATE_DIR="$DEV_HOME/.local/state"
-AGENT_STATE_DIR="$DEV_HOME/.gemini"
-AGENT_CLI_DIR="$AGENT_STATE_DIR/antigravity-cli"
+AGENT_STATE_DIR="$DEV_HOME/.claude"
+AGENT_CLI_DIR="$AGENT_STATE_DIR/claude-cli"
 AGENT_CONFIG_DIR="$AGENT_STATE_DIR/config"
 AGENT_SKILLS_DIR="$AGENT_CONFIG_DIR/skills"
 AGENT_RULES_DIR="$AGENT_CONFIG_DIR/rules"
-SKILLS_STAGE_DIR="${HOLYGRAVITY_SKILLS_STAGE_DIR:-/usr/local/share/holygravity/skills}"
-SEED_SKILLS_SCRIPT="/usr/local/bin/seed-agy-skills.sh"
-SEED_DB_RULE_SCRIPT="/usr/local/bin/seed-agy-database-rule.sh"
-SEED_PORTS_RULE_SCRIPT="/usr/local/bin/seed-agy-ports-rule.sh"
-SEED_DEPLOY_RULE_SCRIPT="/usr/local/bin/seed-agy-deployment-rule.sh"
-SEED_CHECKPOINT_RULE_SCRIPT="/usr/local/bin/seed-agy-checkpoint-rule.sh"
+SKILLS_STAGE_DIR="${HOLYCLAUDER_SKILLS_STAGE_DIR:-/usr/local/share/holyclauder/skills}"
+SEED_SKILLS_SCRIPT="/usr/local/bin/seed-claude-skills.sh"
+SEED_DB_RULE_SCRIPT="/usr/local/bin/seed-claude-database-rule.sh"
+SEED_PORTS_RULE_SCRIPT="/usr/local/bin/seed-claude-ports-rule.sh"
+SEED_DEPLOY_RULE_SCRIPT="/usr/local/bin/seed-claude-deployment-rule.sh"
+SEED_CHECKPOINT_RULE_SCRIPT="/usr/local/bin/seed-claude-checkpoint-rule.sh"
 DOCKER_SOCKET="/var/run/docker.sock"
 CLI_CONFIG_DIR="$DEV_HOME/.config"
 GH_CONFIG_DIR="$CLI_CONFIG_DIR/gh"
 GLAB_CONFIG_DIR="$CLI_CONFIG_DIR/glab-cli"
 BRIGHTDATA_CONFIG_DIR="$CLI_CONFIG_DIR/brightdata-cli"
-TMUX_CONF_SRC="/usr/local/share/holygravity/tmux.conf"
+TMUX_CONF_SRC="/usr/local/share/holyclauder/tmux.conf"
 TMUX_CONF_DST="$DEV_HOME/.tmux.conf"
 
 log() { printf '[entrypoint] %s\n' "$*"; }
@@ -152,8 +152,8 @@ if [ -z "${TTYD_PASSWORD:-}" ]; then
     exit 1
 fi
 
-if [ ! -x "$DEV_HOME/.local/bin/agy" ]; then
-    log "ERROR: agy is missing or not executable at $DEV_HOME/.local/bin/agy."
+if [ ! -x "$DEV_HOME/.local/bin/claude" ]; then
+    log "ERROR: claude is missing or not executable at $DEV_HOME/.local/bin/claude."
     exit 1
 fi
 
@@ -216,16 +216,16 @@ prepare_dir "$DEV_HOME/.local/bin"
 prepare_dir "$TERMINAL_STATE_DIR"
 
 # Agent state includes the OAuth token; keep the directories traversable and
-# deterministically owned. The token itself is created by agy (mode 0600) and
-# is never created or rewritten here. Directory mode 0755 matches agy's own
+# deterministically owned. The token itself is created by claude (mode 0600) and
+# is never created or rewritten here. Directory mode 0755 matches claude's own
 # default and keeps host bind mounts usable by the mapped PUID/PGID.
 for state_dir in "$AGENT_STATE_DIR" "$AGENT_CLI_DIR" "$AGENT_CONFIG_DIR" "$AGENT_SKILLS_DIR" "$AGENT_RULES_DIR" "$TERMINAL_STATE_DIR"; do
     chmod 0755 "$state_dir" 2>/dev/null || true
 done
 
-# ---------- Antigravity CLI skills ----------
+# ---------- Claude Code CLI skills ----------
 # Seed image-staged skills (utarn/engineer-skills + obra/superpowers) into
-# ~/.gemini/config/skills so agy discovers them whether or not ~/.gemini is
+# ~/.claude/config/skills so claude discovers them whether or not ~/.claude is
 # bind-mounted. Existing user skills and OAuth tokens are never overwritten.
 if [ -x "$SEED_SKILLS_SCRIPT" ]; then
     seed_args=(
@@ -237,11 +237,11 @@ if [ -x "$SEED_SKILLS_SCRIPT" ]; then
         seed_args+=(--owner "${PUID}:${PGID}" --check-user "$DEV_USER")
     fi
     "$SEED_SKILLS_SCRIPT" "${seed_args[@]}" \
-        || warn "Antigravity skill seeding encountered an error; continuing startup"
+        || warn "Claude Code skill seeding encountered an error; continuing startup"
 fi
 
-# ---------- Antigravity CLI PostgreSQL rule ----------
-# Write a global rule describing the companion PostgreSQL database so agy knows
+# ---------- Claude Code CLI PostgreSQL rule ----------
+# Write a global rule describing the companion PostgreSQL database so claude knows
 # to prefer it. The seeder reads PG*/DATABASE_URL at runtime, never writes
 # secrets, and warns instead of aborting when the destination is unusable.
 if [ -x "$SEED_DB_RULE_SCRIPT" ]; then
@@ -256,10 +256,10 @@ if [ -x "$SEED_DB_RULE_SCRIPT" ]; then
         || warn "PostgreSQL rule seeding encountered an error; continuing startup"
 fi
 
-# ---------- Antigravity CLI published-ports rule ----------
+# ---------- Claude Code CLI published-ports rule ----------
 # Write a global rule listing the published application ports from
-# HOLYGRAVITY_PUBLISHED_PORTS so agy prefers running apps on host-reachable
-# ports. Clearing HOLYGRAVITY_PUBLISHED_PORTS removes only a managed rule.
+# HOLYCLAUDER_PUBLISHED_PORTS so claude prefers running apps on host-reachable
+# ports. Clearing HOLYCLAUDER_PUBLISHED_PORTS removes only a managed rule.
 if [ -x "$SEED_PORTS_RULE_SCRIPT" ]; then
     ports_rule_args=(
         --dest-dir "$AGENT_RULES_DIR"
@@ -272,10 +272,10 @@ if [ -x "$SEED_PORTS_RULE_SCRIPT" ]; then
         || warn "Published-ports rule seeding encountered an error; continuing startup"
 fi
 
-# ---------- Antigravity CLI app-deployment rule ----------
+# ---------- Claude Code CLI app-deployment rule ----------
 # Write a global rule requiring every app to deploy with Docker Compose, ship
 # run.sh/run.ps1, and persist with PostgreSQL. The reference scripts are
-# installed in the image at /usr/local/share/holygravity/templates.
+# installed in the image at /usr/local/share/holyclauder/templates.
 if [ -x "$SEED_DEPLOY_RULE_SCRIPT" ]; then
     deploy_rule_args=(
         --dest-dir "$AGENT_RULES_DIR"
@@ -288,8 +288,8 @@ if [ -x "$SEED_DEPLOY_RULE_SCRIPT" ]; then
         || warn "App-deployment rule seeding encountered an error; continuing startup"
 fi
 
-# ---------- Antigravity CLI checkpoint rule ----------
-# Write a global rule teaching agy to initialize new projects with safe
+# ---------- Claude Code CLI checkpoint rule ----------
+# Write a global rule teaching claude to initialize new projects with safe
 # .gitignore defaults and save named checkpoints before risky edits.
 if [ -x "$SEED_CHECKPOINT_RULE_SCRIPT" ]; then
     checkpoint_rule_args=(

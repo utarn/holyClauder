@@ -1,4 +1,4 @@
-"""Unit tests for the HolyGravity terminal router package and security contract."""
+"""Unit tests for the HolyClauder terminal router package and security contract."""
 from __future__ import annotations
 
 import base64
@@ -17,10 +17,10 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-import holygravity_router  # noqa: E402
-from holygravity_router.config import RouterConfig, load_password  # noqa: E402
-from holygravity_router.routing import is_dashboard_path, resolve_proxy_route  # noqa: E402
-from holygravity_router.security import (  # noqa: E402
+import holyclauder_router  # noqa: E402
+from holyclauder_router.config import RouterConfig, load_password  # noqa: E402
+from holyclauder_router.routing import is_dashboard_path, resolve_proxy_route  # noqa: E402
+from holyclauder_router.security import (  # noqa: E402
     CsrfError,
     WorkspacePathError,
     expected_basic_credentials,
@@ -71,8 +71,8 @@ class TestPackageAndConfig(unittest.TestCase):
             "resolve_proxy_route",
         ):
             self.assertTrue(
-                hasattr(holygravity_router, symbol),
-                f"holygravity_router missing export {symbol}",
+                hasattr(holyclauder_router, symbol),
+                f"holyclauder_router missing export {symbol}",
             )
 
     def test_load_password_rejects_empty_or_missing_env(self) -> None:
@@ -86,7 +86,7 @@ class TestPackageAndConfig(unittest.TestCase):
         cfg = RouterConfig.from_env({"TTYD_PASSWORD": "secret"})
         self.assertEqual(cfg.password, b"secret")
         self.assertEqual(cfg.shell_backend, "http://127.0.0.1:7682")
-        self.assertEqual(cfg.agy_backend, "http://127.0.0.1:7683")
+        self.assertEqual(cfg.claude_backend, "http://127.0.0.1:7683")
         self.assertEqual(cfg.pgadmin_backend, "http://pgadmin:80")
         self.assertEqual(cfg.listen_host, "0.0.0.0")
         self.assertEqual(cfg.listen_port, 7681)
@@ -95,10 +95,10 @@ class TestPackageAndConfig(unittest.TestCase):
         custom = RouterConfig.from_env(
             {
                 "TTYD_PASSWORD": "pw",
-                "HOLYGRAVITY_ROUTER_HOST": "127.0.0.1",
-                "HOLYGRAVITY_ROUTER_PORT": "9999",
-                "HOLYGRAVITY_PGADMIN_BACKEND": "http://127.0.0.1:5050",
-                "HOLYGRAVITY_WORKSPACE_ROOT": "/tmp/ws",
+                "HOLYCLAUDER_ROUTER_HOST": "127.0.0.1",
+                "HOLYCLAUDER_ROUTER_PORT": "9999",
+                "HOLYCLAUDER_PGADMIN_BACKEND": "http://127.0.0.1:5050",
+                "HOLYCLAUDER_WORKSPACE_ROOT": "/tmp/ws",
             }
         )
         self.assertEqual(custom.listen_host, "127.0.0.1")
@@ -119,8 +119,8 @@ class TestPackageAndConfig(unittest.TestCase):
                 bin_dir / "terminal_router_html.py",
             )
             shutil.copytree(
-                SCRIPTS_DIR / "holygravity_router",
-                bin_dir / "holygravity_router",
+                SCRIPTS_DIR / "holyclauder_router",
+                bin_dir / "holyclauder_router",
             )
             proc = subprocess.run(
                 [
@@ -129,8 +129,8 @@ class TestPackageAndConfig(unittest.TestCase):
                     "-c",
                     (
                         f"import sys; sys.path.insert(0, {str(bin_dir)!r}); "
-                        "import holygravity_router, holygravity_router.security, terminal_router_html; "
-                        "assert holygravity_router.sanitize_filename('my file.png') == 'my_file.png'"
+                        "import holyclauder_router, holyclauder_router.security, terminal_router_html; "
+                        "assert holyclauder_router.sanitize_filename('my file.png') == 'my_file.png'"
                     ),
                 ],
                 capture_output=True,
@@ -184,51 +184,51 @@ class TestMutatingEndpointGuard(unittest.TestCase):
                 "Host": "127.0.0.1:7681",
                 "Origin": "http://127.0.0.1:7681",
                 "Sec-Fetch-Site": "same-origin",
-                "X-Requested-With": "holygravity",
+                "X-Requested-With": "holyclauder",
             },
             {
                 "Host": "127.0.0.1:7681",
                 "Origin": "http://127.0.0.1:7681",
                 "Sec-Fetch-Site": "none",
-                "X-Requested-With": "holygravity",
+                "X-Requested-With": "holyclauder",
             },
             {
                 # Non-browser API client without Origin / Sec-Fetch-Site
                 "Host": "127.0.0.1:7681",
-                "X-Requested-With": "holygravity",
+                "X-Requested-With": "holyclauder",
             },
             {
                 # HTTPS behind reverse proxy with default port
                 "Host": "code.example.com",
                 "Origin": "https://code.example.com",
                 "Sec-Fetch-Site": "same-origin",
-                "X-Requested-With": "holygravity",
+                "X-Requested-With": "holyclauder",
             },
             {
                 # Explicit default HTTPS port matches implicit Host port
                 "Host": "code.example.com",
                 "Origin": "https://code.example.com:443",
-                "X-Requested-With": "holygravity",
+                "X-Requested-With": "holyclauder",
             },
             {
                 # Explicit default HTTP port matches implicit Host port
                 "Host": "code.example.com",
                 "Origin": "http://code.example.com:80",
-                "X-Requested-With": "holygravity",
+                "X-Requested-With": "holyclauder",
             },
             {
                 # Case-insensitive hostname and header names
                 "host": "localhost:7681",
                 "origin": "http://LOCALHOST:7681",
                 "sec-fetch-site": "Same-Origin",
-                "x-requested-with": "holygravity",
+                "x-requested-with": "holyclauder",
             },
             {
                 # IPv6 host and origin
                 "Host": "[::1]:7681",
                 "Origin": "http://[::1]:7681",
                 "Sec-Fetch-Site": "same-origin",
-                "X-Requested-With": "holygravity",
+                "X-Requested-With": "holyclauder",
             },
         ]
         for headers in valid_cases:
@@ -252,7 +252,7 @@ class TestMutatingEndpointGuard(unittest.TestCase):
             {
                 "Host": "127.0.0.1:7681",
                 "Origin": "http://127.0.0.1:7681",
-                "X-Requested-With": "HolyGravity",
+                "X-Requested-With": "HolyClauder",
             },
         ]:
             with self.subTest(headers=headers):
@@ -266,79 +266,79 @@ class TestMutatingEndpointGuard(unittest.TestCase):
             {
                 "Host": "127.0.0.1:7681",
                 "Origin": "http://evil.example:7681",
-                "X-Requested-With": "holygravity",
+                "X-Requested-With": "holyclauder",
             },
             # Different port on localhost (e.g., previewed dev server on 3000)
             {
                 "Host": "127.0.0.1:7681",
                 "Origin": "http://127.0.0.1:3000",
-                "X-Requested-With": "holygravity",
+                "X-Requested-With": "holyclauder",
             },
             # localhost vs 127.0.0.1 are distinct origins
             {
                 "Host": "127.0.0.1:7681",
                 "Origin": "http://localhost:7681",
-                "X-Requested-With": "holygravity",
+                "X-Requested-With": "holyclauder",
             },
             # http://host:443 does not match implicit port 80 on Host
             {
                 "Host": "example.com",
                 "Origin": "http://example.com:443",
-                "X-Requested-With": "holygravity",
+                "X-Requested-With": "holyclauder",
             },
             # Opaque null origin (sandboxed iframe / file://)
             {
                 "Host": "127.0.0.1:7681",
                 "Origin": "null",
-                "X-Requested-With": "holygravity",
+                "X-Requested-With": "holyclauder",
             },
             # Origin with path, query/fragment delimiter, userinfo, or non-HTTP scheme
             {
                 "Host": "127.0.0.1:7681",
                 "Origin": "http://127.0.0.1:7681/shell",
-                "X-Requested-With": "holygravity",
+                "X-Requested-With": "holyclauder",
             },
             {
                 "Host": "127.0.0.1:7681",
                 "Origin": "http://127.0.0.1:7681?",
-                "X-Requested-With": "holygravity",
+                "X-Requested-With": "holyclauder",
             },
             {
                 "Host": "127.0.0.1:7681",
                 "Origin": "http://127.0.0.1:7681#",
-                "X-Requested-With": "holygravity",
+                "X-Requested-With": "holyclauder",
             },
             {
                 "Host": "127.0.0.1:7681",
                 "Origin": "http://user@127.0.0.1:7681",
-                "X-Requested-With": "holygravity",
+                "X-Requested-With": "holyclauder",
             },
             {
                 "Host": "127.0.0.1:7681",
                 "Origin": "ftp://127.0.0.1:7681",
-                "X-Requested-With": "holygravity",
+                "X-Requested-With": "holyclauder",
             },
             # Malformed IPv6 origin or host
             {
                 "Host": "127.0.0.1:7681",
                 "Origin": "http://[::1",
-                "X-Requested-With": "holygravity",
+                "X-Requested-With": "holyclauder",
             },
             {
                 "Host": "[::1",
                 "Origin": "http://[::1]:7681",
-                "X-Requested-With": "holygravity",
+                "X-Requested-With": "holyclauder",
             },
             # Origin present without Host header
             {
                 "Origin": "http://127.0.0.1:7681",
-                "X-Requested-With": "holygravity",
+                "X-Requested-With": "holyclauder",
             },
             # Empty Origin header
             {
                 "Host": "127.0.0.1:7681",
                 "Origin": "",
-                "X-Requested-With": "holygravity",
+                "X-Requested-With": "holyclauder",
             },
         ]
         for headers in bad_cases:
@@ -355,7 +355,7 @@ class TestMutatingEndpointGuard(unittest.TestCase):
                             "Host": "127.0.0.1:7681",
                             "Origin": "http://127.0.0.1:7681",
                             "Sec-Fetch-Site": site,
-                            "X-Requested-With": "holygravity",
+                            "X-Requested-With": "holyclauder",
                         }
                     )
 
@@ -365,7 +365,7 @@ class TestMutatingEndpointGuard(unittest.TestCase):
                 ("Host", "127.0.0.1:7681"),
                 ("Origin", "http://127.0.0.1:7681"),
                 ("Origin", "http://evil.example"),
-                ("X-Requested-With", "holygravity"),
+                ("X-Requested-With", "holyclauder"),
             ]
         )
         with self.assertRaises(CsrfError):
@@ -386,7 +386,7 @@ class TestMutatingEndpointGuard(unittest.TestCase):
                     "Host": "127.0.0.1:7681",
                     "Origin": "http://127.0.0.1:7681",
                     "Sec-Fetch-Site": "same-origin",
-                    "X-Requested-With": "holygravity",
+                    "X-Requested-With": "holyclauder",
                 },
             )
 
@@ -616,11 +616,11 @@ class TestProxyRoutingPreservation(unittest.TestCase):
             ("http://127.0.0.1:7682", "/shell/token"),
         )
         self.assertEqual(
-            resolve_proxy_route("/agy"), ("http://127.0.0.1:7683", "/agy/")
+            resolve_proxy_route("/claude"), ("http://127.0.0.1:7683", "/claude/")
         )
         self.assertEqual(
-            resolve_proxy_route("/agy/ws"),
-            ("http://127.0.0.1:7683", "/agy/ws"),
+            resolve_proxy_route("/claude/ws"),
+            ("http://127.0.0.1:7683", "/claude/ws"),
         )
         self.assertEqual(
             resolve_proxy_route("/database"),

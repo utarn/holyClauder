@@ -12,7 +12,7 @@ function read(relativePath) {
 
 const readme = read('README.md');
 const configuration = read('docs/configuration.md');
-const authDoc = read('docs/antigravity-auth.md');
+const authDoc = read('docs/claude-auth.md');
 const docs = `${readme}\n${configuration}`;
 
 const compose = read('docker-compose.yml');
@@ -187,12 +187,12 @@ test('every pinned Dockerfile tool version appears in the README toolstack', () 
     );
   }
   // The CLI version called out explicitly by the spec, and the build-time
-  // latest-version behavior for agy.
+  // latest-version behavior for claude.
   assert.ok(readme.includes('1.7.9'), 'README must state ttyd-mobile 1.7.9');
   assert.match(
     readme,
-    /agy.*latest at build/i,
-    'README must state that agy is fetched latest at build time',
+    /claude.*latest at build/i,
+    'README must state that claude is fetched latest at build time',
   );
 });
 
@@ -226,7 +226,7 @@ test('the docs never claim the excluded tools are included', () => {
     'libvips',
     'CloudCLI',
     'Claude Code',
-    'antigravity-claude-proxy',
+    'claude-claude-proxy',
   ];
   const exclusionMarker =
     /(exclud|not included|intentionally|out of scope|absent|omitted|not shipped|unsupported|never|without|no\b|not part of|not supported)/i;
@@ -298,7 +298,7 @@ test('every interpolated Compose variable, port, and mount across the core stack
 
 test('Compose networks and named volumes are documented', () => {
   const networks = composeTopLevelKeys(compose, 'networks');
-  assert.deepEqual(networks, ['holygravity', 'holygravity-preview']);
+  assert.deepEqual(networks, ['holyclauder', 'holyclauder-preview']);
   const missingReadmeNets = networks.filter((network) => !readme.includes(network));
   const missingConfigNets = networks.filter((network) => !configuration.includes(network));
   assert.deepEqual(missingReadmeNets, [], `README missing networks: ${missingReadmeNets.join(', ')}`);
@@ -312,22 +312,22 @@ test('Compose networks and named volumes are documented', () => {
 test('Newbie Vibe Coder UX routes, uploads TTL, checkpoints, and root landing are documented', () => {
   assert.match(
     envExample,
-    /^HOLYGRAVITY_UPLOAD_TTL_DAYS=7$/m,
-    '.env.example must document HOLYGRAVITY_UPLOAD_TTL_DAYS=7',
+    /^HOLYCLAUDER_UPLOAD_TTL_DAYS=7$/m,
+    '.env.example must document HOLYCLAUDER_UPLOAD_TTL_DAYS=7',
   );
 
   const requiredTokens = [
-    'HOLYGRAVITY_UPLOAD_TTL_DAYS',
+    'HOLYCLAUDER_UPLOAD_TTL_DAYS',
     '/studio',
     '/files',
     '/preview/<port>/',
     '/database',
-    '/agy',
+    '/claude',
     '/shell',
-    'hg-checkpoint',
+    'hc-checkpoint',
     '`checkpoint`',
     '`undo`',
-    'holygravity-preview',
+    'holyclauder-preview',
     'Dashboard',
   ];
   assert.deepEqual(
@@ -344,7 +344,7 @@ test('Newbie Vibe Coder UX routes, uploads TTL, checkpoints, and root landing ar
   const staleRedirect = /redirects to the shell|authenticated browser -> `\/shell\/`/i;
   assert.doesNotMatch(readme, staleRedirect, 'README.md still documents stale root redirect');
   assert.doesNotMatch(configuration, staleRedirect, 'docs/configuration.md still documents stale root redirect');
-  assert.doesNotMatch(authDoc, staleRedirect, 'docs/antigravity-auth.md still documents stale root redirect');
+  assert.doesNotMatch(authDoc, staleRedirect, 'docs/claude-auth.md still documents stale root redirect');
 });
 
 test('docs use canonical glossary terminology and avoid forbidden synonyms', () => {

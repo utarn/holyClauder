@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // ==============================================================================
-// HolyGravity — publish the Debian dev base image
+// HolyClauder — publish the Debian dev base image
 //
 // Builds, verifies, and pushes registry2.zarimpun.com/ddmt/debian-dev, tagged
 // with the Debian point release (major.minor) that the base resolves to. The

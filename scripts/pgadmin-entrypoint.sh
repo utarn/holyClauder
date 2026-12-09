@@ -1,6 +1,6 @@
 #!/bin/sh
 # ==============================================================================
-# HolyGravity — pgAdmin entrypoint wrapper
+# HolyClauder — pgAdmin entrypoint wrapper
 #
 # pgAdmin reads server passwords from a per-user .pgpass file, not from
 # servers.json (the JSON loader silently ignores password fields). The image's
@@ -16,8 +16,8 @@ set -eu
 
 : "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}"
 : "${PGADMIN_DEFAULT_EMAIL:?PGADMIN_DEFAULT_EMAIL is required}"
-POSTGRES_USER="${POSTGRES_USER:-holygravity}"
-POSTGRES_DB="${POSTGRES_DB:-holygravity}"
+POSTGRES_USER="${POSTGRES_USER:-holyclauder}"
+POSTGRES_DB="${POSTGRES_DB:-holyclauder}"
 PGADMIN_SERVER_JSON_FILE="${PGADMIN_SERVER_JSON_FILE:-/var/lib/pgadmin/servers.json}"
 
 if [ ! -d /var/lib/pgadmin ] || [ ! -w /var/lib/pgadmin ]; then
@@ -44,7 +44,7 @@ path, database, username = sys.argv[1:4]
 config = {
     "Servers": {
         "1": {
-            "Name": "HolyGravity",
+            "Name": "HolyClauder",
             "Group": "Servers",
             "Host": "postgres",
             "Port": 5432,

@@ -13,8 +13,8 @@ from .chrome import (
 from .i18n import DEFAULT_LANG, translate
 from .preview import PREVIEW_RESERVED_PORTS
 
-STUDIO_PAGE_MARKER = "hg-studio-page"
-STUDIO_SPLIT_STORAGE_KEY = "holygravity.studio.splitRatio"
+STUDIO_PAGE_MARKER = "hc-studio-page"
+STUDIO_SPLIT_STORAGE_KEY = "holyclauder.studio.splitRatio"
 STUDIO_DEFAULT_SPLIT_RATIO = 0.5
 STUDIO_MIN_SPLIT_RATIO = 0.2
 STUDIO_MAX_SPLIT_RATIO = 0.8
@@ -36,137 +36,137 @@ def _studio_css() -> str:
         "*{box-sizing:border-box}"
         "html,body{margin:0;padding:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:var(--font)}"
         "a,button,input,select{font:inherit;color:inherit}"
-        ".hg-studio-shell{"
+        ".hc-studio-shell{"
         "display:flex;flex-direction:column;"
         "height:calc(100vh - 40px - env(safe-area-inset-top,0px));"
         "height:calc(100dvh - 40px - env(safe-area-inset-top,0px));"
         "min-height:0;overflow:hidden;background:var(--bg)"
         "}"
-        ".hg-studio-mobile-tabs{"
+        ".hc-studio-mobile-tabs{"
         "display:none;align-items:center;gap:6px;padding:6px 8px;"
         "background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0"
         "}"
-        ".hg-studio-mobile-tab{"
+        ".hc-studio-mobile-tab{"
         "flex:1 1 0;height:32px;padding:0 10px;border-radius:8px;"
         "border:1px solid var(--border);background:var(--surface-2);color:var(--muted-strong);"
         "font-size:13px;font-weight:500;cursor:pointer;"
         "display:inline-flex;align-items:center;justify-content:center;gap:6px;"
         "touch-action:manipulation;-webkit-tap-highlight-color:transparent"
         "}"
-        ".hg-studio-mobile-tab.active{background:var(--chip-bg);border-color:var(--accent);color:var(--text-strong);font-weight:600}"
-        ".hg-studio-tab-port{font-family:var(--mono);font-size:11px;padding:1px 6px;border-radius:999px;background:var(--chip-bg);color:var(--chip-text)}"
-        ".hg-studio-tab-port:empty{display:none}"
-        ".hg-studio-workspace{"
+        ".hc-studio-mobile-tab.active{background:var(--chip-bg);border-color:var(--accent);color:var(--text-strong);font-weight:600}"
+        ".hc-studio-tab-port{font-family:var(--mono);font-size:11px;padding:1px 6px;border-radius:999px;background:var(--chip-bg);color:var(--chip-text)}"
+        ".hc-studio-tab-port:empty{display:none}"
+        ".hc-studio-workspace{"
         "flex:1 1 auto;min-height:0;display:flex;flex-direction:row;"
         "position:relative;overflow:hidden"
         "}"
-        ".hg-studio-workspace.is-resizing{user-select:none;-webkit-user-select:none;cursor:col-resize}"
-        ".hg-studio-workspace.is-resizing iframe{pointer-events:none}"
-        ".hg-studio-pane{min-width:0;min-height:0;height:100%;display:flex;flex-direction:column;overflow:hidden}"
-        ".hg-studio-agent-pane{flex:0 0 var(--hg-split-pct,50%);width:var(--hg-split-pct,50%);background:var(--bg)}"
-        ".hg-studio-preview-pane{flex:1 1 0;background:var(--bg)}"
-        ".hg-studio-splitter{"
+        ".hc-studio-workspace.is-resizing{user-select:none;-webkit-user-select:none;cursor:col-resize}"
+        ".hc-studio-workspace.is-resizing iframe{pointer-events:none}"
+        ".hc-studio-pane{min-width:0;min-height:0;height:100%;display:flex;flex-direction:column;overflow:hidden}"
+        ".hc-studio-agent-pane{flex:0 0 var(--hc-split-pct,50%);width:var(--hc-split-pct,50%);background:var(--bg)}"
+        ".hc-studio-preview-pane{flex:1 1 0;background:var(--bg)}"
+        ".hc-studio-splitter{"
         "flex:0 0 8px;width:8px;background:var(--surface-2);"
         "border-left:1px solid var(--border);border-right:1px solid var(--border);"
         "cursor:col-resize;display:flex;align-items:center;justify-content:center;"
         "touch-action:none;user-select:none;-webkit-user-select:none;position:relative;z-index:5"
         "}"
-        ".hg-studio-splitter-grip{width:2px;height:36px;border-radius:999px;background:var(--border);transition:background .12s,height .12s}"
-        ".hg-studio-splitter:hover,.hg-studio-splitter:focus-visible,.hg-studio-workspace.is-resizing .hg-studio-splitter{"
+        ".hc-studio-splitter-grip{width:2px;height:36px;border-radius:999px;background:var(--border);transition:background .12s,height .12s}"
+        ".hc-studio-splitter:hover,.hc-studio-splitter:focus-visible,.hc-studio-workspace.is-resizing .hc-studio-splitter{"
         "background:var(--chip-bg);border-color:var(--accent);outline:none"
         "}"
-        ".hg-studio-splitter:hover .hg-studio-splitter-grip,.hg-studio-splitter:focus-visible .hg-studio-splitter-grip,.hg-studio-workspace.is-resizing .hg-studio-splitter-grip{"
+        ".hc-studio-splitter:hover .hc-studio-splitter-grip,.hc-studio-splitter:focus-visible .hc-studio-splitter-grip,.hc-studio-workspace.is-resizing .hc-studio-splitter-grip{"
         "background:var(--accent);height:52px"
         "}"
-        ".hg-studio-toolbar{"
+        ".hc-studio-toolbar{"
         "min-height:40px;padding:5px 8px;background:var(--surface-2);border-bottom:1px solid var(--border);"
         "display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex-shrink:0"
         "}"
-        ".hg-studio-select{"
+        ".hc-studio-select{"
         "height:28px;min-width:148px;max-width:240px;padding:0 8px;border-radius:7px;"
         "border:1px solid var(--border);background:var(--input-bg);color:var(--text);"
         "font-size:12px;cursor:pointer;flex:0 1 200px"
         "}"
-        ".hg-studio-select:focus{outline:none;border-color:var(--accent)}"
-        ".hg-studio-path-form{flex:1 1 130px;min-width:110px;display:flex;align-items:center}"
-        ".hg-studio-path-input{"
+        ".hc-studio-select:focus{outline:none;border-color:var(--accent)}"
+        ".hc-studio-path-form{flex:1 1 130px;min-width:110px;display:flex;align-items:center}"
+        ".hc-studio-path-input{"
         "width:100%;height:28px;padding:0 9px;border-radius:7px;"
         "border:1px solid var(--border);background:var(--input-bg);color:var(--text);"
         "font-family:var(--mono);font-size:12px"
         "}"
-        ".hg-studio-path-input:focus{outline:none;border-color:var(--accent)}"
-        ".hg-studio-path-input:disabled{opacity:.55;cursor:not-allowed}"
-        ".hg-btn{"
+        ".hc-studio-path-input:focus{outline:none;border-color:var(--accent)}"
+        ".hc-studio-path-input:disabled{opacity:.55;cursor:not-allowed}"
+        ".hc-btn{"
         "display:inline-flex;align-items:center;justify-content:center;gap:4px;"
         "height:28px;padding:0 9px;border-radius:7px;border:1px solid var(--border);"
         "background:var(--surface-2);color:var(--text);cursor:pointer;"
         "font-size:12px;font-weight:500;text-decoration:none;white-space:nowrap;flex-shrink:0;"
         "touch-action:manipulation;-webkit-tap-highlight-color:transparent"
         "}"
-        ".hg-btn:hover{border-color:var(--accent);background:var(--hover)}"
-        ".hg-btn:disabled,.hg-btn.is-disabled{opacity:.48;cursor:not-allowed;pointer-events:none}"
-        ".hg-btn.primary{background:var(--accent-2);border-color:var(--accent);color:#fff;font-weight:600}"
-        ".hg-btn.primary:hover{background:var(--accent)}"
-        ".hg-btn.active{border-color:var(--accent);background:var(--chip-bg);color:var(--text-strong);font-weight:600}"
-        ".hg-studio-vp-group{display:inline-flex;align-items:center;gap:3px;flex-shrink:0}"
-        ".hg-studio-vp-dims{font-family:var(--mono);font-size:10.5px;opacity:.8}"
-        ".hg-studio-actions{display:inline-flex;align-items:center;gap:5px;flex-shrink:0}"
-        ".hg-studio-error-banner{"
+        ".hc-btn:hover{border-color:var(--accent);background:var(--hover)}"
+        ".hc-btn:disabled,.hc-btn.is-disabled{opacity:.48;cursor:not-allowed;pointer-events:none}"
+        ".hc-btn.primary{background:var(--accent-2);border-color:var(--accent);color:#fff;font-weight:600}"
+        ".hc-btn.primary:hover{background:var(--accent)}"
+        ".hc-btn.active{border-color:var(--accent);background:var(--chip-bg);color:var(--text-strong);font-weight:600}"
+        ".hc-studio-vp-group{display:inline-flex;align-items:center;gap:3px;flex-shrink:0}"
+        ".hc-studio-vp-dims{font-family:var(--mono);font-size:10.5px;opacity:.8}"
+        ".hc-studio-actions{display:inline-flex;align-items:center;gap:5px;flex-shrink:0}"
+        ".hc-studio-error-banner{"
         "padding:6px 10px;background:var(--err-soft-bg);border-bottom:1px solid var(--err-soft-border);"
         "color:var(--err-soft-text);font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-shrink:0"
         "}"
-        ".hg-studio-error-banner[hidden]{display:none}"
-        ".hg-studio-stage{"
+        ".hc-studio-error-banner[hidden]{display:none}"
+        ".hc-studio-stage{"
         "flex:1 1 auto;min-height:0;position:relative;overflow:hidden;"
         "display:flex;flex-direction:column;background:var(--bg)"
         "}"
-        ".hg-studio-empty{"
+        ".hc-studio-empty{"
         "flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;"
         "text-align:center;padding:28px 20px;gap:12px;overflow:auto"
         "}"
-        ".hg-studio-empty[hidden]{display:none}"
-        ".hg-studio-empty-icon{font-size:34px;line-height:1}"
-        ".hg-studio-empty-title{margin:0;font-size:16px;font-weight:600;color:var(--text-strong)}"
-        ".hg-studio-empty-body{margin:0;max-width:440px;font-size:13px;line-height:1.55;color:var(--muted)}"
-        ".hg-studio-empty-actions{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:4px}"
-        ".hg-studio-frame-wrap{flex:1 1 auto;min-height:0;width:100%;height:100%;display:flex;flex-direction:column}"
-        ".hg-studio-frame-wrap[hidden]{display:none}"
-        ".hg-studio-mobile-badge{"
+        ".hc-studio-empty[hidden]{display:none}"
+        ".hc-studio-empty-icon{font-size:34px;line-height:1}"
+        ".hc-studio-empty-title{margin:0;font-size:16px;font-weight:600;color:var(--text-strong)}"
+        ".hc-studio-empty-body{margin:0;max-width:440px;font-size:13px;line-height:1.55;color:var(--muted)}"
+        ".hc-studio-empty-actions{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:4px}"
+        ".hc-studio-frame-wrap{flex:1 1 auto;min-height:0;width:100%;height:100%;display:flex;flex-direction:column}"
+        ".hc-studio-frame-wrap[hidden]{display:none}"
+        ".hc-studio-mobile-badge{"
         "display:none;align-items:center;justify-content:center;padding:2px 10px;"
         "border-radius:999px;border:1px solid var(--border);background:var(--surface);"
         "font-family:var(--mono);font-size:11px;color:var(--muted);flex-shrink:0"
         "}"
-        ".hg-studio-frame-shell{flex:1 1 auto;width:100%;height:100%;background:#fff;overflow:hidden}"
-        ".hg-studio-shell[data-hg-viewport=\"mobile\"] .hg-studio-frame-wrap{"
+        ".hc-studio-frame-shell{flex:1 1 auto;width:100%;height:100%;background:#fff;overflow:hidden}"
+        ".hc-studio-shell[data-hc-viewport=\"mobile\"] .hc-studio-frame-wrap{"
         "overflow:auto;align-items:center;justify-content:flex-start;padding:14px 12px 20px;gap:8px;background:var(--bg)"
         "}"
-        ".hg-studio-shell[data-hg-viewport=\"mobile\"] .hg-studio-mobile-badge{display:inline-flex}"
-        ".hg-studio-shell[data-hg-viewport=\"mobile\"] .hg-studio-frame-shell{"
+        ".hc-studio-shell[data-hc-viewport=\"mobile\"] .hc-studio-mobile-badge{display:inline-flex}"
+        ".hc-studio-shell[data-hc-viewport=\"mobile\"] .hc-studio-frame-shell{"
         f"flex:0 0 auto;width:{STUDIO_MOBILE_FRAME_WIDTH_PX}px;height:{STUDIO_MOBILE_FRAME_HEIGHT_PX}px;"
         "max-width:100%;border-radius:28px;border:8px solid var(--border);"
         "box-shadow:var(--shadow)"
         "}"
-        ".hg-studio-iframe{width:100%;height:100%;border:0;display:block;background:var(--bg)}"
-        ".hg-studio-preview-pane .hg-studio-iframe{background:#fff}"
+        ".hc-studio-iframe{width:100%;height:100%;border:0;display:block;background:var(--bg)}"
+        ".hc-studio-preview-pane .hc-studio-iframe{background:#fff}"
         f"@media (max-width:{narrow_max}px){{"
-        ".hg-studio-mobile-tabs{display:flex}"
-        ".hg-studio-splitter{display:none}"
-        ".hg-studio-agent-pane,.hg-studio-preview-pane{"
+        ".hc-studio-mobile-tabs{display:flex}"
+        ".hc-studio-splitter{display:none}"
+        ".hc-studio-agent-pane,.hc-studio-preview-pane{"
         "position:absolute;inset:0;width:100%!important;flex:none!important;height:100%"
         "}"
-        ".hg-studio-shell[data-hg-studio-tab=\"agent\"] .hg-studio-agent-pane{"
+        ".hc-studio-shell[data-hc-studio-tab=\"agent\"] .hc-studio-agent-pane{"
         "visibility:visible;opacity:1;pointer-events:auto;z-index:2"
         "}"
-        ".hg-studio-shell[data-hg-studio-tab=\"agent\"] .hg-studio-preview-pane{"
+        ".hc-studio-shell[data-hc-studio-tab=\"agent\"] .hc-studio-preview-pane{"
         "visibility:hidden;opacity:0;pointer-events:none;z-index:1"
         "}"
-        ".hg-studio-shell[data-hg-studio-tab=\"preview\"] .hg-studio-preview-pane{"
+        ".hc-studio-shell[data-hc-studio-tab=\"preview\"] .hc-studio-preview-pane{"
         "visibility:visible;opacity:1;pointer-events:auto;z-index:2"
         "}"
-        ".hg-studio-shell[data-hg-studio-tab=\"preview\"] .hg-studio-agent-pane{"
+        ".hc-studio-shell[data-hc-studio-tab=\"preview\"] .hc-studio-agent-pane{"
         "visibility:hidden;opacity:0;pointer-events:none;z-index:1"
         "}"
-        ".hg-studio-select{max-width:none;flex:1 1 140px}"
+        ".hc-studio-select{max-width:none;flex:1 1 140px}"
         "}"
     )
 
@@ -182,29 +182,29 @@ def _studio_script() -> str:
         f"  var MAX_RATIO = {STUDIO_MAX_SPLIT_RATIO};\n"
         f"  var MOBILE_BREAKPOINT = {STUDIO_MOBILE_BREAKPOINT_PX};\n"
         f"  var RESERVED_PORTS = {reserved_literal};\n"
-        '  var shellEl = document.getElementById("hg-studio-shell");\n'
-        '  var workspaceEl = document.getElementById("hg-studio-workspace");\n'
-        '  var agentPane = document.getElementById("hg-studio-agent-pane");\n'
-        '  var previewPane = document.getElementById("hg-studio-preview-pane");\n'
-        '  var splitterEl = document.getElementById("hg-studio-splitter");\n'
-        '  var agyFrame = document.getElementById("hg-studio-agy-frame");\n'
-        '  var previewFrame = document.getElementById("hg-studio-preview-frame");\n'
-        '  var frameWrap = document.getElementById("hg-studio-frame-wrap");\n'
-        '  var emptyEl = document.getElementById("hg-studio-empty");\n'
-        '  var errorBanner = document.getElementById("hg-studio-error-banner");\n'
-        '  var appSelect = document.getElementById("hg-studio-app-select");\n'
-        '  var refreshBtn = document.getElementById("hg-studio-refresh-apps");\n'
-        '  var emptyRefreshBtn = document.getElementById("hg-studio-empty-refresh");\n'
-        '  var pathForm = document.getElementById("hg-studio-path-form");\n'
-        '  var pathInput = document.getElementById("hg-studio-path-input");\n'
-        '  var reloadBtn = document.getElementById("hg-studio-reload");\n'
-        '  var vpDesktopBtn = document.getElementById("hg-studio-vp-desktop");\n'
-        '  var vpMobileBtn = document.getElementById("hg-studio-vp-mobile");\n'
-        '  var openPreviewLink = document.getElementById("hg-studio-open-preview");\n'
-        '  var openDirectLink = document.getElementById("hg-studio-open-direct");\n'
-        '  var tabAgentBtn = document.getElementById("hg-studio-tab-agent");\n'
-        '  var tabPreviewBtn = document.getElementById("hg-studio-tab-preview");\n'
-        '  var tabPortBadge = document.getElementById("hg-studio-tab-port");\n'
+        '  var shellEl = document.getElementById("hc-studio-shell");\n'
+        '  var workspaceEl = document.getElementById("hc-studio-workspace");\n'
+        '  var agentPane = document.getElementById("hc-studio-agent-pane");\n'
+        '  var previewPane = document.getElementById("hc-studio-preview-pane");\n'
+        '  var splitterEl = document.getElementById("hc-studio-splitter");\n'
+        '  var agyFrame = document.getElementById("hc-studio-claude-frame");\n'
+        '  var previewFrame = document.getElementById("hc-studio-preview-frame");\n'
+        '  var frameWrap = document.getElementById("hc-studio-frame-wrap");\n'
+        '  var emptyEl = document.getElementById("hc-studio-empty");\n'
+        '  var errorBanner = document.getElementById("hc-studio-error-banner");\n'
+        '  var appSelect = document.getElementById("hc-studio-app-select");\n'
+        '  var refreshBtn = document.getElementById("hc-studio-refresh-apps");\n'
+        '  var emptyRefreshBtn = document.getElementById("hc-studio-empty-refresh");\n'
+        '  var pathForm = document.getElementById("hc-studio-path-form");\n'
+        '  var pathInput = document.getElementById("hc-studio-path-input");\n'
+        '  var reloadBtn = document.getElementById("hc-studio-reload");\n'
+        '  var vpDesktopBtn = document.getElementById("hc-studio-vp-desktop");\n'
+        '  var vpMobileBtn = document.getElementById("hc-studio-vp-mobile");\n'
+        '  var openPreviewLink = document.getElementById("hc-studio-open-preview");\n'
+        '  var openDirectLink = document.getElementById("hc-studio-open-direct");\n'
+        '  var tabAgentBtn = document.getElementById("hc-studio-tab-agent");\n'
+        '  var tabPreviewBtn = document.getElementById("hc-studio-tab-preview");\n'
+        '  var tabPortBadge = document.getElementById("hc-studio-tab-port");\n'
         "  if (!shellEl || !workspaceEl || !agentPane || !previewPane) return;\n"
         "\n"
         "  var appsList = [];\n"
@@ -222,8 +222,8 @@ def _studio_script() -> str:
         "  var dragMode = null;\n"
         "\n"
         "  function t(key) {\n"
-        '    if (window.HolyGravityI18n && typeof window.HolyGravityI18n.t === "function") {\n'
-        "      return window.HolyGravityI18n.t(key);\n"
+        '    if (window.HolyClauderI18n && typeof window.HolyClauderI18n.t === "function") {\n'
+        "      return window.HolyClauderI18n.t(key);\n"
         "    }\n"
         "    return key;\n"
         "  }\n"
@@ -320,11 +320,11 @@ def _studio_script() -> str:
         "      if (\n"
         "        agyFrame &&\n"
         "        agyFrame.contentWindow &&\n"
-        "        agyFrame.contentWindow.HolyGravityI18n &&\n"
-        '        typeof agyFrame.contentWindow.HolyGravityI18n.setLang === "function" &&\n'
-        "        agyFrame.contentWindow.HolyGravityI18n.getLang() !== lang\n"
+        "        agyFrame.contentWindow.HolyClauderI18n &&\n"
+        '        typeof agyFrame.contentWindow.HolyClauderI18n.setLang === "function" &&\n'
+        "        agyFrame.contentWindow.HolyClauderI18n.getLang() !== lang\n"
         "      ) {\n"
-        "        agyFrame.contentWindow.HolyGravityI18n.setLang(lang, true);\n"
+        "        agyFrame.contentWindow.HolyClauderI18n.setLang(lang, true);\n"
         "      }\n"
         "    } catch (e) {}\n"
         "  }\n"
@@ -341,7 +341,7 @@ def _studio_script() -> str:
         "    splitRatio = clampRatio(ratio);\n"
         '    var pct = (splitRatio * 100).toFixed(2) + "%";\n'
         "    if (workspaceEl.style && typeof workspaceEl.style.setProperty === \"function\") {\n"
-        '      workspaceEl.style.setProperty("--hg-split-pct", pct);\n'
+        '      workspaceEl.style.setProperty("--hc-split-pct", pct);\n'
         "    }\n"
         "    if (agentPane.style) {\n"
         "      agentPane.style.flexBasis = pct;\n"
@@ -374,7 +374,7 @@ def _studio_script() -> str:
         "\n"
         "  function setMobileTab(nextTab) {\n"
         '    mobileTab = nextTab === "preview" ? "preview" : "agent";\n'
-        '    shellEl.setAttribute("data-hg-studio-tab", mobileTab);\n'
+        '    shellEl.setAttribute("data-hc-studio-tab", mobileTab);\n'
         "    if (tabAgentBtn) {\n"
         '      var isAgent = mobileTab === "agent";\n'
         '      tabAgentBtn.classList.toggle("active", isAgent);\n'
@@ -391,7 +391,7 @@ def _studio_script() -> str:
         "\n"
         "  function setViewportMode(nextMode) {\n"
         '    viewportMode = nextMode === "mobile" ? "mobile" : "desktop";\n'
-        '    shellEl.setAttribute("data-hg-viewport", viewportMode);\n'
+        '    shellEl.setAttribute("data-hc-viewport", viewportMode);\n'
         "    if (vpDesktopBtn) {\n"
         '      var isDesktop = viewportMode === "desktop";\n'
         '      vpDesktopBtn.classList.toggle("active", isDesktop);\n'
@@ -779,14 +779,14 @@ def _studio_script() -> str:
         "  }\n"
         "  if (agyFrame) {\n"
         '    agyFrame.addEventListener("load", function () {\n'
-        '      if (window.HolyGravityI18n && typeof window.HolyGravityI18n.getLang === "function") {\n'
-        "        syncAgyFrameLang(window.HolyGravityI18n.getLang());\n"
+        '      if (window.HolyClauderI18n && typeof window.HolyClauderI18n.getLang === "function") {\n'
+        "        syncAgyFrameLang(window.HolyClauderI18n.getLang());\n"
         "      }\n"
         "      refitAgyFrame();\n"
         "    });\n"
         "  }\n"
-        '  if (window.HolyGravityI18n && typeof window.HolyGravityI18n.subscribe === "function") {\n'
-        "    window.HolyGravityI18n.subscribe(function (lang) {\n"
+        '  if (window.HolyClauderI18n && typeof window.HolyClauderI18n.subscribe === "function") {\n'
+        "    window.HolyClauderI18n.subscribe(function (lang) {\n"
         "      renderRefreshButton();\n"
         "      renderAppSelect();\n"
         "      updateToolbarLinksAndStage(false);\n"
@@ -841,7 +841,7 @@ def render_studio_html(lang: str = DEFAULT_LANG) -> str:
 
     return (
         "<!doctype html>\n"
-        f'<html lang="{escape(lang, quote=True)}" data-hg-lang="{escape(lang, quote=True)}" '
+        f'<html lang="{escape(lang, quote=True)}" data-hc-lang="{escape(lang, quote=True)}" '
         'data-i18n-page-title="page.studioTitle">\n'
         "<head>\n"
         '<meta charset="utf-8">\n'
@@ -852,75 +852,75 @@ def render_studio_html(lang: str = DEFAULT_LANG) -> str:
         "</head>\n"
         "<body>\n"
         f"{bar_html}\n"
-        f'<main class="{STUDIO_PAGE_MARKER} hg-studio-shell" id="hg-studio-shell" '
-        'data-hg-studio-tab="agent" data-hg-viewport="desktop">\n'
-        '  <div class="hg-studio-mobile-tabs" id="hg-studio-mobile-tabs" role="tablist" '
+        f'<main class="{STUDIO_PAGE_MARKER} hc-studio-shell" id="hc-studio-shell" '
+        'data-hc-studio-tab="agent" data-hc-viewport="desktop">\n'
+        '  <div class="hc-studio-mobile-tabs" id="hc-studio-mobile-tabs" role="tablist" '
         f'aria-label="{ta("studio.mobileTabsAria")}" data-i18n-aria-label="studio.mobileTabsAria">\n'
-        '    <button type="button" id="hg-studio-tab-agent" class="hg-studio-mobile-tab active" '
-        'role="tab" aria-selected="true" aria-controls="hg-studio-agent-pane" data-hg-studio-tab="agent">'
+        '    <button type="button" id="hc-studio-tab-agent" class="hc-studio-mobile-tab active" '
+        'role="tab" aria-selected="true" aria-controls="hc-studio-agent-pane" data-hc-studio-tab="agent">'
         f'<span aria-hidden="true">🤖</span><span data-i18n="studio.tabAgent">{t("studio.tabAgent")}</span>'
         "</button>\n"
-        '    <button type="button" id="hg-studio-tab-preview" class="hg-studio-mobile-tab" '
-        'role="tab" aria-selected="false" aria-controls="hg-studio-preview-pane" data-hg-studio-tab="preview">'
+        '    <button type="button" id="hc-studio-tab-preview" class="hc-studio-mobile-tab" '
+        'role="tab" aria-selected="false" aria-controls="hc-studio-preview-pane" data-hc-studio-tab="preview">'
         f'<span aria-hidden="true">🌐</span><span data-i18n="studio.tabPreview">{t("studio.tabPreview")}</span>'
-        '<span class="hg-studio-tab-port" id="hg-studio-tab-port"></span>'
+        '<span class="hc-studio-tab-port" id="hc-studio-tab-port"></span>'
         "</button>\n"
         "  </div>\n"
-        '  <div class="hg-studio-workspace" id="hg-studio-workspace">\n'
-        '    <section class="hg-studio-pane hg-studio-agent-pane" id="hg-studio-agent-pane" '
+        '  <div class="hc-studio-workspace" id="hc-studio-workspace">\n'
+        '    <section class="hc-studio-pane hc-studio-agent-pane" id="hc-studio-agent-pane" '
         f'aria-label="{ta("studio.agentPaneAria")}" data-i18n-aria-label="studio.agentPaneAria">\n'
-        '      <iframe id="hg-studio-agy-frame" class="hg-studio-iframe" src="/agy/" '
+        '      <iframe id="hc-studio-claude-frame" class="hc-studio-iframe" src="/claude/" '
         f'title="{ta("studio.agentFrameTitle")}" data-i18n-title="studio.agentFrameTitle" '
         'allow="clipboard-read; clipboard-write"></iframe>\n'
         "    </section>\n"
-        '    <div class="hg-studio-splitter" id="hg-studio-splitter" role="separator" '
+        '    <div class="hc-studio-splitter" id="hc-studio-splitter" role="separator" '
         'aria-orientation="vertical" aria-valuemin="20" aria-valuemax="80" aria-valuenow="50" '
         f'tabindex="0" aria-label="{ta("studio.splitterAria")}" data-i18n-aria-label="studio.splitterAria">'
-        '<span class="hg-studio-splitter-grip" aria-hidden="true"></span>'
+        '<span class="hc-studio-splitter-grip" aria-hidden="true"></span>'
         "</div>\n"
-        '    <section class="hg-studio-pane hg-studio-preview-pane" id="hg-studio-preview-pane" '
+        '    <section class="hc-studio-pane hc-studio-preview-pane" id="hc-studio-preview-pane" '
         f'aria-label="{ta("studio.previewPaneAria")}" data-i18n-aria-label="studio.previewPaneAria">\n'
-        '      <div class="hg-studio-toolbar" id="hg-studio-toolbar">\n'
-        '        <select id="hg-studio-app-select" class="hg-studio-select" '
+        '      <div class="hc-studio-toolbar" id="hc-studio-toolbar">\n'
+        '        <select id="hc-studio-app-select" class="hc-studio-select" '
         f'aria-label="{ta("studio.selectAppAria")}" data-i18n-aria-label="studio.selectAppAria">'
         f'<option value="" disabled selected>{t("studio.noAppsOption")}</option>'
         "</select>\n"
-        '        <button type="button" id="hg-studio-refresh-apps" class="hg-btn" '
+        '        <button type="button" id="hc-studio-refresh-apps" class="hc-btn" '
         f'title="{ta("studio.refreshTitle")}" data-i18n-title="studio.refreshTitle">'
         f'<span aria-hidden="true">↻</span><span data-i18n="studio.refresh">{t("studio.refresh")}</span>'
         "</button>\n"
-        '        <form id="hg-studio-path-form" class="hg-studio-path-form">\n'
-        '          <input type="text" id="hg-studio-path-input" class="hg-studio-path-input" value="/" '
+        '        <form id="hc-studio-path-form" class="hc-studio-path-form">\n'
+        '          <input type="text" id="hc-studio-path-input" class="hc-studio-path-input" value="/" '
         f'placeholder="{ta("studio.pathPlaceholder")}" data-i18n-placeholder="studio.pathPlaceholder" '
         f'aria-label="{ta("studio.pathAria")}" data-i18n-aria-label="studio.pathAria" '
         'spellcheck="false" autocomplete="off">\n'
         "        </form>\n"
-        '        <button type="button" id="hg-studio-reload" class="hg-btn" '
+        '        <button type="button" id="hc-studio-reload" class="hc-btn" '
         f'title="{ta("studio.reloadTitle")}" data-i18n-title="studio.reloadTitle" disabled>'
         f'<span aria-hidden="true">⟳</span><span data-i18n="studio.reload">{t("studio.reload")}</span>'
         "</button>\n"
-        '        <div class="hg-studio-vp-group" role="group" '
+        '        <div class="hc-studio-vp-group" role="group" '
         f'aria-label="{ta("studio.viewportAria")}" data-i18n-aria-label="studio.viewportAria">\n'
-        '          <button type="button" id="hg-studio-vp-desktop" class="hg-btn active" '
-        'aria-pressed="true" data-hg-vp="desktop" '
+        '          <button type="button" id="hc-studio-vp-desktop" class="hc-btn active" '
+        'aria-pressed="true" data-hc-vp="desktop" '
         f'title="{ta("studio.viewportDesktopTitle")}" data-i18n-title="studio.viewportDesktopTitle">'
         f'<span aria-hidden="true">🖥</span><span data-i18n="studio.viewportDesktop">{t("studio.viewportDesktop")}</span>'
         "</button>\n"
-        '          <button type="button" id="hg-studio-vp-mobile" class="hg-btn" '
-        'aria-pressed="false" data-hg-vp="mobile" '
+        '          <button type="button" id="hc-studio-vp-mobile" class="hc-btn" '
+        'aria-pressed="false" data-hc-vp="mobile" '
         f'title="{ta("studio.viewportMobileTitle")}" data-i18n-title="studio.viewportMobileTitle">'
         f'<span aria-hidden="true">📱</span><span data-i18n="studio.viewportMobile">{t("studio.viewportMobile")}</span>'
-        f' <span class="hg-studio-vp-dims">{dims_label}</span>'
+        f' <span class="hc-studio-vp-dims">{dims_label}</span>'
         "</button>\n"
         "        </div>\n"
-        '        <div class="hg-studio-actions">\n'
-        '          <a id="hg-studio-open-preview" class="hg-btn is-disabled" href="#" '
+        '        <div class="hc-studio-actions">\n'
+        '          <a id="hc-studio-open-preview" class="hc-btn is-disabled" href="#" '
         'target="_blank" rel="noopener noreferrer" aria-disabled="true" '
         f'title="{ta("studio.openPreviewTitle")}" data-i18n-title="studio.openPreviewTitle">'
         f'<span data-i18n="studio.openPreview">{t("studio.openPreview")}</span>'
         '<span aria-hidden="true">↗</span>'
         "</a>\n"
-        '          <a id="hg-studio-open-direct" class="hg-btn is-disabled" href="#" '
+        '          <a id="hc-studio-open-direct" class="hc-btn is-disabled" href="#" '
         'target="_blank" rel="noopener noreferrer" aria-disabled="true" '
         f'title="{ta("studio.openDirectTitle")}" data-i18n-title="studio.openDirectTitle">'
         f'<span data-i18n="studio.openDirect">{t("studio.openDirect")}</span>'
@@ -928,27 +928,27 @@ def render_studio_html(lang: str = DEFAULT_LANG) -> str:
         "</a>\n"
         "        </div>\n"
         "      </div>\n"
-        '      <div class="hg-studio-error-banner" id="hg-studio-error-banner" role="alert" hidden>'
+        '      <div class="hc-studio-error-banner" id="hc-studio-error-banner" role="alert" hidden>'
         f'<span data-i18n="studio.loadError">{t("studio.loadError")}</span>'
         "</div>\n"
-        '      <div class="hg-studio-stage" id="hg-studio-stage">\n'
-        '        <div class="hg-studio-empty" id="hg-studio-empty">\n'
-        '          <div class="hg-studio-empty-icon" aria-hidden="true">◫</div>\n'
-        f'          <h2 class="hg-studio-empty-title" data-i18n="studio.emptyTitle">{t("studio.emptyTitle")}</h2>\n'
-        f'          <p class="hg-studio-empty-body" data-i18n="studio.emptyBody">{t("studio.emptyBody")}</p>\n'
-        '          <div class="hg-studio-empty-actions">\n'
-        '            <button type="button" id="hg-studio-empty-refresh" class="hg-btn primary">'
+        '      <div class="hc-studio-stage" id="hc-studio-stage">\n'
+        '        <div class="hc-studio-empty" id="hc-studio-empty">\n'
+        '          <div class="hc-studio-empty-icon" aria-hidden="true">◫</div>\n'
+        f'          <h2 class="hc-studio-empty-title" data-i18n="studio.emptyTitle">{t("studio.emptyTitle")}</h2>\n'
+        f'          <p class="hc-studio-empty-body" data-i18n="studio.emptyBody">{t("studio.emptyBody")}</p>\n'
+        '          <div class="hc-studio-empty-actions">\n'
+        '            <button type="button" id="hc-studio-empty-refresh" class="hc-btn primary">'
         f'<span aria-hidden="true">↻</span><span data-i18n="studio.emptyRefresh">{t("studio.emptyRefresh")}</span>'
         "</button>\n"
-        '            <a class="hg-btn" href="/">'
+        '            <a class="hc-btn" href="/">'
         f'<span aria-hidden="true">⚡</span><span data-i18n="studio.emptyDashboard">{t("studio.emptyDashboard")}</span>'
         "</a>\n"
         "          </div>\n"
         "        </div>\n"
-        '        <div class="hg-studio-frame-wrap" id="hg-studio-frame-wrap" hidden>\n'
-        f'          <div class="hg-studio-mobile-badge" id="hg-studio-mobile-badge" aria-hidden="true">{dims_spaced}</div>\n'
-        '          <div class="hg-studio-frame-shell" id="hg-studio-frame-shell">\n'
-        '            <iframe id="hg-studio-preview-frame" class="hg-studio-iframe" '
+        '        <div class="hc-studio-frame-wrap" id="hc-studio-frame-wrap" hidden>\n'
+        f'          <div class="hc-studio-mobile-badge" id="hc-studio-mobile-badge" aria-hidden="true">{dims_spaced}</div>\n'
+        '          <div class="hc-studio-frame-shell" id="hc-studio-frame-shell">\n'
+        '            <iframe id="hc-studio-preview-frame" class="hc-studio-iframe" '
         f'title="{ta("studio.previewFrameTitle")}" data-i18n-title="studio.previewFrameTitle"></iframe>\n'
         "          </div>\n"
         "        </div>\n"

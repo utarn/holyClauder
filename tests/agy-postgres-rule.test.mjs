@@ -20,11 +20,11 @@ import { test } from 'node:test';
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const dockerfilePath = join(repoRoot, 'Dockerfile');
 const entrypointScript = join(repoRoot, 'scripts', 'entrypoint.sh');
-const ruleScript = join(repoRoot, 'scripts', 'seed-agy-database-rule.sh');
-const ruleName = 'holygravity-postgresql.md';
-const marker = '<!-- managed-by: holygravity -->';
+const ruleScript = join(repoRoot, 'scripts', 'seed-claude-database-rule.sh');
+const ruleName = 'holyclauder-postgresql.md';
+const marker = '<!-- managed-by: holyclauder -->';
 
-function makeTempDir(prefix = 'holygravity-db-rule-test-') {
+function makeTempDir(prefix = 'holyclauder-db-rule-test-') {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 
@@ -52,14 +52,14 @@ test('writes a managed rule with literal connection details and no secrets', () 
   const root = makeTempDir();
   try {
     const destDir = join(root, 'rules');
-    const databaseUrl = 'postgresql://holygravity:s3cr3t-pa$$@postgres:5432/holygravity';
+    const databaseUrl = 'postgresql://holyclauder:s3cr3t-pa$$@postgres:5432/holyclauder';
     const res = runRule(
       ['--dest-dir', destDir],
       cleanEnv({
         PGHOST: 'postgres',
         PGPORT: '5432',
-        PGUSER: 'holygravity',
-        PGDATABASE: 'holygravity',
+        PGUSER: 'holyclauder',
+        PGDATABASE: 'holyclauder',
         PGPASSWORD: 's3cr3t-pa$$',
         DATABASE_URL: databaseUrl,
       }),
@@ -72,8 +72,8 @@ test('writes a managed rule with literal connection details and no secrets', () 
     assert.equal(content.split('\n')[0], marker);
     assert.ok(content.includes('| Host | postgres |'), 'host value should be literal');
     assert.ok(content.includes('| Port | 5432 |'), 'port value should be literal');
-    assert.ok(content.includes('| Database | holygravity |'), 'database value should be literal');
-    assert.ok(content.includes('| User | holygravity |'), 'user value should be literal');
+    assert.ok(content.includes('| Database | holyclauder |'), 'database value should be literal');
+    assert.ok(content.includes('| User | holyclauder |'), 'user value should be literal');
     assert.ok(content.includes('`postgres` service'));
     assert.ok(!content.includes('docker-compose.full.yaml'));
     assert.ok(content.includes('docker-compose.yml'));
@@ -132,10 +132,10 @@ test('defaults PGHOST to postgres when only DATABASE_URL is set', () => {
     const res = runRule(
       ['--dest-dir', destDir],
       cleanEnv({
-        DATABASE_URL: 'postgresql://holygravity@postgres:5432/holygravity',
+        DATABASE_URL: 'postgresql://holyclauder@postgres:5432/holyclauder',
         PGPORT: '5432',
-        PGUSER: 'holygravity',
-        PGDATABASE: 'holygravity',
+        PGUSER: 'holyclauder',
+        PGDATABASE: 'holyclauder',
       }),
     );
 
@@ -156,8 +156,8 @@ test('renders connection values containing an ampersand literally', () => {
       cleanEnv({
         PGHOST: 'a&b',
         PGPORT: '5432',
-        PGUSER: 'holygravity',
-        PGDATABASE: 'holygravity',
+        PGUSER: 'holyclauder',
+        PGDATABASE: 'holyclauder',
       }),
     );
 
@@ -179,7 +179,7 @@ test('escapes pipe characters so table cells stay intact', () => {
         PGHOST: 'postgres',
         PGPORT: '5432',
         PGUSER: 'a|b',
-        PGDATABASE: 'holygravity',
+        PGDATABASE: 'holyclauder',
       }),
     );
 
@@ -201,7 +201,7 @@ test('preserves a directory at the target path', () => {
 
     const res = runRule(
       ['--dest-dir', destDir],
-      cleanEnv({ PGHOST: 'postgres', PGPORT: '5432', PGUSER: 'holygravity', PGDATABASE: 'holygravity' }),
+      cleanEnv({ PGHOST: 'postgres', PGPORT: '5432', PGUSER: 'holyclauder', PGDATABASE: 'holyclauder' }),
     );
 
     assert.equal(res.status, 0, res.stderr);
@@ -219,8 +219,8 @@ test('is idempotent and reports unchanged on the second run', () => {
     const env = cleanEnv({
       PGHOST: 'postgres',
       PGPORT: '5432',
-      PGUSER: 'holygravity',
-      PGDATABASE: 'holygravity',
+      PGUSER: 'holyclauder',
+      PGDATABASE: 'holyclauder',
     });
 
     const first = runRule(['--dest-dir', destDir], env);
@@ -244,14 +244,14 @@ test('regenerates the managed rule when the connection values change', () => {
     const destDir = join(root, 'rules');
     const first = runRule(
       ['--dest-dir', destDir],
-      cleanEnv({ PGHOST: 'postgres', PGPORT: '5432', PGUSER: 'holygravity', PGDATABASE: 'holygravity' }),
+      cleanEnv({ PGHOST: 'postgres', PGPORT: '5432', PGUSER: 'holyclauder', PGDATABASE: 'holyclauder' }),
     );
     assert.equal(first.status, 0, first.stderr);
     assert.match(first.stdout, /wrote/);
 
     const second = runRule(
       ['--dest-dir', destDir],
-      cleanEnv({ PGHOST: 'db.internal', PGPORT: '5432', PGUSER: 'holygravity', PGDATABASE: 'holygravity' }),
+      cleanEnv({ PGHOST: 'db.internal', PGPORT: '5432', PGUSER: 'holyclauder', PGDATABASE: 'holyclauder' }),
     );
     assert.equal(second.status, 0, second.stderr);
     assert.match(second.stdout, /wrote/);
@@ -275,7 +275,7 @@ test('preserves a user-authored file without the managed marker', () => {
 
     const res = runRule(
       ['--dest-dir', destDir],
-      cleanEnv({ PGHOST: 'postgres', PGPORT: '5432', PGUSER: 'holygravity', PGDATABASE: 'holygravity' }),
+      cleanEnv({ PGHOST: 'postgres', PGPORT: '5432', PGUSER: 'holyclauder', PGDATABASE: 'holyclauder' }),
     );
 
     assert.equal(res.status, 0, res.stderr);
@@ -297,7 +297,7 @@ test('preserves a user-authored file whose prose mentions the marker', () => {
 
     const res = runRule(
       ['--dest-dir', destDir],
-      cleanEnv({ PGHOST: 'postgres', PGPORT: '5432', PGUSER: 'holygravity', PGDATABASE: 'holygravity' }),
+      cleanEnv({ PGHOST: 'postgres', PGPORT: '5432', PGUSER: 'holyclauder', PGDATABASE: 'holyclauder' }),
     );
 
     assert.equal(res.status, 0, res.stderr);
@@ -320,7 +320,7 @@ test('preserves a symlink at the target path', () => {
 
     const res = runRule(
       ['--dest-dir', destDir],
-      cleanEnv({ PGHOST: 'postgres', PGPORT: '5432', PGUSER: 'holygravity', PGDATABASE: 'holygravity' }),
+      cleanEnv({ PGHOST: 'postgres', PGPORT: '5432', PGUSER: 'holyclauder', PGDATABASE: 'holyclauder' }),
     );
 
     assert.equal(res.status, 0, res.stderr);
@@ -354,7 +354,7 @@ test('warns and exits 0 when the destination is a regular file', () => {
 
     const res = runRule(
       ['--dest-dir', destFile],
-      cleanEnv({ PGHOST: 'postgres', PGPORT: '5432', PGUSER: 'holygravity', PGDATABASE: 'holygravity' }),
+      cleanEnv({ PGHOST: 'postgres', PGPORT: '5432', PGUSER: 'holyclauder', PGDATABASE: 'holyclauder' }),
     );
 
     assert.equal(res.status, 0, res.stderr);
@@ -375,8 +375,8 @@ test('rejects connection values containing a newline without writing', () => {
       cleanEnv({
         PGHOST: 'postgres\n# injected',
         PGPORT: '5432',
-        PGUSER: 'holygravity',
-        PGDATABASE: 'holygravity',
+        PGUSER: 'holyclauder',
+        PGDATABASE: 'holyclauder',
       }),
     );
 
@@ -402,7 +402,7 @@ test('warns and exits 0 when the destination directory is unwritable', () => {
     try {
       const res = runRule(
         ['--dest-dir', destDir],
-        cleanEnv({ PGHOST: 'postgres', PGPORT: '5432', PGUSER: 'holygravity', PGDATABASE: 'holygravity' }),
+        cleanEnv({ PGHOST: 'postgres', PGPORT: '5432', PGUSER: 'holyclauder', PGDATABASE: 'holyclauder' }),
       );
 
       assert.equal(res.status, 0, res.stderr);
@@ -426,13 +426,13 @@ test('Dockerfile installs and makes the rule seeder executable', () => {
 
   assert.match(
     dockerfile,
-    /COPY scripts\/seed-agy-database-rule\.sh \/usr\/local\/bin\/seed-agy-database-rule\.sh/,
+    /COPY scripts\/seed-claude-database-rule\.sh \/usr\/local\/bin\/seed-claude-database-rule\.sh/,
     'Dockerfile must copy the rule seeder into /usr/local/bin',
   );
 
   // Collect logical RUN instructions (joining continuation lines), then find the
   // pinned-skills chmod segment: the RUN that chmods the skills seeder. Do not
-  // couple the assertion to the other commands in that RUN (e.g. install-agy-skills).
+  // couple the assertion to the other commands in that RUN (e.g. install-claude-skills).
   const runSegments = [];
   const lines = dockerfile.split('\n');
   for (let i = 0; i < lines.length; i += 1) {
@@ -449,11 +449,11 @@ test('Dockerfile installs and makes the rule seeder executable', () => {
 
   const chmodRun = runSegments.find(
     (segment) =>
-      segment.includes('chmod 0755') && segment.includes('/usr/local/bin/seed-agy-skills.sh'),
+      segment.includes('chmod 0755') && segment.includes('/usr/local/bin/seed-claude-skills.sh'),
   );
   assert.ok(chmodRun, 'Dockerfile should chmod 0755 the pinned skills seeder');
   assert.ok(
-    chmodRun.includes('/usr/local/bin/seed-agy-database-rule.sh'),
+    chmodRun.includes('/usr/local/bin/seed-claude-database-rule.sh'),
     'the same RUN chmod 0755 segment must include the rule seeder',
   );
 });
@@ -467,7 +467,7 @@ test('entrypoint prepares the rules dir and invokes the seeder', () => {
   const entrypoint = readFileSync(entrypointScript, 'utf8');
   for (const expected of [
     'AGENT_RULES_DIR="$AGENT_CONFIG_DIR/rules"',
-    'SEED_DB_RULE_SCRIPT="/usr/local/bin/seed-agy-database-rule.sh"',
+    'SEED_DB_RULE_SCRIPT="/usr/local/bin/seed-claude-database-rule.sh"',
     'prepare_dir "$AGENT_RULES_DIR"',
   ]) {
     assert.ok(entrypoint.includes(expected), `entrypoint.sh missing: ${expected}`);

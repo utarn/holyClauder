@@ -21,7 +21,7 @@ function getFilesHtml() {
     [
       'import json, sys',
       'sys.path.insert(0, "scripts")',
-      'from holygravity_router.files_ui import render_files_html',
+      'from holyclauder_router.files_ui import render_files_html',
       'json.dump({"html": render_files_html()}, sys.stdout)',
     ].join('\n'),
   );
@@ -392,25 +392,25 @@ test('/files supports folder navigation, Show Hidden toggle, .uploads shortcut, 
   await flushMicrotasks();
 
   // XSS-safe rendering: zero injected <img> tags
-  const listEl = env.document.getElementById('hg-files-list');
+  const listEl = env.document.getElementById('hc-files-list');
   assert.equal(listEl.querySelector('img'), null);
   assert.ok(listEl.textContent.includes('<img src=x onerror=alert(1)>.txt'));
 
   // Show Hidden toggle triggers ?show_hidden=1
-  const hiddenBtn = env.document.getElementById('hg-files-hidden-toggle');
+  const hiddenBtn = env.document.getElementById('hc-files-hidden-toggle');
   hiddenBtn.dispatch('click');
   await flushMicrotasks();
   assert.equal(fetchCalls[1].url, '/api/files/list?path=&show_hidden=1');
   assert.ok(listEl.textContent.includes('.gitignore'));
 
   // Quick .uploads shortcut jumps directly to .uploads
-  env.document.getElementById('hg-files-uploads-btn').dispatch('click');
+  env.document.getElementById('hc-files-uploads-btn').dispatch('click');
   await flushMicrotasks();
   assert.equal(fetchCalls[2].url, '/api/files/list?path=.uploads&show_hidden=1');
   assert.ok(listEl.textContent.includes('shot.png'));
 
   // EN -> TH switch updates chrome and page copy live
-  const filesLangSelect = env.document.querySelector('[data-hg-lang-select]');
+  const filesLangSelect = env.document.querySelector('[data-hc-lang-select]');
   filesLangSelect.value = 'th';
   filesLangSelect.dispatch('change');
   assert.equal(env.document.documentElement.lang, 'th');
@@ -540,8 +540,8 @@ test('.env workflow: Create .env from .env.example, Masked KV mode with reveal t
   await flushMicrotasks();
 
   // 1. Contextual quick bar offers "Create .env from .env.example"
-  const envBarBtn = env.document.getElementById('hg-files-env-action');
-  assert.equal(envBarBtn.getAttribute('data-hg-action'), 'create-env-from-example');
+  const envBarBtn = env.document.getElementById('hc-files-env-action');
+  assert.equal(envBarBtn.getAttribute('data-hc-action'), 'create-env-from-example');
   assert.equal(envBarBtn.textContent, 'Create .env from .env.example');
 
   // Click it -> creates demo/.env with create_only + CSRF and opens in Masked KV mode
@@ -550,61 +550,61 @@ test('.env workflow: Create .env from .env.example, Masked KV mode with reveal t
 
   const writeCall = fetchCalls.find((c) => c.url === '/api/files/write');
   assert.ok(writeCall, 'expected POST /api/files/write');
-  assert.equal(writeCall.opts.headers['X-Requested-With'], 'holygravity');
+  assert.equal(writeCall.opts.headers['X-Requested-With'], 'holyclauder');
   assert.equal(JSON.parse(writeCall.opts.body).create_only, true);
 
   // 2. .gitignore warning banner is visible because demo/.env is not ignored yet
-  const giBanner = env.document.getElementById('hg-env-gitignore-banner');
+  const giBanner = env.document.getElementById('hc-env-gitignore-banner');
   assert.equal(giBanner.hidden, false);
 
   // Click one-click "Add .env to .gitignore" -> POST with CSRF -> banner hides
-  const giFixBtn = env.document.getElementById('hg-env-gitignore-fix');
+  const giFixBtn = env.document.getElementById('hc-env-gitignore-fix');
   giFixBtn.dispatch('click');
   await flushMicrotasks();
   const giCall = fetchCalls.find((c) => c.url === '/api/files/env-gitignore');
   assert.ok(giCall);
   assert.equal(giCall.opts.method, 'POST');
-  assert.equal(giCall.opts.headers['X-Requested-With'], 'holygravity');
+  assert.equal(giCall.opts.headers['X-Requested-With'], 'holyclauder');
   assert.equal(giBanner.hidden, true);
 
   // 3. Masked Key-Value mode hides values by default (type="password")
-  const kvList = env.document.getElementById('hg-env-kv-list');
-  const valInputs = kvList.querySelectorAll('.hg-env-val');
+  const kvList = env.document.getElementById('hc-env-kv-list');
+  const valInputs = kvList.querySelectorAll('.hc-env-val');
   assert.equal(valInputs.length, 2);
   assert.equal(valInputs[0].getAttribute('type'), 'password');
-  assert.equal(valInputs[0].getAttribute('data-hg-masked'), '1');
+  assert.equal(valInputs[0].getAttribute('data-hc-masked'), '1');
   assert.equal(valInputs[1].getAttribute('type'), 'password');
 
   // Reveal single row
-  const rowRevealBtns = kvList.querySelectorAll('[data-hg-action="toggle-row-reveal"]');
+  const rowRevealBtns = kvList.querySelectorAll('[data-hc-action="toggle-row-reveal"]');
   rowRevealBtns[0].dispatch('click');
-  const afterRowReveal = kvList.querySelectorAll('.hg-env-val');
+  const afterRowReveal = kvList.querySelectorAll('.hc-env-val');
   assert.equal(afterRowReveal[0].getAttribute('type'), 'text');
   assert.equal(afterRowReveal[1].getAttribute('type'), 'password');
 
   // Reveal all -> both become text
-  env.document.getElementById('hg-env-reveal-all').dispatch('click');
-  const afterAllReveal = kvList.querySelectorAll('.hg-env-val');
+  env.document.getElementById('hc-env-reveal-all').dispatch('click');
+  const afterAllReveal = kvList.querySelectorAll('.hc-env-val');
   assert.equal(afterAllReveal[0].getAttribute('type'), 'text');
   assert.equal(afterAllReveal[1].getAttribute('type'), 'text');
 
   // Edit first value in KV mode -> preserves comment & marks dirty -> saves cleanly
   afterAllReveal[0].value = 'sk-real-key-123';
   afterAllReveal[0].dispatch('input');
-  assert.equal(env.document.getElementById('hg-editor-save').disabled, false);
+  assert.equal(env.document.getElementById('hc-editor-save').disabled, false);
 
   // Switch to Raw mode and confirm comment + updated value are synced
-  env.document.getElementById('hg-env-tab-raw').dispatch('click');
-  const rawTa = env.document.getElementById('hg-editor-textarea');
+  env.document.getElementById('hc-env-tab-raw').dispatch('click');
+  const rawTa = env.document.getElementById('hc-editor-textarea');
   assert.equal(rawTa.hidden, false);
   assert.ok(rawTa.value.includes('# App secrets'));
   assert.ok(rawTa.value.includes('API_KEY=sk-real-key-123'));
 
   // Save updated .env
-  env.document.getElementById('hg-editor-save').dispatch('click');
+  env.document.getElementById('hc-editor-save').dispatch('click');
   await flushMicrotasks();
   assert.ok(envContent.includes('API_KEY=sk-real-key-123'));
-  assert.equal(env.document.getElementById('hg-editor-save').disabled, true);
+  assert.equal(env.document.getElementById('hc-editor-save').disabled, true);
 });
 
 test('delete requires explicit confirmation, unsaved changes are guarded, binary files show Download fallback, and upload sends CSRF', async () => {
@@ -677,58 +677,58 @@ test('delete requires explicit confirmation, unsaved changes are guarded, binary
   await flushMicrotasks();
 
   // 1. Delete requires explicit modal confirmation
-  const deleteButtons = env.document.getElementById('hg-files-list').querySelectorAll('[data-hg-action="delete"]');
+  const deleteButtons = env.document.getElementById('hc-files-list').querySelectorAll('[data-hc-action="delete"]');
   deleteButtons[0].dispatch('click');
-  const modal = env.document.getElementById('hg-files-modal');
+  const modal = env.document.getElementById('hc-files-modal');
   assert.equal(modal.hidden, false, 'delete modal must open before deleting');
   assert.equal(fetchCalls.filter((c) => c.url === '/api/files/delete').length, 0);
 
   // Cancel -> still zero delete calls
-  env.document.getElementById('hg-modal-cancel').dispatch('click');
+  env.document.getElementById('hc-modal-cancel').dispatch('click');
   assert.equal(modal.hidden, true);
   assert.equal(fetchCalls.filter((c) => c.url === '/api/files/delete').length, 0);
 
   // Open again and explicitly Confirm -> calls POST /api/files/delete with CSRF
   deleteButtons[0].dispatch('click');
-  env.document.getElementById('hg-modal-confirm').dispatch('click');
+  env.document.getElementById('hc-modal-confirm').dispatch('click');
   await flushMicrotasks();
   const delCall = fetchCalls.find((c) => c.url === '/api/files/delete');
   assert.ok(delCall);
-  assert.equal(delCall.opts.headers['X-Requested-With'], 'holygravity');
+  assert.equal(delCall.opts.headers['X-Requested-With'], 'holyclauder');
   assert.equal(JSON.parse(delCall.opts.body).path, 'notes.txt');
 
   // 2. Open notes.txt, edit without saving, then try opening image.png -> unsaved guard modal appears
-  const rows = env.document.getElementById('hg-files-list').querySelectorAll('.hg-file-main');
+  const rows = env.document.getElementById('hc-files-list').querySelectorAll('.hc-file-main');
   rows[0].dispatch('click');
   await flushMicrotasks();
 
-  const ta = env.document.getElementById('hg-editor-textarea');
+  const ta = env.document.getElementById('hc-editor-textarea');
   ta.value = 'hello edited\n';
   ta.dispatch('input');
-  assert.equal(env.document.getElementById('hg-editor-dirty-chip').hidden, false);
+  assert.equal(env.document.getElementById('hc-editor-dirty-chip').hidden, false);
 
   rows[1].dispatch('click');
   assert.equal(modal.hidden, false, 'unsaved changes modal must guard switching files');
 
   // Confirm discard -> loads image.png -> triggers Download fallback
-  env.document.getElementById('hg-modal-confirm').dispatch('click');
+  env.document.getElementById('hc-modal-confirm').dispatch('click');
   await flushMicrotasks();
-  const fallback = env.document.getElementById('hg-editor-fallback');
+  const fallback = env.document.getElementById('hc-editor-fallback');
   assert.equal(fallback.hidden, false);
   assert.equal(
-    env.document.getElementById('hg-fallback-download').getAttribute('href'),
+    env.document.getElementById('hc-fallback-download').getAttribute('href'),
     '/api/files/download?path=image.png',
   );
 
   // 3. Upload file via input sends FormData with CSRF header
-  const uploadInput = env.document.getElementById('hg-files-upload-input');
+  const uploadInput = env.document.getElementById('hc-files-upload-input');
   uploadInput.files = [{ name: 'doc.txt', size: 5 }];
   uploadInput.dispatch('change');
   await flushMicrotasks();
   const upCall = fetchCalls.find((c) => c.url.startsWith('/api/files/upload'));
   assert.ok(upCall);
   assert.equal(upCall.opts.method, 'POST');
-  assert.equal(upCall.opts.headers['X-Requested-With'], 'holygravity');
+  assert.equal(upCall.opts.headers['X-Requested-With'], 'holyclauder');
   assert.equal(upCall.opts.body.entries.length, 1);
 });
 
@@ -771,23 +771,23 @@ test('/files Smart ZIP toolbar & folder actions default to include_env=0, toggle
   const env = mountFilesPage({ fetchImpl });
   await flushMicrotasks();
 
-  const zipBtn = env.document.getElementById('hg-files-zip-btn');
-  const includeEnvCheckbox = env.document.getElementById('hg-files-zip-include-env');
+  const zipBtn = env.document.getElementById('hc-files-zip-btn');
+  const includeEnvCheckbox = env.document.getElementById('hc-files-zip-include-env');
   assert.ok(zipBtn, 'expected toolbar Download ZIP button inside files-dir-actions slot');
   assert.ok(includeEnvCheckbox, 'expected Include .env checkbox');
   assert.equal(includeEnvCheckbox.checked, false, 'Include .env must be unchecked by default');
   assert.equal(zipBtn.getAttribute('href'), '/api/files/zip?path=&include_env=0');
 
   // Folder row in listing also exposes a ZIP download link defaulting to include_env=0
-  const rowZipLink = env.document.getElementById('hg-files-list').querySelector('[data-hg-action="download-zip"]');
+  const rowZipLink = env.document.getElementById('hc-files-list').querySelector('[data-hc-action="download-zip"]');
   assert.ok(rowZipLink);
   assert.equal(rowZipLink.getAttribute('href'), '/api/files/zip?path=myapp&include_env=0');
 
   // Navigate into myapp -> toolbar ZIP button updates to myapp
-  env.document.getElementById('hg-files-list').querySelector('.hg-file-main').dispatch('click');
+  env.document.getElementById('hc-files-list').querySelector('.hc-file-main').dispatch('click');
   await flushMicrotasks();
   assert.equal(zipBtn.getAttribute('href'), '/api/files/zip?path=myapp&include_env=0');
-  const subZipLink = env.document.getElementById('hg-files-list').querySelector('[data-hg-action="download-zip"]');
+  const subZipLink = env.document.getElementById('hc-files-list').querySelector('[data-hc-action="download-zip"]');
   assert.equal(subZipLink.getAttribute('href'), '/api/files/zip?path=myapp%2Fsrc&include_env=0');
 
   // Opt in to include .env -> both toolbar and subfolder ZIP links switch to include_env=1
@@ -803,7 +803,7 @@ test('/files Smart ZIP toolbar & folder actions default to include_env=0, toggle
   assert.equal(subZipLink.getAttribute('href'), '/api/files/zip?path=myapp%2Fsrc&include_env=0');
 
   // Switch EN -> TH updates Download ZIP and Include .env labels live
-  const zipLangSelect = env.document.querySelector('[data-hg-lang-select]');
+  const zipLangSelect = env.document.querySelector('[data-hc-lang-select]');
   zipLangSelect.value = 'th';
   zipLangSelect.dispatch('change');
   assert.equal(env.document.querySelector('[data-i18n="files.downloadZip"]').textContent, 'ดาวน์โหลด ZIP');

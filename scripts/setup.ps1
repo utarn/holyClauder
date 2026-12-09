@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 # ==============================================================================
-# HolyGravity — automatic setup (PowerShell)
+# HolyClauder — automatic setup (PowerShell)
 #
 # Locates (or shallow-clones) the repository, writes a .env with the default
 # terminal password and a generated Postgres password, creates the bind-mount
@@ -11,11 +11,11 @@
 #   setup.ps1 [-Dir DIR] [-Ref REF] [-NoStart] [-Build] [-Full] [-Help]
 #
 # The same settings can be given as environment variables:
-#   HOLYGRAVITY_SETUP_DIR, HOLYGRAVITY_SETUP_REF, HOLYGRAVITY_SETUP_START,
-#   HOLYGRAVITY_SETUP_BUILD, HOLYGRAVITY_SETUP_COMPOSE
+#   HOLYCLAUDER_SETUP_DIR, HOLYCLAUDER_SETUP_REF, HOLYCLAUDER_SETUP_START,
+#   HOLYCLAUDER_SETUP_BUILD, HOLYCLAUDER_SETUP_COMPOSE
 #
 # Typical one-liner:
-#   irm https://raw.githubusercontent.com/utarn/holygravity/main/scripts/setup.ps1 | iex
+#   irm https://raw.githubusercontent.com/utarn/holyclauder/main/scripts/setup.ps1 | iex
 # ==============================================================================
 
 & {
@@ -27,8 +27,8 @@
 
     $ErrorActionPreference = 'Stop'
 
-    $RepoUrl = 'https://github.com/utarn/holygravity.git'
-    $ImageRepo = 'registry2.zarimpun.com/ddmt/holygravity'
+    $RepoUrl = 'https://github.com/utarn/holyclauder.git'
+    $ImageRepo = 'registry2.zarimpun.com/ddmt/holyclauder'
 
     function Get-SetupEnvValue {
         param([string]$Name, [string]$Default)
@@ -39,27 +39,27 @@
         return $value
     }
 
-    $SetupDir = Get-SetupEnvValue 'HOLYGRAVITY_SETUP_DIR' './holygravity'
-    $SetupRef = Get-SetupEnvValue 'HOLYGRAVITY_SETUP_REF' 'main'
-    $SetupStart = Get-SetupEnvValue 'HOLYGRAVITY_SETUP_START' '1'
-    $SetupBuild = Get-SetupEnvValue 'HOLYGRAVITY_SETUP_BUILD' '0'
-    $SetupCompose = Get-SetupEnvValue 'HOLYGRAVITY_SETUP_COMPOSE' 'quick'
-    $SetupPrereqs = Get-SetupEnvValue 'HOLYGRAVITY_SETUP_PREREQS' '1'
-    $SetupSourceUrl = Get-SetupEnvValue 'HOLYGRAVITY_SETUP_SOURCE_URL' ''
-    $SetupGit = Get-SetupEnvValue 'HOLYGRAVITY_SETUP_GIT' '1'
-    $GitName = Get-SetupEnvValue 'HOLYGRAVITY_GIT_NAME' ''
-    $GitEmail = Get-SetupEnvValue 'HOLYGRAVITY_GIT_EMAIL' ''
-    $GitDefaultName = 'HolyGravity User'
+    $SetupDir = Get-SetupEnvValue 'HOLYCLAUDER_SETUP_DIR' './holyclauder'
+    $SetupRef = Get-SetupEnvValue 'HOLYCLAUDER_SETUP_REF' 'main'
+    $SetupStart = Get-SetupEnvValue 'HOLYCLAUDER_SETUP_START' '1'
+    $SetupBuild = Get-SetupEnvValue 'HOLYCLAUDER_SETUP_BUILD' '0'
+    $SetupCompose = Get-SetupEnvValue 'HOLYCLAUDER_SETUP_COMPOSE' 'quick'
+    $SetupPrereqs = Get-SetupEnvValue 'HOLYCLAUDER_SETUP_PREREQS' '1'
+    $SetupSourceUrl = Get-SetupEnvValue 'HOLYCLAUDER_SETUP_SOURCE_URL' ''
+    $SetupGit = Get-SetupEnvValue 'HOLYCLAUDER_SETUP_GIT' '1'
+    $GitName = Get-SetupEnvValue 'HOLYCLAUDER_GIT_NAME' ''
+    $GitEmail = Get-SetupEnvValue 'HOLYCLAUDER_GIT_EMAIL' ''
+    $GitDefaultName = 'HolyClauder User'
     $GitDefaultEmail = 'mdmt@scigrad.com'
 
     function Write-Info {
         param([string]$Message)
-        Write-Host "[holygravity-setup] $Message"
+        Write-Host "[holyclauder-setup] $Message"
     }
 
     function Write-Warn {
         param([string]$Message)
-        Write-Warning "[holygravity-setup] $Message"
+        Write-Warning "[holyclauder-setup] $Message"
     }
 
     function Show-Usage {
@@ -67,19 +67,19 @@
 usage: setup.ps1 [options]
 
   -Dir DIR    Clone destination when not already in a checkout
-               (default: ./holygravity, env HOLYGRAVITY_SETUP_DIR)
+               (default: ./holyclauder, env HOLYCLAUDER_SETUP_DIR)
   -Ref REF    Branch or tag to clone (default: main,
-               env HOLYGRAVITY_SETUP_REF)
+               env HOLYCLAUDER_SETUP_REF)
   -NoStart    Configure only; do not pull/build/start
-               (env HOLYGRAVITY_SETUP_START=0)
+               (env HOLYCLAUDER_SETUP_START=0)
   -Build      Build locally instead of pulling the published image
-               (env HOLYGRAVITY_SETUP_BUILD=1)
+               (env HOLYCLAUDER_SETUP_BUILD=1)
   -Full       Deprecated: docker-compose.yml is the only Compose file
-               (env HOLYGRAVITY_SETUP_COMPOSE=full)
+               (env HOLYCLAUDER_SETUP_COMPOSE=full)
   -SkipPrereqs Do not install Git, Docker Desktop, or VS Code
-               (env HOLYGRAVITY_SETUP_PREREQS=0)
+               (env HOLYCLAUDER_SETUP_PREREQS=0)
   -SkipGitConfig Do not configure the Git identity or copy the host config
-                 (env HOLYGRAVITY_SETUP_GIT=0)
+                 (env HOLYCLAUDER_SETUP_GIT=0)
   -Help       Show this help
 '@
     }
@@ -256,7 +256,7 @@ usage: setup.ps1 [options]
         } else {
             $url = $SetupSourceUrl
             if (-not $url) {
-                $url = 'https://raw.githubusercontent.com/utarn/holygravity/' + $SetupRef + '/scripts/setup.ps1'
+                $url = 'https://raw.githubusercontent.com/utarn/holyclauder/' + $SetupRef + '/scripts/setup.ps1'
             }
             $target = "irm '" + ($url -replace "'", "''") + "' | iex"
         }
@@ -298,7 +298,7 @@ usage: setup.ps1 [options]
     function Get-GitInstallerUrl {
         $pattern = '^Git-.*-64-bit\.exe$'
         if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { $pattern = '^Git-.*-arm64\.exe$' }
-        $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/git-for-windows/git/releases/latest' -Headers @{ 'User-Agent' = 'holygravity-setup' } -UseBasicParsing
+        $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/git-for-windows/git/releases/latest' -Headers @{ 'User-Agent' = 'holyclauder-setup' } -UseBasicParsing
         $asset = $release.assets | Where-Object { $_.name -match $pattern } | Select-Object -First 1
         if (-not $asset) { throw 'Could not find the Git for Windows installer.' }
         return $asset.browser_download_url
@@ -354,7 +354,7 @@ usage: setup.ps1 [options]
 
     function Install-Direct {
         param([string]$Tool)
-        $work = Join-Path $env:TEMP ('holygravity-' + $Tool + '-' + [guid]::NewGuid().ToString('N'))
+        $work = Join-Path $env:TEMP ('holyclauder-' + $Tool + '-' + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Force -Path $work | Out-Null
         try {
             switch ($Tool) {
@@ -451,10 +451,10 @@ usage: setup.ps1 [options]
         Write-Info 'Set them on the host, then re-run setup:'
         Write-Info '  git config --global user.name  "Your Name"'
         Write-Info '  git config --global user.email "you@example.com"'
-        Write-Info 'Setup copies the global config into HOLYGRAVITY_GIT_CONFIG_DIR (./data/git by default),'
+        Write-Info 'Setup copies the global config into HOLYCLAUDER_GIT_CONFIG_DIR (./data/git by default),'
         Write-Info 'which the container mounts at /home/dev/.config/git, so the identity also'
-        Write-Info 'applies inside HolyGravity. Non-interactive: set HOLYGRAVITY_GIT_NAME and'
-        Write-Info 'HOLYGRAVITY_GIT_EMAIL instead.'
+        Write-Info 'applies inside HolyClauder. Non-interactive: set HOLYCLAUDER_GIT_NAME and'
+        Write-Info 'HOLYCLAUDER_GIT_EMAIL instead.'
     }
 
     function Resolve-GitIdentity {
@@ -516,9 +516,9 @@ usage: setup.ps1 [options]
 
     function Copy-GitConfig {
         param([string]$RepoRoot)
-        $gitDir = Get-EnvValue -Path '.env' -Key 'HOLYGRAVITY_GIT_CONFIG_DIR' -Default './data/git'
+        $gitDir = Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_GIT_CONFIG_DIR' -Default './data/git'
         if ($gitDir -notmatch '[\\/]') {
-            Write-Warn 'HOLYGRAVITY_GIT_CONFIG_DIR is not a host path; skipping the Git config copy.'
+            Write-Warn 'HOLYCLAUDER_GIT_CONFIG_DIR is not a host path; skipping the Git config copy.'
             return
         }
         if ([System.IO.Path]::IsPathRooted($gitDir)) {
@@ -683,8 +683,8 @@ usage: setup.ps1 [options]
             if ($idCommand) {
                 $rootUid = (& id -u 2>$null | Out-String).Trim()
                 if ($rootUid -eq '0') {
-                    if ($env:HOLYGRAVITY_SETUP_ALLOW_ROOT -ne '1') {
-                        throw 'Refusing to run as root. Run setup.ps1 as the user who will own the workspace, or set HOLYGRAVITY_SETUP_ALLOW_ROOT=1 if you accept root-owned files.'
+                    if ($env:HOLYCLAUDER_SETUP_ALLOW_ROOT -ne '1') {
+                        throw 'Refusing to run as root. Run setup.ps1 as the user who will own the workspace, or set HOLYCLAUDER_SETUP_ALLOW_ROOT=1 if you accept root-owned files.'
                     }
                     Write-Warn 'Running as root; bind-mount roots and .env may be root-owned.'
                 }
@@ -701,13 +701,13 @@ usage: setup.ps1 [options]
             $target = $SetupDir
             if (Test-Path -LiteralPath (Join-Path $target '.git')) {
                 $origin = (& git -C $target remote get-url origin 2>$null | Out-String).Trim()
-                if ($origin -notlike '*holygravity*') {
-                    throw "$target is a git checkout but not HolyGravity (origin: $origin). Set HOLYGRAVITY_SETUP_DIR."
+                if ($origin -notlike '*holyclauder*') {
+                    throw "$target is a git checkout but not HolyClauder (origin: $origin). Set HOLYCLAUDER_SETUP_DIR."
                 }
                 Write-Info "Using existing checkout: $target"
             } elseif ((Test-Path -LiteralPath $target) -and
                 (Get-ChildItem -LiteralPath $target -Force | Select-Object -First 1)) {
-                throw "$target exists and is not a HolyGravity checkout. Set HOLYGRAVITY_SETUP_DIR to an empty or new directory."
+                throw "$target exists and is not a HolyClauder checkout. Set HOLYCLAUDER_SETUP_DIR to an empty or new directory."
             } else {
                 Write-Info "Cloning $RepoUrl ($SetupRef) into $target"
                 & git clone --depth 1 --branch $SetupRef $RepoUrl $target
@@ -769,39 +769,39 @@ usage: setup.ps1 [options]
             Set-EnvValue -Path '.env' -Key 'POSTGRES_PASSWORD' -Value (New-HexSecret)
             Set-EnvValue -Path '.env' -Key 'PUID' -Value '1000'
             Set-EnvValue -Path '.env' -Key 'PGID' -Value '1000'
-            Set-EnvValue -Path '.env' -Key 'HOLYGRAVITY_IMAGE' -Value $image
+            Set-EnvValue -Path '.env' -Key 'HOLYCLAUDER_IMAGE' -Value $image
             Write-Info 'Wrote .env with the default TTYD_PASSWORD=mdmt and a generated POSTGRES_PASSWORD'
         } else {
             $existingPassword = Get-EnvValue -Path '.env' -Key 'TTYD_PASSWORD' -Default 'mdmt'
             if ([string]::IsNullOrEmpty($existingPassword) -or $existingPassword -eq 'mdmt') {
                 Write-Warn 'Existing .env uses the public default TTYD_PASSWORD. Change it before exposing the terminal.'
             }
-            $existingImage = Get-EnvValue -Path '.env' -Key 'HOLYGRAVITY_IMAGE' -Default 'holygravity:local'
+            $existingImage = Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_IMAGE' -Default 'holyclauder:local'
             if ($existingImage -ne $image) {
-                Set-EnvValue -Path '.env' -Key 'HOLYGRAVITY_IMAGE' -Value $image
-                Write-Info "Updated HOLYGRAVITY_IMAGE to $image"
+                Set-EnvValue -Path '.env' -Key 'HOLYCLAUDER_IMAGE' -Value $image
+                Write-Info "Updated HOLYCLAUDER_IMAGE to $image"
             }
             Write-Info 'Using existing .env (other values left unchanged)'
         }
 
         Write-Info 'Creating bind-mount roots:'
-        New-MountRoot -RepoRoot $repoRoot -Relative (Get-EnvValue -Path '.env' -Key 'HOLYGRAVITY_WORKSPACE' -Default './workspace') -Credential $false
-        $agentDir = Get-EnvValue -Path '.env' -Key 'HOLYGRAVITY_AGENT_DIR' -Default 'gemini'
+        New-MountRoot -RepoRoot $repoRoot -Relative (Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_WORKSPACE' -Default './workspace') -Credential $false
+        $agentDir = Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_AGENT_DIR' -Default 'claude'
         if ($agentDir -match '[\\/]' -or $agentDir -eq '.' -or $agentDir -eq '..') {
             New-MountRoot -RepoRoot $repoRoot -Relative $agentDir -Credential $true
         } else {
             Write-Info "  Docker named volume: $agentDir"
         }
-        New-MountRoot -RepoRoot $repoRoot -Relative (Get-EnvValue -Path '.env' -Key 'HOLYGRAVITY_TERMINAL_STATE' -Default './data/terminal') -Credential $false
-        New-MountRoot -RepoRoot $repoRoot -Relative (Get-EnvValue -Path '.env' -Key 'HOLYGRAVITY_GH_CONFIG_DIR' -Default './data/gh') -Credential $true
-        New-MountRoot -RepoRoot $repoRoot -Relative (Get-EnvValue -Path '.env' -Key 'HOLYGRAVITY_GLAB_CONFIG_DIR' -Default './data/glab') -Credential $true
-        New-MountRoot -RepoRoot $repoRoot -Relative (Get-EnvValue -Path '.env' -Key 'HOLYGRAVITY_BDATA_CONFIG_DIR' -Default './data/bdata') -Credential $true
+        New-MountRoot -RepoRoot $repoRoot -Relative (Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_TERMINAL_STATE' -Default './data/terminal') -Credential $false
+        New-MountRoot -RepoRoot $repoRoot -Relative (Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_GH_CONFIG_DIR' -Default './data/gh') -Credential $true
+        New-MountRoot -RepoRoot $repoRoot -Relative (Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_GLAB_CONFIG_DIR' -Default './data/glab') -Credential $true
+        New-MountRoot -RepoRoot $repoRoot -Relative (Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_BDATA_CONFIG_DIR' -Default './data/bdata') -Credential $true
 
-        $gitConfigDir = Get-EnvValue -Path '.env' -Key 'HOLYGRAVITY_GIT_CONFIG_DIR' -Default './data/git'
+        $gitConfigDir = Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_GIT_CONFIG_DIR' -Default './data/git'
         if ($gitConfigDir -match '[\\/]') {
             New-MountRoot -RepoRoot $repoRoot -Relative $gitConfigDir -Credential $false
         } else {
-            Write-Warn "HOLYGRAVITY_GIT_CONFIG_DIR=$gitConfigDir is not a host path; the container can use a named volume, but setup cannot copy the config into it."
+            Write-Warn "HOLYCLAUDER_GIT_CONFIG_DIR=$gitConfigDir is not a host path; the container can use a named volume, but setup cannot copy the config into it."
         }
 
         $gitIdentityMissing = $false
@@ -811,7 +811,7 @@ usage: setup.ps1 [options]
         }
 
         if ($SetupCompose -eq 'full') {
-            Write-Warn '-Full / HOLYGRAVITY_SETUP_COMPOSE=full is deprecated; docker-compose.yml is the only Compose file.'
+            Write-Warn '-Full / HOLYCLAUDER_SETUP_COMPOSE=full is deprecated; docker-compose.yml is the only Compose file.'
         }
         $composeFile = 'docker-compose.yml'
 
@@ -824,7 +824,7 @@ usage: setup.ps1 [options]
                 }
             } else {
                 Write-Info "Pulling $image"
-                & docker compose -f $composeFile pull holygravity
+                & docker compose -f $composeFile pull holyclauder
                 if ($LASTEXITCODE -eq 0) {
                     & docker compose -f $composeFile up -d
                     if ($LASTEXITCODE -ne 0) {
@@ -841,15 +841,15 @@ usage: setup.ps1 [options]
             & docker compose -f $composeFile ps
         }
 
-        $port = Get-EnvValue -Path '.env' -Key 'HOLYGRAVITY_TERMINAL_PORT' -Default '7681'
+        $port = Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_TERMINAL_PORT' -Default '7681'
         $password = Get-EnvValue -Path '.env' -Key 'TTYD_PASSWORD' -Default 'mdmt'
 
         Write-Host ''
-        Write-Info 'HolyGravity is ready.'
+        Write-Info 'HolyClauder is ready.'
         Write-Host "  URL:      http://127.0.0.1:${port}"
         Write-Host "  Password: $password"
         Write-Host ''
-        Write-Host "Next: open http://127.0.0.1:${port}/agy and choose '1. Google OAuth'."
+        Write-Host "Next: open http://127.0.0.1:${port}/claude and choose '1. Google OAuth'."
 
         if ($gitIdentityMissing) {
             Write-Host ''

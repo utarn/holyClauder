@@ -1,27 +1,27 @@
-"""Route resolution for the HolyGravity terminal router."""
+"""Route resolution for the HolyClauder terminal router."""
 from __future__ import annotations
 
 from typing import Optional
 
 from .config import (
-    DEFAULT_AGY_BACKEND,
+    DEFAULT_CLAUDE_BACKEND,
     DEFAULT_PGADMIN_BACKEND,
     DEFAULT_SHELL_BACKEND,
 )
 
 
 UPLOAD_PATHS: dict[str, str] = {
-    "/agy/upload": "agy",
+    "/claude/upload": "claude",
     "/shell/upload": "shell",
 }
 
 PREVIEW_PREFIX = "/preview"
 
-# All path prefixes owned by HolyGravity itself; SPA/HMR fallback must never
+# All path prefixes owned by HolyClauder itself; SPA/HMR fallback must never
 # hijack these routes.
 ROUTER_OWNED_PREFIXES: tuple[str, ...] = (
     "/shell",
-    "/agy",
+    "/claude",
     "/database",
     "/files",
     "/studio",
@@ -54,7 +54,7 @@ def is_studio_page_path(raw_path: str) -> bool:
 
 
 def is_router_owned_path(raw_path: str) -> bool:
-    """Return True when *raw_path* is owned by HolyGravity and must not fall back."""
+    """Return True when *raw_path* is owned by HolyClauder and must not fall back."""
     path = raw_path.partition("?")[0]
     if path == "/":
         return True
@@ -102,7 +102,7 @@ def is_checkpoints_api_path(raw_path: str) -> bool:
 
 
 def upload_target_for_path(raw_path: str) -> Optional[str]:
-    """Return ``'agy'`` or ``'shell'`` for upload paths, else ``None``."""
+    """Return ``'claude'`` or ``'shell'`` for upload paths, else ``None``."""
     return UPLOAD_PATHS.get(raw_path.partition("?")[0])
 
 
@@ -110,12 +110,12 @@ def resolve_proxy_route(
     raw_path: str,
     *,
     shell_backend: str = DEFAULT_SHELL_BACKEND,
-    agy_backend: str = DEFAULT_AGY_BACKEND,
+    claude_backend: str = DEFAULT_CLAUDE_BACKEND,
     pgadmin_backend: str = DEFAULT_PGADMIN_BACKEND,
 ) -> Optional[tuple[str, str]]:
     """Map an encoded request target to ``(backend_url, target_path)``.
 
-    ``raw_path`` is the encoded request target, e.g. ``/agy/ws?arg=x``.
+    ``raw_path`` is the encoded request target, e.g. ``/claude/ws?arg=x``.
     Router-owned routes such as the Dashboard at ``/`` and terminal upload
     endpoints return ``None``.
     """
@@ -128,10 +128,10 @@ def resolve_proxy_route(
         return shell_backend, "/shell/" + suffix
     if path.startswith("/shell/"):
         return shell_backend, raw_path
-    if path in ("/agy", "/agy/"):
-        return agy_backend, "/agy/" + suffix
-    if path.startswith("/agy/"):
-        return agy_backend, raw_path
+    if path in ("/claude", "/claude/"):
+        return claude_backend, "/claude/" + suffix
+    if path.startswith("/claude/"):
+        return claude_backend, raw_path
     if path in ("/database", "/database/"):
         return pgadmin_backend, "/database/" + suffix
     if path.startswith("/database/"):

@@ -1,4 +1,4 @@
-# HolyGravity — language/compiler toolchain environment for login shells.
+# HolyClauder — language/compiler toolchain environment for login shells.
 # shellcheck shell=sh
 #
 # The same PATH and environment are exported by the Dockerfile ENV so non-login

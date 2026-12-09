@@ -1,4 +1,4 @@
-# HolyGravity
+# HolyClauder
 
 **Run it in one line.** The setup script clones the repository, writes a `.env`
 with the default terminal password (`mdmt`) and a generated PostgreSQL password,
@@ -9,47 +9,47 @@ it finishes.
 Linux and macOS:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/utarn/holygravity/main/scripts/setup.sh | bash
+curl -fsSL https://raw.githubusercontent.com/utarn/holyclauder/main/scripts/setup.sh | bash
 ```
 
 Windows (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/utarn/holygravity/main/scripts/setup.ps1 | iex
+irm https://raw.githubusercontent.com/utarn/holyclauder/main/scripts/setup.ps1 | iex
 ```
 
 On Windows, the script asks for UAC once and then installs Git for Windows,
 Docker Desktop (all users; Docker VMM on a fresh install), and VS Code (all
-users) only when they are missing. Set `HOLYGRAVITY_SETUP_PREREQS=0` or pass
+users) only when they are missing. Set `HOLYCLAUDER_SETUP_PREREQS=0` or pass
 `-SkipPrereqs` to manage those tools yourself.
 
 The setup scripts prompt only for a missing Git identity and copy your global
 Git config into `./data/git` for the container. Pressing Enter at either prompt
-accepts the defaults: `HolyGravity User` and `mdmt@scigrad.com`.
+accepts the defaults: `HolyClauder User` and `mdmt@scigrad.com`.
 
 Prefer the manual path, or need the annotated Compose file? Use the
 [manual quick start](#manual-quick-start).
 
-HolyGravity is an **Antigravity-first coding container**: a standalone, amd64 Linux
-image that vendors the pinned Antigravity CLI (`agy`), an authenticated browser
+HolyClauder is an **Claude Code-first coding container**: a standalone, amd64 Linux
+image that vendors the pinned Claude Code CLI (`claude`), an authenticated browser
 **terminal router**, and a broad language/compiler toolchain. It runs on any
-Docker host as a compact **core stack** (`holygravity`, companion `postgres`, and
+Docker host as a compact **core stack** (`holyclauder`, companion `postgres`, and
 internal `pgadmin`), keeps your workspace and agent credentials persisted across
 restarts, and exposes one authenticated browser entry point on port `7681`.
 
-- `agy` is fetched from the upstream auto-updater manifest at image build time
+- `claude` is fetched from the upstream auto-updater manifest at image build time
   and verified against the manifest's SHA-512; runtime auto-update is disabled.
 - One authenticated **terminal router** on port `7681` serves the **Dashboard**
   at `/`, **Studio** at `/studio`, the **Files route** at `/files`, the
   **Preview route** at `/preview/<port>/`, the **Database route** at `/database`,
   and two directly bookmarkable browser terminals: `/shell` (a login shell) and
-  `/agy` (the Antigravity TUI in a persistent tmux session, started with
+  `/claude` (the Claude Code TUI in a persistent tmux session, started with
   `--dangerously-skip-permissions` so tool requests are auto-approved).
-- A compact `40px` **Mission Control Strip** spans `/`, `/agy`, `/studio`,
+- A compact `40px` **Mission Control Strip** spans `/`, `/claude`, `/studio`,
   `/files`, and `/shell` (with `Database` opening `/database` in a new tab),
   sharing a persisted `EN / ไทย / 中文` language selector and a
   `System / Light / Dark` theme selector across all router UI chrome. On
-  `/agy` and `/shell`, the bundled `ttyd-mobile` fork adds an on-screen keyboard,
+  `/claude` and `/shell`, the bundled `ttyd-mobile` fork adds an on-screen keyboard,
   touch selection, and WebApp-friendly layout for phones while keeping the
   desktop UI; `📎 Upload`, `⌨`, the language selector, and the theme selector live
   in the top bar and remember keyboard visibility, Thai/English Kedmanee layout,
@@ -65,8 +65,8 @@ Prerequisites: Docker Engine or Docker Desktop with Compose v2, network reach to
 
 ```bash
 # 1. Get the repository and enter it (Compose uses relative paths from here).
-git clone git@github.com:utarn/holygravity.git
-cd holygravity
+git clone git@github.com:utarn/holyclauder.git
+cd holyclauder
 
 # 2. Create your local configuration.
 cp .env.example .env
@@ -77,7 +77,7 @@ openssl rand -base64 24
 
 # 4. Create the host bind-mount roots (Docker can create them, but this keeps
 #    ownership predictable and lets you lock down credential directories).
-#    The agent state uses the `gemini` Docker named volume, so there is no host
+#    The agent state uses the `claude` Docker named volume, so there is no host
 #    directory to create for it.
 mkdir -p workspace data/terminal data/gh data/glab data/bdata
 chmod 700 data/gh data/glab data/bdata
@@ -103,7 +103,7 @@ compile tmux. Later starts reuse the image.
 Builds use BuildKit cache mounts for the checksum-verified downloads
 (`scripts/download.sh`), npm, pip, and apt archives, and fetch the pinned
 archives in parallel (four at a time by default; set
-`HOLYGRAVITY_DOWNLOAD_JOBS` as a build arg to change it). Rebuilding after a
+`HOLYCLAUDER_DOWNLOAD_JOBS` as a build arg to change it). Rebuilding after a
 Dockerfile or script change reuses those cached files instead of downloading
 them again. The cache lives in the local builder cache; `docker builder prune`
 clears it and `--no-cache` forces a from-scratch build.
@@ -116,51 +116,51 @@ Bash also accepts the equivalent flags.
 
 | Variable | Flag | Default | Meaning |
 | --- | --- | --- | --- |
-| `HOLYGRAVITY_SETUP_DIR` | `--dir` | `./holygravity` | Directory to clone into when not already in a checkout. |
-| `HOLYGRAVITY_SETUP_REF` | `--ref` | `main` | Branch or tag to clone. |
-| `HOLYGRAVITY_SETUP_START` | `--no-start` | `1` | Set to `0` to configure only and start nothing. |
-| `HOLYGRAVITY_SETUP_BUILD` | `--build` | `0` | Set to `1` to skip the pull and build locally. |
-| `HOLYGRAVITY_SETUP_COMPOSE` | `--full` | `quick` | Deprecated: `docker-compose.yml` is the only Compose file; `full` prints a warning and proceeds. |
-| `HOLYGRAVITY_SETUP_PREREQS` | `-SkipPrereqs` (PowerShell) | `1` | Set to `0` to skip installing Git, Docker Desktop, and VS Code on Windows. |
-| `HOLYGRAVITY_SETUP_GIT` | `--skip-git-config` / `-SkipGitConfig` | `1` | Set to `0` to skip Git identity setup and copying the host config. |
-| `HOLYGRAVITY_GIT_NAME` | — | empty | Git `user.name` to set when the host has none. |
-| `HOLYGRAVITY_GIT_EMAIL` | — | empty | Git `user.email` to set when the host has none. |
-| `HOLYGRAVITY_GIT_CONFIG_DIR` | — | `./data/git` | Host directory mounted at `/home/dev/.config/git`; the setup scripts copy the global Git config here. |
+| `HOLYCLAUDER_SETUP_DIR` | `--dir` | `./holyclauder` | Directory to clone into when not already in a checkout. |
+| `HOLYCLAUDER_SETUP_REF` | `--ref` | `main` | Branch or tag to clone. |
+| `HOLYCLAUDER_SETUP_START` | `--no-start` | `1` | Set to `0` to configure only and start nothing. |
+| `HOLYCLAUDER_SETUP_BUILD` | `--build` | `0` | Set to `1` to skip the pull and build locally. |
+| `HOLYCLAUDER_SETUP_COMPOSE` | `--full` | `quick` | Deprecated: `docker-compose.yml` is the only Compose file; `full` prints a warning and proceeds. |
+| `HOLYCLAUDER_SETUP_PREREQS` | `-SkipPrereqs` (PowerShell) | `1` | Set to `0` to skip installing Git, Docker Desktop, and VS Code on Windows. |
+| `HOLYCLAUDER_SETUP_GIT` | `--skip-git-config` / `-SkipGitConfig` | `1` | Set to `0` to skip Git identity setup and copying the host config. |
+| `HOLYCLAUDER_GIT_NAME` | — | empty | Git `user.name` to set when the host has none. |
+| `HOLYCLAUDER_GIT_EMAIL` | — | empty | Git `user.email` to set when the host has none. |
+| `HOLYCLAUDER_GIT_CONFIG_DIR` | — | `./data/git` | Host directory mounted at `/home/dev/.config/git`; the setup scripts copy the global Git config here. |
 
 A newly created `.env` sets
-`HOLYGRAVITY_IMAGE=registry2.zarimpun.com/ddmt/holygravity:latest`, and an
+`HOLYCLAUDER_IMAGE=registry2.zarimpun.com/ddmt/holyclauder:latest`, and an
 existing `.env` is updated to that tag when it differs; all other values are
 preserved. Both scripts refresh an existing checkout with `git pull --ff-only`
 before configuring it.
 
-On Windows, `HOLYGRAVITY_SETUP_SOURCE_URL` overrides the URL used when a piped
+On Windows, `HOLYCLAUDER_SETUP_SOURCE_URL` overrides the URL used when a piped
 run relaunches itself elevated.
 
 An existing `.env` is never modified. Re-running the script is safe. Run it as
 your normal user: it refuses to run as root unless
-`HOLYGRAVITY_SETUP_ALLOW_ROOT=1` is set, because root-owned bind mounts are
+`HOLYCLAUDER_SETUP_ALLOW_ROOT=1` is set, because root-owned bind mounts are
 unsupported.
 
-### Sign in to Antigravity (`agy`)
+### Sign in to Claude Code (`claude`)
 
-1. Open `http://127.0.0.1:7681/agy`.
+1. Open `http://127.0.0.1:7681/claude`.
 2. Choose **1. Google OAuth**.
-3. `agy` cannot open a local browser. It prints a Google authorization URL; open
+3. `claude` cannot open a local browser. It prints a Google authorization URL; open
    that URL on any device with a browser, approve access, and copy the code Google
    shows.
-4. Paste the code into the `agy` prompt. `agy` writes the OAuth token to the
+4. Paste the code into the `claude` prompt. `claude` writes the OAuth token to the
    agent bind mount, where it survives restarts.
 
 The full walkthrough — including token paths and permissions, the concurrent-token
 bug, and the `--remote-control` note — is in
-[docs/antigravity-auth.md](docs/antigravity-auth.md). For unattended automation,
-`agy` also supports a `GEMINI_API_KEY` provider mode or Application Default
+[docs/claude-auth.md](docs/claude-auth.md). For unattended automation,
+`claude` also supports a `ANTHROPIC_AUTH_TOKEN` provider mode or Application Default
 Credentials (ADC); both are documented there.
 
 ## Browser routes and workspace UX
 
 Opening `http://127.0.0.1:7681/` after authentication lands on the **Dashboard**
-(replacing the legacy redirect to `/shell`; `/shell` and `/agy` remain directly
+(replacing the legacy redirect to `/shell`; `/shell` and `/claude` remain directly
 bookmarkable top-level routes). Every route shares the same HTTP Basic credential
 (`TTYD_PASSWORD`, empty username), and the `40px` Mission Control Strip links
 between them with a shared persisted `EN / ไทย / 中文` language selector and a
@@ -168,53 +168,53 @@ between them with a shared persisted `EN / ไทย / 中文` language selector
 
 | Route | Purpose |
 | --- | --- |
-| `/` | **Dashboard** — tri-lingual (`EN / ไทย / 中文`) landing page with a live five-probe first-run setup checklist (`agy` auth, companion PostgreSQL, `gh` auth, Git identity, Docker socket), detected Running Apps with Preview/Studio/Direct actions, and Workspace **Projects** with one-click **Checkpoint** Save/Undo/Redo/Timeline controls and Smart ZIP export. |
-| `/agy` | Antigravity CLI (`agy`) TUI in a persistent tmux session, with drag-and-drop, clipboard paste, and mobile `📎 Upload` plus `⌨`, language, and theme controls in the top bar. |
-| `/studio` | **Studio** — resizable desktop split-screen (`>= 900px`) pairing `/agy` beside a live **Preview route** viewport (app/port selector, Refresh, `?port=` deep-link, path bar, Reload, Desktop/Mobile `390×844` toggle, Open Preview, Open Direct); switches to a two-tab Agent/Preview view below `900px` while keeping both iframes mounted. |
+| `/` | **Dashboard** — tri-lingual (`EN / ไทย / 中文`) landing page with a live five-probe first-run setup checklist (`claude` auth, companion PostgreSQL, `gh` auth, Git identity, Docker socket), detected Running Apps with Preview/Studio/Direct actions, and Workspace **Projects** with one-click **Checkpoint** Save/Undo/Redo/Timeline controls and Smart ZIP export. |
+| `/claude` | Claude Code CLI (`claude`) TUI in a persistent tmux session, with drag-and-drop, clipboard paste, and mobile `📎 Upload` plus `⌨`, language, and theme controls in the top bar. |
+| `/studio` | **Studio** — resizable desktop split-screen (`>= 900px`) pairing `/claude` beside a live **Preview route** viewport (app/port selector, Refresh, `?port=` deep-link, path bar, Reload, Desktop/Mobile `390×844` toggle, Open Preview, Open Direct); switches to a two-tab Agent/Preview view below `900px` while keeping both iframes mounted. |
 | `/files` | **Files route** — workspace-contained (`/workspace`) file browser with upload/download, folder creation, confirmed rename/delete, plain-text editor (<= 1 MiB) with masked `.env` editing (`0600` creation and automatic `.gitignore` check/fix), and streamed Smart Project ZIP export (<= 250 MiB, excluding `node_modules`, `.git`, caches, `.uploads`, and `.env*` by default; opt-in `?include_env=1`). |
-| `/shell` | Login shell (`bash -l` in `/workspace`) with `agyy`, `checkpoint`, and `undo` aliases plus drag-and-drop, clipboard paste, and mobile uploads. |
+| `/shell` | Login shell (`bash -l` in `/workspace`) with `claudey`, `checkpoint`, and `undo` aliases plus drag-and-drop, clipboard paste, and mobile uploads. |
 | `/preview/<port>/` | **Preview route** — streaming HTTP and WebSocket proxy over single port `7681` for detected in-container dev servers (IPv4 and IPv6-only `[::1]`) and sibling Docker Compose web containers. Strips router Basic Auth while preserving app `Bearer`/custom headers, streams SSE/SSR, negotiates WebSocket subprotocols (such as `vite-hmr`), and provides a direct `http://127.0.0.1:<port>` escape hatch. |
 | `/database` | **Database route** — proxies the internal pgAdmin 4 service (opens in a new tab from the Mission Control Strip; no host port published). |
 
-### File uploads and `HOLYGRAVITY_UPLOAD_TTL_DAYS`
+### File uploads and `HOLYCLAUDER_UPLOAD_TTL_DAYS`
 
-Drag-and-drop, paste from the clipboard, or tap `📎 Upload` on `/agy`
-(`POST /agy/upload`) or `/shell` (`POST /shell/upload`) to save files into
+Drag-and-drop, paste from the clipboard, or tap `📎 Upload` on `/claude`
+(`POST /claude/upload`) or `/shell` (`POST /shell/upload`) to save files into
 `/workspace/.uploads/` (up to 25 MiB per file, 50 MiB per request) with
-space-free sanitized filenames. On `/agy`, images and videos attach natively via
+space-free sanitized filenames. On `/claude`, images and videos attach natively via
 bracketed paste while non-media files insert `@/workspace/.uploads/<name> `; on
 `/shell`, each uploaded path is pasted cleanly with a trailing space. A localized
 EN/TH/ZH toast offers Copy and Re-insert fallbacks. Expired uploads are lazily
-pruned on upload requests after `HOLYGRAVITY_UPLOAD_TTL_DAYS` days (default `7`;
-set `HOLYGRAVITY_UPLOAD_TTL_DAYS=0` to disable pruning).
+pruned on upload requests after `HOLYCLAUDER_UPLOAD_TTL_DAYS` days (default `7`;
+set `HOLYCLAUDER_UPLOAD_TTL_DAYS=0` to disable pruning).
 
-### Time Machine checkpoints (`hg-checkpoint`)
+### Time Machine checkpoints (`hc-checkpoint`)
 
 Every **project** (`/workspace/<project>`) uses standard Git commits as its sole
 **checkpoint** store (see
 [docs/adr/0003-git-backed-checkpoints-with-safety-refs.md](docs/adr/0003-git-backed-checkpoints-with-safety-refs.md)).
 You can trigger checkpoints from the **Dashboard** (Save, Undo, Redo, and
-expandable Timeline restore) or from `/shell` using `hg-checkpoint` and its
-login-shell aliases (`checkpoint` -> `hg-checkpoint save`, `undo` ->
-`hg-checkpoint undo`):
+expandable Timeline restore) or from `/shell` using `hc-checkpoint` and its
+login-shell aliases (`checkpoint` -> `hc-checkpoint save`, `undo` ->
+`hc-checkpoint undo`):
 
 ```bash
-hg-checkpoint status [--dir PATH] [--json]   # Unsaved changes and undo/redo readiness
-hg-checkpoint init [--dir PATH]              # Init branch main with safe .gitignore defaults
-hg-checkpoint save [MESSAGE...]              # Save a named checkpoint (alias: checkpoint)
-hg-checkpoint list [--limit N]               # Show recent checkpoints
-hg-checkpoint undo [--to SHA]                # Non-destructive undo/restore (alias: undo)
-hg-checkpoint redo                           # Recover the latest undo safety snapshot
+hc-checkpoint status [--dir PATH] [--json]   # Unsaved changes and undo/redo readiness
+hc-checkpoint init [--dir PATH]              # Init branch main with safe .gitignore defaults
+hc-checkpoint save [MESSAGE...]              # Save a named checkpoint (alias: checkpoint)
+hc-checkpoint list [--limit N]               # Show recent checkpoints
+hc-checkpoint undo [--to SHA]                # Non-destructive undo/restore (alias: undo)
+hc-checkpoint redo                           # Recover the latest undo safety snapshot
 ```
 
 Undo never discards edits destructively: dirty changes and untracked files are
-snapshotted to a hidden Git ref (`refs/holygravity/undo-backups/<timestamp>`)
+snapshotted to a hidden Git ref (`refs/holyclauder/undo-backups/<timestamp>`)
 first, and restoring an earlier checkpoint appends a new restore commit without
-rewriting branch history. Before staging, `hg-checkpoint` enforces a secret
+rewriting branch history. Before staging, `hc-checkpoint` enforces a secret
 guardrail that keeps `.env`, `.env*.local`, `*.pem`, and `*.key` ignored and out
 of Git (while allowing safe templates such as `.env.example`). At startup,
-HolyGravity also seeds `~/.gemini/config/rules/holygravity-checkpoints.md` so
-`agy` initializes new projects safely and saves named checkpoints around risky
+HolyClauder also seeds `~/.claude/config/rules/holyclauder-checkpoints.md` so
+`claude` initializes new projects safely and saves named checkpoints around risky
 edits.
 
 ## Platform support matrix
@@ -239,15 +239,15 @@ Docker Engine in a Linux VM avoids that, at the cost of managing the VM yourself
 ## Toolstack
 
 Every version is pinned in the `Dockerfile` and verified at build time, except
-`agy`, which is fetched from the upstream auto-updater manifest at build time and
+`claude`, which is fetched from the upstream auto-updater manifest at build time and
 verified against that manifest's SHA-512. A checksum mismatch fails the build
 closed.
 
 | Component | Version | Notes |
 | --- | --- | --- |
-| Antigravity CLI (`agy`) | latest at build | Fetched from the upstream manifest on every CI build (SHA-512 verified). Runtime auto-update is disabled (`AGY_CLI_DISABLE_AUTO_UPDATE=true`). |
+| Claude Code CLI (`claude`) | latest at build | Fetched from the upstream manifest on every CI build (SHA-512 verified). Runtime auto-update is disabled (`DISABLE_AUTOUPDATER=true`). |
 | ttyd-mobile | 1.7.9 | Mobile-friendly ttyd fork built from its pinned source archive; two loopback instances behind the authenticated router. |
-| tmux | 3.8 | Compiled into the Debian dev base for OSC 8 hyperlinks and extended keys in `/agy`. |
+| tmux | 3.8 | Compiled into the Debian dev base for OSC 8 hyperlinks and extended keys in `/claude`. |
 | s6-overlay | 3.2.3.2 | PID 1 process supervision. |
 | Debian | bookworm (12.x) | Base for the `artifacts` stage. `registry2.zarimpun.com/ddmt/debian-dev:12.15` carries the build dependencies, document tooling, and compiled tmux 3.8. |
 | Node.js | 26.14.0 | Runtime image base. |
@@ -270,7 +270,7 @@ closed.
 | Docker CLI (`docker`) | 29.10.1 | Static client binary; works with the host Docker socket mounted in `docker-compose.yml`. |
 | Docker Compose plugin (`docker compose`) | 5.8.1 | Installed in `/usr/local/lib/docker/cli-plugins`. |
 | Docker Buildx plugin (`docker buildx`) | 0.39.1 | Installed in `/usr/local/lib/docker/cli-plugins`. |
-| Antigravity skills (`utarn/engineer-skills`, `obra/superpowers`) | 1.8.4 / 7.0.2 | 68 skills staged in `/usr/local/share/holygravity/skills` and auto-seeded into `~/.gemini/config/skills`. |
+| Claude Code skills (`utarn/engineer-skills`, `obra/superpowers`) | 1.8.4 / 7.0.2 | 68 skills staged in `/usr/local/share/holyclauder/skills` and auto-seeded into `~/.claude/config/skills`. |
 | PostgreSQL (Compose service) | 19.0-trixie | Companion database container on the shared bridge network with persistent volume `postgres_data:/var/lib/postgresql`. |
 | PostgreSQL client (`psql`) | 19.x | Installed from the PGDG PostgreSQL 19 apt repository (Debian bookworm only ships the 15 client); connects to the companion `postgres:19.0-trixie` service. |
 
@@ -305,41 +305,41 @@ The image keeps a deliberately slim surface.
   img2pdf, matplotlib, seaborn) are intentionally **excluded**; the shipped
   readers cover text extraction, inspection, and signature checks.
 - `CloudCLI` is out of scope and not shipped.
-- The Antigravity Claude proxy (`antigravity-claude-proxy`) is out of scope and
+- The Claude Code Claude proxy (`claude-claude-proxy`) is out of scope and
   not shipped.
 - `Claude Code` is out of scope and not shipped.
 - Other third-party AI CLIs are out of scope and not shipped.
 
-Use the built-in `agy` CLI; do not extract its OAuth token for another client.
+Use the built-in `claude` CLI; do not extract its OAuth token for another client.
 
 ## Compose configuration
 
-One Compose file ships the **core stack**: `holygravity`, the companion
+One Compose file ships the **core stack**: `holyclauder`, the companion
 `postgres` database service, and an internal-only `pgadmin` service on a shared
-user-defined `holygravity` bridge network. `docker-compose.yml` also defines a
-dedicated `holygravity-preview` bridge network attached exclusively to
-`holygravity` (never `postgres` or `pgadmin`, per
+user-defined `holyclauder` bridge network. `docker-compose.yml` also defines a
+dedicated `holyclauder-preview` bridge network attached exclusively to
+`holyclauder` (never `postgres` or `pgadmin`, per
 [ADR-0002](docs/adr/0002-preview-route-and-sibling-bridge.md)) so the **Preview
 route** can lazily connect native-Linux loopback sibling Compose web containers
 without DNS collisions or disrupting sibling `docker compose down`. It publishes
-the terminal router (`127.0.0.1:${HOLYGRAVITY_TERMINAL_PORT:-7681}:7681`),
+the terminal router (`127.0.0.1:${HOLYCLAUDER_TERMINAL_PORT:-7681}:7681`),
 thirteen loopback dev-server **published ports**, the web port, SSH
 (`127.0.0.1:2222:22`), and the Postgres host port by default, declares six core
-host bind mounts plus the `gemini` Docker named volume, PostgreSQL's persistent
+host bind mounts plus the `claude` Docker named volume, PostgreSQL's persistent
 volume (`postgres_data:/var/lib/postgresql`), and pgAdmin's `pgadmin_data`
 volume. The same file mounts the host Docker daemon socket
-(`${HOLYGRAVITY_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock`) so
+(`${HOLYCLAUDER_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock`) so
 `docker`, `docker compose`, and `docker buildx` inside the container can create
 sibling containers on the host daemon (the entrypoint automatically adds `dev` to
 the socket's GID group; on Docker Desktop, which presents the socket as
 `root:root`, it adds `dev` to the container's root group).
 `tests/compose_contract_smoke.sh` enforces the contract. On startup the container
-also auto-generates Antigravity global rules telling `agy` to prefer the
+also auto-generates Claude Code global rules telling `claude` to prefer the
 companion PostgreSQL database (using the existing `DATABASE_URL`/`PG*`
 credentials), to prefer those published ports for in-container dev servers unless
-`HOLYGRAVITY_PUBLISHED_PORTS` is explicitly emptied, to deploy every app it
+`HOLYCLAUDER_PUBLISHED_PORTS` is explicitly emptied, to deploy every app it
 creates with Docker Compose, PostgreSQL, and `run.sh` / `run.ps1`, and to save
-named **checkpoints** with `hg-checkpoint` around risky edits.
+named **checkpoints** with `hc-checkpoint` around risky edits.
 
 Start it with `docker compose up -d --build`. Every environment variable,
 published port, and mount is described in
@@ -358,7 +358,7 @@ every start, so rotating `POSTGRES_PASSWORD` is picked up on restart.
 
 The pinned image is `dpage/pgadmin4:9.19.0`. It predates PostgreSQL 19 support:
 browsing and the query tool work, but Backup/Restore does not (its bundled
-`pg_dump` 18 refuses a PG19 server). Override `HOLYGRAVITY_PGADMIN_IMAGE` to
+`pg_dump` 18 refuses a PG19 server). Override `HOLYCLAUDER_PGADMIN_IMAGE` to
 `dpage/pgadmin4:9.20` when that release ships (due 2026-12-10).
 
 ### Published dev-server ports
@@ -373,14 +373,14 @@ inside the container must listen on the same port.
 | `127.0.0.1:4321:4321`, `127.0.0.1:4322:4322`, `127.0.0.1:4323:4323` | Astro dev servers |
 | `127.0.0.1:4173:4173`, `127.0.0.1:4174:4174`, `127.0.0.1:4175:4175` | Vite preview servers |
 | `127.0.0.1:8000:8000`, `127.0.0.1:8001:8001`, `127.0.0.1:8002:8002` | Django, Flask, `python3 -m http.server`, `http-server` |
-| `127.0.0.1:${HOLYGRAVITY_WEB_PORT:-8080}:${HOLYGRAVITY_WEB_PORT:-8080}` | Arbitrary web app on an overridable port |
+| `127.0.0.1:${HOLYCLAUDER_WEB_PORT:-8080}:${HOLYCLAUDER_WEB_PORT:-8080}` | Arbitrary web app on an overridable port |
 | `127.0.0.1:2222:22` | SSH server (host `2222` → container `22`) |
 
 PostgreSQL is also published on loopback at
-`127.0.0.1:${HOLYGRAVITY_POSTGRES_PORT:-5432}:5432` for host GUI clients.
+`127.0.0.1:${HOLYCLAUDER_POSTGRES_PORT:-5432}:5432` for host GUI clients.
 
 These are published by default on loopback; the container app must listen on the
-same port. `HOLYGRAVITY_PUBLISHED_PORTS` defaults to the same thirteen ports and
+same port. `HOLYCLAUDER_PUBLISHED_PORTS` defaults to the same thirteen ports and
 only needs changing if you alter the mappings.
 
 > **Loopback is the security boundary.** Every published port binds
@@ -394,15 +394,15 @@ only needs changing if you alter the mappings.
 The image runs OpenSSH `sshd` on container port `22`. Compose publishes it on
 loopback host port `2222` (`127.0.0.1:2222:22`), so from the Docker host connect
 with `ssh -p 2222 dev@127.0.0.1` (or use the container name and port 22 from a
-sibling container on the `holygravity` network). The only allowed SSH user is
+sibling container on the `holyclauder` network). The only allowed SSH user is
 `dev`, and password authentication uses the same `TTYD_PASSWORD` as the browser
 terminal.
 
-### Antigravity app-deployment rule
+### Claude Code app-deployment rule
 
 At startup the container always writes
-`~/.gemini/config/rules/holygravity-app-deployment.md` (inside the agent-state
-mount, `HOLYGRAVITY_AGENT_DIR`). The rule tells `agy` that every app it creates
+`~/.claude/config/rules/holyclauder-app-deployment.md` (inside the agent-state
+mount, `HOLYCLAUDER_AGENT_DIR`). The rule tells `claude` that every app it creates
 must:
 
 - deploy with Docker Compose (a `docker-compose.yml` at the app root; a bare
@@ -414,44 +414,44 @@ must:
   file for local deployment.
 
 The image ships reference implementations at
-`/usr/local/share/holygravity/templates/run.sh` and
-`/usr/local/share/holygravity/templates/run.ps1`; `agy` copies and adapts them
+`/usr/local/share/holyclauder/templates/run.sh` and
+`/usr/local/share/holyclauder/templates/run.ps1`; `claude` copies and adapts them
 instead of inventing a launcher. The rule is marked
-`<!-- managed-by: holygravity -->`, rewritten only when its content changes, and
+`<!-- managed-by: holyclauder -->`, rewritten only when its content changes, and
 never overwrites a user-authored file at that path.
 
 ## Persistence and backup
 
-Five host directories are bind-mounted into `holygravity`, and two Docker named
-volumes persist agent state (`gemini`) and PostgreSQL data (`postgres_data`).
+Five host directories are bind-mounted into `holyclauder`, and two Docker named
+volumes persist agent state (`claude`) and PostgreSQL data (`postgres_data`).
 Bind-mount defaults are relative to the repository root, so run Compose from
 there; every path is overridable.
 
 | Host default / volume | Container path | Contents |
 | --- | --- | --- |
-| `./workspace` (`HOLYGRAVITY_WORKSPACE`) | `/workspace` | Your projects; the container's working directory. |
-| Named volume `gemini` (`HOLYGRAVITY_AGENT_DIR`) | `/home/dev/.gemini` | OAuth token, CLI settings, auto-seeded skills, conversation and project state. Set `HOLYGRAVITY_AGENT_DIR` to a host path to bind-mount it instead. |
-| `./data/terminal` (`HOLYGRAVITY_TERMINAL_STATE`) | `/home/dev/.local/state` | Terminal/tmux history, independent of agent state. |
-| `./data/gh` (`HOLYGRAVITY_GH_CONFIG_DIR`) | `/home/dev/.config/gh` | GitHub CLI (`gh`) authentication and configuration. |
-| `./data/glab` (`HOLYGRAVITY_GLAB_CONFIG_DIR`) | `/home/dev/.config/glab-cli` | GitLab CLI (`glab`) authentication and configuration. |
-| `./data/bdata` (`HOLYGRAVITY_BDATA_CONFIG_DIR`) | `/home/dev/.config/brightdata-cli` | Bright Data CLI (`bdata`/`brightdata`) credentials and scraper catalog. |
+| `./workspace` (`HOLYCLAUDER_WORKSPACE`) | `/workspace` | Your projects; the container's working directory. |
+| Named volume `claude` (`HOLYCLAUDER_AGENT_DIR`) | `/home/dev/.claude` | OAuth token, CLI settings, auto-seeded skills, conversation and project state. Set `HOLYCLAUDER_AGENT_DIR` to a host path to bind-mount it instead. |
+| `./data/terminal` (`HOLYCLAUDER_TERMINAL_STATE`) | `/home/dev/.local/state` | Terminal/tmux history, independent of agent state. |
+| `./data/gh` (`HOLYCLAUDER_GH_CONFIG_DIR`) | `/home/dev/.config/gh` | GitHub CLI (`gh`) authentication and configuration. |
+| `./data/glab` (`HOLYCLAUDER_GLAB_CONFIG_DIR`) | `/home/dev/.config/glab-cli` | GitLab CLI (`glab`) authentication and configuration. |
+| `./data/bdata` (`HOLYCLAUDER_BDATA_CONFIG_DIR`) | `/home/dev/.config/brightdata-cli` | Bright Data CLI (`bdata`/`brightdata`) credentials and scraper catalog. |
 | Named volume `postgres_data` | `/var/lib/postgresql` (`postgres` service) | PostgreSQL 19 data directory (`/var/lib/postgresql/19/docker`). |
 
-The `gemini` volume preserves the agy login across `down`/`up` and
+The `claude` volume preserves the claude login across `down`/`up` and
 `--force-recreate`. Back it up with a temporary container (the Compose project
-prefixes the volume name, so the default is `holygravity_gemini`):
+prefixes the volume name, so the default is `holyclauder_claude`):
 
 ```bash
-docker run --rm -v holygravity_gemini:/agent -v "$PWD":/backup \
-  alpine tar -C /agent -czf /backup/gemini.tgz .
+docker run --rm -v holyclauder_claude:/agent -v "$PWD":/backup \
+  alpine tar -C /agent -czf /backup/claude.tgz .
 ```
 
 Back up `./workspace` for your work. A restored agent volume is a credential
 move, so treat it as a secret and avoid copying it to untrusted machines. The
-OAuth token inside is written with mode `0600`; `agy` is the only writer.
+OAuth token inside is written with mode `0600`; `claude` is the only writer.
 
 The host bind-mount credential stores (`data/gh`, `data/glab`, `data/bdata`) are
-set to `chmod 700`; Docker manages the `gemini` volume.
+set to `chmod 700`; Docker manages the `claude` volume.
 
 ## Security posture
 
@@ -471,9 +471,9 @@ set to `chmod 700`; Docker manages the `gemini` volume.
   This is the intended posture, not an omission.
 - **Chromium runs container-safe.** Every launch uses
   `--no-sandbox --disable-dev-shm-usage` (via `CHROMIUM_FLAGS` and
-  `scripts/holygravity-chromium`) because the container has no usable browser
+  `scripts/holyclauder-chromium`) because the container has no usable browser
   sandbox; `shm_size: 2g` supplies enough `/dev/shm`.
-- **`agy`'s own sandbox may degrade.** Inside the container it can fall back to
+- **`claude`'s own sandbox may degrade.** Inside the container it can fall back to
   `request-review`; that is expected and does not require extra capabilities.
 - **Credentials stay on the bind mount.** The OAuth token is mode `0600`; the
   agent directory should be `0700` on the host.
@@ -483,7 +483,7 @@ set to `chmod 700`; Docker manages the `gemini` volume.
 
 ## Publishing
 
-Images are published as `registry2.zarimpun.com/ddmt/holygravity` for
+Images are published as `registry2.zarimpun.com/ddmt/holyclauder` for
 `linux/amd64` by `.github/workflows/publish-image.yml`. The image and application
 version lives in [VERSION](VERSION) (currently `1.3.1`).
 
@@ -493,7 +493,7 @@ version lives in [VERSION](VERSION) (currently `1.3.1`).
 | `X.Y.Z` and `vX.Y.Z` | Push to `main` or manual dispatch (read from `VERSION`), or push of a `vX.Y.Z` tag / explicit manual version override. |
 | `latest` | Push to `main`, version tags, and manual runs that request it (default `true`). |
 
-Builds run on the dedicated self-hosted runner labeled `holygravity-linux`. The
+Builds run on the dedicated self-hosted runner labeled `holyclauder-linux`. The
 locally built image is pushed directly to the registry; no release verification
 gate runs in the workflow. Publishing does not build for arm64 and does not
 create a multi-platform manifest.
@@ -515,7 +515,7 @@ builds pull it instead of compiling tmux.
 - **Tag rule:** `<Debian major.minor>`, currently `12.15`. It is the point
   release printed by the base image's `/etc/debian_version`.
 - **Workflow:** `.github/workflows/publish-debian-dev.yml` runs daily
-  (`17 4 * * *`) and by manual dispatch, on the `holygravity-linux` runner.
+  (`17 4 * * *`) and by manual dispatch, on the `holyclauder-linux` runner.
 - **Idempotent:** `scripts/publish-debian-dev.mjs` resolves the version, skips
   the build when the tag already exists, and otherwise builds, verifies, and
   pushes it. A daily run against an unchanged point release is a no-op.
@@ -530,18 +530,18 @@ builds pull it instead of compiling tmux.
 
 ### Headless OAuth
 
-- **No browser in the container.** `agy` prints an authorization URL. Open it on
+- **No browser in the container.** `claude` prints an authorization URL. Open it on
   your laptop or phone, approve, and paste the code back into the terminal. No
   callback port needs to be published.
-- **Do not start a second `agy`.** Only one process should own the token. Use the
+- **Do not start a second `claude`.** Only one process should own the token. Use the
   existing tmux session:
-  `docker exec -it -u dev -e HOME=/home/dev holygravity tmux attach -t agy`.
-- **Recover a bad token.** Stop extra `agy` processes, delete
-  `~/.gemini/antigravity-cli/antigravity-oauth-token`, reconnect to `/agy`, and
-  sign in again. Concurrent `agy` processes can overwrite the token with
+  `docker exec -it -u dev -e HOME=/home/dev holyclauder tmux attach -t claude`.
+- **Recover a bad token.** Stop extra `claude` processes, delete
+  `~/.claude/claude-cli/claude-oauth-token`, reconnect to `/claude`, and
+  sign in again. Concurrent `claude` processes can overwrite the token with
   `{"token": null}`; keep a single tmux session.
 - **Still signed out?** Check file ownership and mode as described in
-  [docs/antigravity-auth.md](docs/antigravity-auth.md).
+  [docs/claude-auth.md](docs/claude-auth.md).
 
 ### CRLF line endings
 
@@ -597,7 +597,7 @@ If `docker compose up` fails binding `7681`, another process holds the port. Set
 different host port in `.env`:
 
 ```bash
-HOLYGRAVITY_TERMINAL_PORT=17681
+HOLYCLAUDER_TERMINAL_PORT=17681
 docker compose up -d
 ```
 
@@ -607,12 +607,12 @@ Then open `http://127.0.0.1:17681`. The container side stays `7681`.
 
 `docker-compose.yml` publishes thirteen dev-server ports on loopback by default
 (`3000`, `5173`–`5175`, `4321`–`4323`, `4173`–`4175`, `8000`–`8002`), plus the
-web port (`HOLYGRAVITY_WEB_PORT`, default `8080`) and the Postgres host port
-(`HOLYGRAVITY_POSTGRES_PORT`, default `5432`). If `docker compose up` fails
+web port (`HOLYCLAUDER_WEB_PORT`, default `8080`) and the Postgres host port
+(`HOLYCLAUDER_POSTGRES_PORT`, default `5432`). If `docker compose up` fails
 because any one of them is already bound on the host, stop the process using
 that port (for example `lsof -iTCP:3000 -sTCP:LISTEN`), edit that mapping in
 `docker-compose.yml`, and keep the matching entry in
-`HOLYGRAVITY_PUBLISHED_PORTS` in sync. The web and Postgres ports can be changed
+`HOLYCLAUDER_PUBLISHED_PORTS` in sync. The web and Postgres ports can be changed
 with their environment variables; the dev-server mappings are literal
 host:container pairs.
 
@@ -624,7 +624,7 @@ pulls `postgres:19.0-trixie`). `debian:12` is only needed when rebuilding the
 base image, not for ordinary application builds. Anonymous Docker Hub pulls are
 rate-limited. If a build fails with `toomanyrequests`, authenticate
 (`docker login`) or use a registry mirror; retry when the limit resets.
-Published HolyGravity images come from the internal registry, not Docker Hub.
+Published HolyClauder images come from the internal registry, not Docker Hub.
 
 ### Healthcheck reports 401
 
@@ -641,7 +641,7 @@ with `TTYD_PASSWORD`.
 - Mosh access (SSH itself is published on loopback host port 2222)
 - `CloudCLI`
 - `Claude Code`
-- The Antigravity Claude proxy (`antigravity-claude-proxy`)
+- The Claude Code Claude proxy (`claude-claude-proxy`)
 - Other third-party AI CLIs
 - Per-OS launcher scripts
 - Scheduled automatic dependency/tool bumps, with one deliberate exception: the
@@ -652,21 +652,21 @@ with `TTYD_PASSWORD`.
 
 ```text
 .
-├── VERSION                    # HolyGravity image and application version (1.3.1)
+├── VERSION                    # HolyClauder image and application version (1.3.1)
 ├── Dockerfile                 # amd64 build; pinned downloads and checksums
 ├── Dockerfile.debian-dev      # reusable Debian build base (deps + tmux 3.8)
-├── docker-compose.yml         # the Compose stack (holygravity + postgres + pgadmin)
+├── docker-compose.yml         # the Compose stack (holyclauder + postgres + pgadmin)
 ├── GLOSSARY.md                # project vocabulary
 ├── .env.example               # every supported setting with defaults
 ├── config/tmux.conf           # seeded tmux defaults
 ├── docs/
 │   ├── adr/                   # architecture decision records
-│   ├── antigravity-auth.md    # headless OAuth and agent state
+│   ├── claude-auth.md    # headless OAuth and agent state
 │   ├── configuration.md       # env vars, ports, and mounts reference
 │   └── runner-provisioning.md # self-hosted publish runner runbook
 ├── s6-overlay/s6-rc.d/        # supervised services (terminals + sshd)
-├── scripts/                   # entrypoint, terminal router (`holygravity_router/`),
-│                              # `hg-checkpoint`, installers, rule seeders, release gate,
+├── scripts/                   # entrypoint, terminal router (`holyclauder_router/`),
+│                              # `hc-checkpoint`, installers, rule seeders, release gate,
 │                              # auto-setup (setup.sh / setup.ps1), and
 │                              # publish-debian-dev.mjs
 └── tests/                     # smoke suites and contract tests
@@ -676,7 +676,7 @@ with `TTYD_PASSWORD`.
 
 - [docs/configuration.md](docs/configuration.md) — every environment variable,
   port, and mount with defaults and overrides.
-- [docs/antigravity-auth.md](docs/antigravity-auth.md) — authentication, token
+- [docs/claude-auth.md](docs/claude-auth.md) — authentication, token
   recovery, persistence, and remote-control notes.
 - [docs/runner-provisioning.md](docs/runner-provisioning.md) — publishing runner
   setup.

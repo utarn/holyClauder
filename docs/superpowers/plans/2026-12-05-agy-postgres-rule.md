@@ -1,19 +1,19 @@
-# Antigravity PostgreSQL Rule Implementation Plan
+# Claude Code PostgreSQL Rule Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Generate a HolyGravity-managed Antigravity global rule that tells `agy` to use the companion PostgreSQL database and its existing credentials.
+**Goal:** Generate a HolyClauder-managed Claude Code global rule that tells `claude` to use the companion PostgreSQL database and its existing credentials.
 
-**Architecture:** A new idempotent `seed-agy-database-rule.sh` reads `PGHOST`/`PGPORT`/`PGUSER`/`PGDATABASE` at container start and writes `~/.gemini/config/rules/holygravity-postgresql.md`. The entrypoint prepares the rules directory and invokes it after skill seeding; the Dockerfile installs it. The password is never written — the rule instructs the model to read `$PGPASSWORD` or `$DATABASE_URL`.
+**Architecture:** A new idempotent `seed-claude-database-rule.sh` reads `PGHOST`/`PGPORT`/`PGUSER`/`PGDATABASE` at container start and writes `~/.claude/config/rules/holyclauder-postgresql.md`. The entrypoint prepares the rules directory and invokes it after skill seeding; the Dockerfile installs it. The password is never written — the rule instructs the model to read `$PGPASSWORD` or `$DATABASE_URL`.
 
-**Tech Stack:** Bash (`set -Eeuo pipefail`), Markdown rules for Antigravity CLI, Node.js `node:test` for tests.
+**Tech Stack:** Bash (`set -Eeuo pipefail`), Markdown rules for Claude Code CLI, Node.js `node:test` for tests.
 
-**Spec:** `docs/superpowers/specs/2026-12-05-agy-postgres-rule-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-05-claude-postgres-rule-design.md`
 
 ## Global Constraints
 
 - Never write the value of `PGPASSWORD` or `DATABASE_URL` (it embeds the password) into the generated rule or any temp file.
-- Rule path: `~/.gemini/config/rules/holygravity-postgresql.md`; first line `<!-- managed-by: holygravity -->`.
+- Rule path: `~/.claude/config/rules/holyclauder-postgresql.md`; first line `<!-- managed-by: holyclauder -->`.
 - Preserve any existing user-authored file that lacks the marker; never follow or replace a symlink at the target.
 - Non-fatal: any filesystem problem logs a warning and exits 0 so container startup succeeds.
 - No new runtime dependencies; tests use the Node.js standard library.
@@ -22,7 +22,7 @@
 ## Review Focus
 
 - **Secret leakage:** the literal password (alone or inside `DATABASE_URL`) must not appear in output, logs, or the rule file.
-- **User-rule safety:** an existing `holygravity-postgresql.md` without the marker, or a symlink at that path, is preserved untouched.
+- **User-rule safety:** an existing `holyclauder-postgresql.md` without the marker, or a symlink at that path, is preserved untouched.
 - **Startup resilience:** missing/unwritable rules directory, `HOME` unset, or a regular file at the destination warns and continues.
 - **Value injection:** env values containing `$`, backticks, quotes, `&`, or newlines must not be shell-expanded or corrupt the Markdown; reject newlines.
 - **Idempotency:** a second run leaves the file byte-identical and reports `unchanged`.
@@ -32,26 +32,26 @@
 ### Task 1: Create the rule seeder with tests
 
 **Files:**
-- Create: `scripts/seed-agy-database-rule.sh`
-- Test: `tests/agy-postgres-rule.test.mjs`
+- Create: `scripts/seed-claude-database-rule.sh`
+- Test: `tests/claude-postgres-rule.test.mjs`
 
 **Interfaces:**
-- Produces: `seed-agy-database-rule.sh [--dest-dir DIR] [--owner UID:GID] [--check-user USER] [--log-prefix PREFIX]`
-- Consumes: `PGHOST`, `PGPORT` (default `5432`), `PGUSER` (default `holygravity`), `PGDATABASE` (default `holygravity`), `DATABASE_URL`, `PGPASSWORD`, `HOME`.
+- Produces: `seed-claude-database-rule.sh [--dest-dir DIR] [--owner UID:GID] [--check-user USER] [--log-prefix PREFIX]`
+- Consumes: `PGHOST`, `PGPORT` (default `5432`), `PGUSER` (default `holyclauder`), `PGDATABASE` (default `holyclauder`), `DATABASE_URL`, `PGPASSWORD`, `HOME`.
 - Behavior: exits 0 on success, skip, or filesystem warning; exits 2 on an unknown argument.
 
 - [ ] **Step 1: Write the failing tests**
 
-Create `tests/agy-postgres-rule.test.mjs` using `node:test`, `node:assert/strict`, `spawnSync`, and `fs`. Add a `runRule(args, env)` helper that runs `bash scripts/seed-agy-database-rule.sh` and a `cleanEnv(overrides)` helper that deletes every key matching `/^PG[A-Z]+$/` plus `DATABASE_URL`, then merges `overrides`. Use a temp root per test with `mkdtempSync`.
+Create `tests/claude-postgres-rule.test.mjs` using `node:test`, `node:assert/strict`, `spawnSync`, and `fs`. Add a `runRule(args, env)` helper that runs `bash scripts/seed-claude-database-rule.sh` and a `cleanEnv(overrides)` helper that deletes every key matching `/^PG[A-Z]+$/` plus `DATABASE_URL`, then merges `overrides`. Use a temp root per test with `mkdtempSync`.
 
 Tests:
 
 ```js
 test('writes a managed rule with literal connection details and no secrets', () => {
-  // env: PGHOST=postgres, PGPORT=5432, PGUSER=holygravity, PGDATABASE=holygravity,
-  //      PGPASSWORD=s3cr3t-pa$$, DATABASE_URL=postgresql://holygravity:s3cr3t-pa$$@postgres:5432/holygravity
+  // env: PGHOST=postgres, PGPORT=5432, PGUSER=holyclauder, PGDATABASE=holyclauder,
+  //      PGPASSWORD=s3cr3t-pa$$, DATABASE_URL=postgresql://holyclauder:s3cr3t-pa$$@postgres:5432/holyclauder
   // assert exit 0; rule first line is the marker; content includes
-  //   '| Host | postgres |', '| Port | 5432 |', '| Database | holygravity |', '| User | holygravity |'
+  //   '| Host | postgres |', '| Port | 5432 |', '| Database | holyclauder |', '| User | holyclauder |'
   // content includes literal '$PGPASSWORD' and '$DATABASE_URL'
   // content does NOT include 's3cr3t-pa$$'; mode is 0o644
 });
@@ -97,14 +97,14 @@ test('exits 2 on an unknown argument', () => {
 
 - [ ] **Step 2: Run tests and verify they fail**
 
-Run: `taskset -c 0-3 node --test tests/agy-postgres-rule.test.mjs`
+Run: `taskset -c 0-3 node --test tests/claude-postgres-rule.test.mjs`
 Expected: FAIL — script missing (`bash: ... No such file or directory`).
 
 - [ ] **Step 3: Implement the seeder**
 
-Create `scripts/seed-agy-database-rule.sh` (mode 0755) with:
+Create `scripts/seed-claude-database-rule.sh` (mode 0755) with:
 
-- Defaults: `RULE_NAME="holygravity-postgresql.md"`, `MARKER="<!-- managed-by: holygravity -->"`, `DEST_DIR="${HOME:-/home/dev}/.gemini/config/rules"`, `LOG_PREFIX="agy-db-rule"`.
+- Defaults: `RULE_NAME="holyclauder-postgresql.md"`, `MARKER="<!-- managed-by: holyclauder -->"`, `DEST_DIR="${HOME:-/home/dev}/.claude/config/rules"`, `LOG_PREFIX="claude-db-rule"`.
 - Parse `--dest-dir`, `--owner`, `--check-user`, `--log-prefix`; unknown argument → `warn` + exit 2.
 - Before defaulting, detect availability: if both `PGHOST` and `DATABASE_URL` are empty, log `no companion PostgreSQL configured (PGHOST and DATABASE_URL are unset); skipping` and exit 0. Then apply defaults.
 - Reject newline/CR in `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE`: warn and exit 0.
@@ -118,14 +118,14 @@ Create `scripts/seed-agy-database-rule.sh` (mode 0755) with:
 
 - [ ] **Step 4: Run tests and verify they pass**
 
-Run: `taskset -c 0-3 node --test tests/agy-postgres-rule.test.mjs`
+Run: `taskset -c 0-3 node --test tests/claude-postgres-rule.test.mjs`
 Expected: PASS, all tests.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add scripts/seed-agy-database-rule.sh tests/agy-postgres-rule.test.mjs
-git commit -m "feat: seed Antigravity rule for companion PostgreSQL"
+git add scripts/seed-claude-database-rule.sh tests/claude-postgres-rule.test.mjs
+git commit -m "feat: seed Claude Code rule for companion PostgreSQL"
 ```
 
 ---
@@ -135,33 +135,33 @@ git commit -m "feat: seed Antigravity rule for companion PostgreSQL"
 **Files:**
 - Modify: `Dockerfile:257-261`
 - Modify: `scripts/entrypoint.sh:26-29`, `:123-144`, `:146-161`
-- Test: `tests/agy-postgres-rule.test.mjs` (append)
+- Test: `tests/claude-postgres-rule.test.mjs` (append)
 
 **Interfaces:**
-- Consumes: the script path `/usr/local/bin/seed-agy-database-rule.sh` and its Task 1 CLI.
+- Consumes: the script path `/usr/local/bin/seed-claude-database-rule.sh` and its Task 1 CLI.
 - Produces: the entrypoint creates `$AGENT_CONFIG_DIR/rules`, includes it in the chmod loop, and invokes the seeder with `--dest-dir "$AGENT_RULES_DIR" --log-prefix entrypoint` plus `--owner`/`--check-user` when root.
 
 - [ ] **Step 1: Append failing wiring tests**
 
-Add to `tests/agy-postgres-rule.test.mjs`:
+Add to `tests/claude-postgres-rule.test.mjs`:
 
 ```js
 test('Dockerfile installs and makes the rule seeder executable', () => {
-  // matches /COPY scripts\/seed-agy-database-rule\.sh \/usr\/local\/bin\/seed-agy-database-rule\.sh/
-  // and the chmod block includes /usr/local/bin/seed-agy-database-rule.sh
+  // matches /COPY scripts\/seed-claude-database-rule\.sh \/usr\/local\/bin\/seed-claude-database-rule\.sh/
+  // and the chmod block includes /usr/local/bin/seed-claude-database-rule.sh
 });
 
 test('entrypoint prepares the rules dir and invokes the seeder', () => {
   // spawn bash -n on entrypoint and script
   // entrypoint includes 'AGENT_RULES_DIR="$AGENT_CONFIG_DIR/rules"',
-  //   'SEED_DB_RULE_SCRIPT="/usr/local/bin/seed-agy-database-rule.sh"',
+  //   'SEED_DB_RULE_SCRIPT="/usr/local/bin/seed-claude-database-rule.sh"',
   //   'prepare_dir "$AGENT_RULES_DIR"', and an invocation of "$SEED_DB_RULE_SCRIPT"
 });
 ```
 
 - [ ] **Step 2: Run tests and verify they fail**
 
-Run: `taskset -c 0-3 node --test tests/agy-postgres-rule.test.mjs`
+Run: `taskset -c 0-3 node --test tests/claude-postgres-rule.test.mjs`
 Expected: FAIL on the two new tests only.
 
 - [ ] **Step 3: Update Dockerfile**
@@ -169,26 +169,26 @@ Expected: FAIL on the two new tests only.
 In the pinned-skills block, add:
 
 ```dockerfile
-COPY scripts/seed-agy-database-rule.sh /usr/local/bin/seed-agy-database-rule.sh
+COPY scripts/seed-claude-database-rule.sh /usr/local/bin/seed-claude-database-rule.sh
 ```
 
-and add `/usr/local/bin/seed-agy-database-rule.sh` to the existing `chmod 0755` invocation (keep the current line continuation style).
+and add `/usr/local/bin/seed-claude-database-rule.sh` to the existing `chmod 0755` invocation (keep the current line continuation style).
 
 - [ ] **Step 4: Update entrypoint.sh**
 
-- Near the other paths: `AGENT_RULES_DIR="$AGENT_CONFIG_DIR/rules"` and `SEED_DB_RULE_SCRIPT="/usr/local/bin/seed-agy-database-rule.sh"`.
+- Near the other paths: `AGENT_RULES_DIR="$AGENT_CONFIG_DIR/rules"` and `SEED_DB_RULE_SCRIPT="/usr/local/bin/seed-claude-database-rule.sh"`.
 - Call `prepare_dir "$AGENT_RULES_DIR"` with the other directories and add it to the `chmod 0755` loop.
 - After the existing skills seeding block, add a block that runs the seeder when executable, passing `--dest-dir "$AGENT_RULES_DIR" --log-prefix "entrypoint"` and, when root, `--owner "${PUID}:${PGID}" --check-user "$DEV_USER"`. On failure, `warn` and continue (never abort startup).
 
 - [ ] **Step 5: Run tests and verify they pass**
 
-Run: `taskset -c 0-3 node --test tests/agy-postgres-rule.test.mjs`
+Run: `taskset -c 0-3 node --test tests/claude-postgres-rule.test.mjs`
 Expected: PASS.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add Dockerfile scripts/entrypoint.sh tests/agy-postgres-rule.test.mjs
+git add Dockerfile scripts/entrypoint.sh tests/claude-postgres-rule.test.mjs
 git commit -m "feat: wire PostgreSQL rule seeding into container startup"
 ```
 
@@ -197,7 +197,7 @@ git commit -m "feat: wire PostgreSQL rule seeding into container startup"
 ### Task 3: Document the generated rule
 
 **Files:**
-- Modify: `docs/configuration.md` (Antigravity/agent-state area)
+- Modify: `docs/configuration.md` (Claude Code/agent-state area)
 - Modify: `README.md` (PostgreSQL paragraph, around the Compose description)
 
 **Interfaces:**
@@ -206,26 +206,26 @@ git commit -m "feat: wire PostgreSQL rule seeding into container startup"
 
 - [ ] **Step 1: Update `docs/configuration.md`**
 
-Add a short subsection stating that at startup HolyGravity writes
-`~/.gemini/config/rules/holygravity-postgresql.md` (inside the agent-state mount) from the
-active `PG*`/`DATABASE_URL` values, that it is marked `<!-- managed-by: holygravity -->`,
+Add a short subsection stating that at startup HolyClauder writes
+`~/.claude/config/rules/holyclauder-postgresql.md` (inside the agent-state mount) from the
+active `PG*`/`DATABASE_URL` values, that it is marked `<!-- managed-by: holyclauder -->`,
 that a user file without the marker is preserved, and that the password is referenced as
 `$PGPASSWORD`/`$DATABASE_URL` rather than written.
 
 - [ ] **Step 2: Update `README.md`**
 
 In the PostgreSQL/Compose paragraph, add one sentence: the container auto-generates an
-Antigravity global rule telling `agy` to prefer the companion PostgreSQL database and use
+Claude Code global rule telling `claude` to prefer the companion PostgreSQL database and use
 the existing `DATABASE_URL`/`PG*` credentials.
 
 - [ ] **Step 3: Run the docs and rule tests**
 
-Run: `taskset -c 0-3 node --test tests/agy-postgres-rule.test.mjs tests/docs_contract.test.mjs`
+Run: `taskset -c 0-3 node --test tests/claude-postgres-rule.test.mjs tests/docs_contract.test.mjs`
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
 
 ```bash
 git add docs/configuration.md README.md
-git commit -m "docs: describe the generated Antigravity PostgreSQL rule"
+git commit -m "docs: describe the generated Claude Code PostgreSQL rule"
 ```

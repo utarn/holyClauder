@@ -1,4 +1,4 @@
-"""Variant A Dashboard renderer for the HolyGravity terminal router (GET /)."""
+"""Variant A Dashboard renderer for the HolyClauder terminal router (GET /)."""
 from __future__ import annotations
 
 from html import escape
@@ -11,8 +11,8 @@ from .chrome import (
 )
 from .i18n import DEFAULT_LANG, translate
 
-DASHBOARD_MARKER = "hg-dashboard"
-CHECKLIST_COLLAPSE_STORAGE_KEY = "holygravity.checklist.collapsed"
+DASHBOARD_MARKER = "hc-dashboard"
+CHECKLIST_COLLAPSE_STORAGE_KEY = "holyclauder.checklist.collapsed"
 
 
 def _dashboard_css() -> str:
@@ -27,115 +27,115 @@ def _dashboard_css() -> str:
         "*{box-sizing:border-box}"
         "html,body{margin:0;padding:0;min-height:100%;background:var(--bg);color:var(--text);font-family:var(--font)}"
         "a,button{font:inherit;color:inherit}"
-        ".hg-dash-main{"
+        ".hc-dash-main{"
         "max-width:1120px;width:100%;margin:0 auto;"
         "padding:18px 16px 40px;display:flex;flex-direction:column;gap:16px"
         "}"
-        ".hg-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px}"
-        ".hg-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}"
-        ".hg-card-title{margin:0;font-size:15px;font-weight:600;display:flex;align-items:center;gap:8px}"
-        ".hg-card-head-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}"
-        ".hg-badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--border);background:var(--surface-2);color:var(--muted)}"
-        ".hg-badge.ok{border-color:var(--ok-soft-border);background:var(--ok-soft-bg);color:var(--ok-soft-text)}"
-        ".hg-badge.warn{border-color:var(--warn-soft-border);background:var(--warn-soft-bg);color:var(--warn-soft-text)}"
-        ".hg-badge.err{border-color:var(--err-soft-border);background:var(--err-soft-bg);color:var(--err-soft-text)}"
-        ".hg-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex-shrink:0}"
-        ".hg-dot.ok{background:var(--ok)}"
-        ".hg-dot.warn{background:var(--warn)}"
-        ".hg-dot.err{background:var(--err)}"
-        ".hg-dot.muted{background:var(--muted)}"
-        ".hg-btn{"
+        ".hc-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px}"
+        ".hc-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}"
+        ".hc-card-title{margin:0;font-size:15px;font-weight:600;display:flex;align-items:center;gap:8px}"
+        ".hc-card-head-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}"
+        ".hc-badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--border);background:var(--surface-2);color:var(--muted)}"
+        ".hc-badge.ok{border-color:var(--ok-soft-border);background:var(--ok-soft-bg);color:var(--ok-soft-text)}"
+        ".hc-badge.warn{border-color:var(--warn-soft-border);background:var(--warn-soft-bg);color:var(--warn-soft-text)}"
+        ".hc-badge.err{border-color:var(--err-soft-border);background:var(--err-soft-bg);color:var(--err-soft-text)}"
+        ".hc-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex-shrink:0}"
+        ".hc-dot.ok{background:var(--ok)}"
+        ".hc-dot.warn{background:var(--warn)}"
+        ".hc-dot.err{background:var(--err)}"
+        ".hc-dot.muted{background:var(--muted)}"
+        ".hc-btn{"
         "display:inline-flex;align-items:center;justify-content:center;gap:6px;"
         "padding:8px 14px;border-radius:8px;border:1px solid var(--border);"
         "background:var(--surface-2);color:var(--text);cursor:pointer;"
         "font-size:13px;font-weight:500;text-decoration:none;white-space:nowrap;"
         "touch-action:manipulation;-webkit-tap-highlight-color:transparent"
         "}"
-        ".hg-btn:hover{border-color:var(--accent);background:var(--hover)}"
-        ".hg-btn:disabled{opacity:.5;cursor:not-allowed}"
-        ".hg-btn.primary{background:var(--accent-2);border-color:var(--accent);color:#fff;font-weight:600}"
-        ".hg-btn.primary:hover{background:var(--accent)}"
-        ".hg-btn.warn{border-color:var(--warn-soft-border);background:var(--warn-soft-bg);color:var(--warn-soft-text)}"
-        ".hg-btn.warn:hover{border-color:var(--warn);background:var(--warn-soft-bg)}"
-        ".hg-btn.sm{padding:5px 10px;font-size:12px}"
-        ".hg-btn.xs{padding:4px 8px;font-size:11.5px;border-radius:6px}"
-        ".hg-muted{color:var(--muted)}"
-        ".hg-mono{font-family:var(--mono)}"
-        ".hg-checklist{border-color:var(--warn-soft-border);background:var(--warn-soft-bg);transition:border-color .15s,background .15s}"
-        ".hg-checklist.is-ready{border-color:var(--ok-soft-border);background:var(--ok-soft-bg)}"
-        ".hg-checklist.is-collapsed .hg-card-head{margin-bottom:0;cursor:pointer}"
-        ".hg-checklist.is-ready.is-collapsed{padding:10px 14px;border-radius:999px}"
-        ".hg-checklist.is-ready.is-collapsed:hover{border-color:var(--ok);background:var(--ok-soft-bg)}"
-        ".hg-checklist-body[hidden]{display:none}"
-        ".hg-check-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--divider);font-size:13px}"
-        ".hg-check-row:first-child{border-top:none;padding-top:2px}"
-        ".hg-check-copy{min-width:0;flex:1 1 auto}"
-        ".hg-check-label{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-weight:600;margin-bottom:3px}"
-        ".hg-tag{font-size:11px;font-weight:500;padding:1px 6px;border-radius:999px;border:1px solid var(--border);background:var(--surface-2);color:var(--muted)}"
-        ".hg-check-meta{font-family:var(--mono);font-size:11px;color:var(--chip-text);background:var(--chip-bg);border:1px solid var(--chip-border);padding:1px 6px;border-radius:6px;max-width:100%;overflow:hidden;text-overflow:ellipsis}"
-        ".hg-check-hint{font-size:12px;color:var(--muted);line-height:1.45}"
-        ".hg-check-warn-note{font-size:12px;color:var(--warn-soft-text);margin-top:4px;line-height:1.4}"
-        ".hg-check-cmd-wrap{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px}"
-        ".hg-check-cmd{font-family:var(--mono);font-size:11px;background:var(--code-bg);border:1px solid var(--border);border-radius:6px;padding:4px 8px;color:var(--code-text);word-break:break-all}"
-        ".hg-check-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex-shrink:0}"
-        ".hg-hero{"
+        ".hc-btn:hover{border-color:var(--accent);background:var(--hover)}"
+        ".hc-btn:disabled{opacity:.5;cursor:not-allowed}"
+        ".hc-btn.primary{background:var(--accent-2);border-color:var(--accent);color:#fff;font-weight:600}"
+        ".hc-btn.primary:hover{background:var(--accent)}"
+        ".hc-btn.warn{border-color:var(--warn-soft-border);background:var(--warn-soft-bg);color:var(--warn-soft-text)}"
+        ".hc-btn.warn:hover{border-color:var(--warn);background:var(--warn-soft-bg)}"
+        ".hc-btn.sm{padding:5px 10px;font-size:12px}"
+        ".hc-btn.xs{padding:4px 8px;font-size:11.5px;border-radius:6px}"
+        ".hc-muted{color:var(--muted)}"
+        ".hc-mono{font-family:var(--mono)}"
+        ".hc-checklist{border-color:var(--warn-soft-border);background:var(--warn-soft-bg);transition:border-color .15s,background .15s}"
+        ".hc-checklist.is-ready{border-color:var(--ok-soft-border);background:var(--ok-soft-bg)}"
+        ".hc-checklist.is-collapsed .hc-card-head{margin-bottom:0;cursor:pointer}"
+        ".hc-checklist.is-ready.is-collapsed{padding:10px 14px;border-radius:999px}"
+        ".hc-checklist.is-ready.is-collapsed:hover{border-color:var(--ok);background:var(--ok-soft-bg)}"
+        ".hc-checklist-body[hidden]{display:none}"
+        ".hc-check-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--divider);font-size:13px}"
+        ".hc-check-row:first-child{border-top:none;padding-top:2px}"
+        ".hc-check-copy{min-width:0;flex:1 1 auto}"
+        ".hc-check-label{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-weight:600;margin-bottom:3px}"
+        ".hc-tag{font-size:11px;font-weight:500;padding:1px 6px;border-radius:999px;border:1px solid var(--border);background:var(--surface-2);color:var(--muted)}"
+        ".hc-check-meta{font-family:var(--mono);font-size:11px;color:var(--chip-text);background:var(--chip-bg);border:1px solid var(--chip-border);padding:1px 6px;border-radius:6px;max-width:100%;overflow:hidden;text-overflow:ellipsis}"
+        ".hc-check-hint{font-size:12px;color:var(--muted);line-height:1.45}"
+        ".hc-check-warn-note{font-size:12px;color:var(--warn-soft-text);margin-top:4px;line-height:1.4}"
+        ".hc-check-cmd-wrap{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px}"
+        ".hc-check-cmd{font-family:var(--mono);font-size:11px;background:var(--code-bg);border:1px solid var(--border);border-radius:6px;padding:4px 8px;color:var(--code-text);word-break:break-all}"
+        ".hc-check-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex-shrink:0}"
+        ".hc-hero{"
         "display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;"
         "background:var(--hero-bg);"
         "border:1px solid var(--hero-border);border-radius:var(--radius);padding:20px"
         "}"
-        ".hg-hero-copy{flex:1 1 320px;min-width:0}"
-        ".hg-hero-title{margin:0 0 6px;font-size:20px;line-height:1.25}"
-        ".hg-hero-sub{margin:0;font-size:13px;line-height:1.5;color:var(--muted)}"
-        ".hg-hero-actions{display:flex;flex-direction:column;gap:8px;align-items:flex-end}"
-        ".hg-hero-primary{display:flex;flex-wrap:wrap;gap:8px}"
-        ".hg-hero-secondary{display:flex;flex-wrap:wrap;gap:6px}"
-        ".hg-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}"
-        ".hg-empty{background:var(--surface-2);border:1px dashed var(--border);border-radius:8px;padding:16px;display:flex;flex-direction:column;gap:8px}"
-        ".hg-empty-title{font-size:13px;font-weight:600}"
-        ".hg-empty-body{font-size:12px;line-height:1.5;color:var(--muted)}"
-        ".hg-empty-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}"
-        ".hg-app-list{display:flex;flex-direction:column;gap:10px}"
-        ".hg-app-card{background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px}"
-        ".hg-app-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}"
-        ".hg-app-name{font-size:13.5px;font-weight:600;color:var(--text-strong);text-decoration:none;display:inline-flex;align-items:center;gap:7px;min-width:0;word-break:break-word}"
-        ".hg-app-name:hover{color:var(--text-strong);text-decoration:underline}"
-        ".hg-app-badges{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}"
-        ".hg-app-meta{font-size:11.5px;color:var(--muted);font-family:var(--mono);line-height:1.4;word-break:break-word}"
-        ".hg-app-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}"
-        ".hg-project-list{display:flex;flex-direction:column;gap:10px}"
-        ".hg-project-card{background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:9px}"
-        ".hg-project-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}"
-        ".hg-project-name{font-family:var(--mono);font-size:13.5px;font-weight:600;color:var(--text-strong);text-decoration:none;display:inline-flex;align-items:center;gap:6px;min-width:0;word-break:break-word}"
-        ".hg-project-name:hover{color:var(--text-strong);text-decoration:underline}"
-        ".hg-project-meta-slot{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}"
-        ".hg-project-meta-slot:empty{display:none}"
-        ".hg-project-latest{font-size:11.5px;color:var(--muted);line-height:1.4;word-break:break-word}"
-        ".hg-project-actions{display:flex;flex-direction:column;gap:8px}"
-        ".hg-project-slot-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}"
-        ".hg-project-slot-actions:empty{display:none}"
-        ".hg-project-links{display:flex;align-items:center;gap:6px;flex-wrap:wrap}"
-        ".hg-checkpoint-note{flex:1 1 150px;min-width:120px;padding:4px 8px;border-radius:6px;border:1px solid var(--border);background:var(--code-bg);color:var(--text);font-size:11.5px;font-family:var(--font)}"
-        ".hg-checkpoint-note:focus{outline:none;border-color:var(--accent)}"
-        ".hg-checkpoint-note::placeholder{color:var(--muted)}"
-        ".hg-project-feedback{font-size:11.5px;line-height:1.4;padding:6px 9px;border-radius:6px;border:1px solid var(--border);background:var(--timeline-bg);color:var(--text)}"
-        ".hg-project-feedback.ok{border-color:var(--ok-soft-border);background:var(--ok-soft-bg);color:var(--ok-soft-text)}"
-        ".hg-project-feedback.err{border-color:var(--err-soft-border);background:var(--err-soft-bg);color:var(--err-soft-text)}"
-        ".hg-project-timeline{border-top:1px solid var(--divider);padding-top:8px;display:flex;flex-direction:column;gap:6px}"
-        ".hg-timeline-msg{font-size:12px;color:var(--muted)}"
-        ".hg-timeline-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:6px;background:var(--timeline-bg);border:1px solid var(--timeline-border);flex-wrap:wrap}"
-        ".hg-timeline-copy{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 160px}"
-        ".hg-timeline-desc{font-size:12px;color:var(--text);font-weight:500;word-break:break-word}"
-        ".hg-timeline-time{font-size:11px;color:var(--muted);font-family:var(--mono)}"
-        ".hg-zip-env-toggle{display:inline-flex;align-items:center;gap:5px;padding:3px 7px;border-radius:6px;border:1px solid var(--border);background:var(--timeline-bg);color:var(--muted);font-size:11.5px;cursor:pointer;user-select:none;white-space:nowrap}"
-        ".hg-zip-env-toggle:hover{border-color:var(--accent);color:var(--text)}"
-        ".hg-zip-env-toggle input{margin:0;accent-color:var(--accent);cursor:pointer}"
+        ".hc-hero-copy{flex:1 1 320px;min-width:0}"
+        ".hc-hero-title{margin:0 0 6px;font-size:20px;line-height:1.25}"
+        ".hc-hero-sub{margin:0;font-size:13px;line-height:1.5;color:var(--muted)}"
+        ".hc-hero-actions{display:flex;flex-direction:column;gap:8px;align-items:flex-end}"
+        ".hc-hero-primary{display:flex;flex-wrap:wrap;gap:8px}"
+        ".hc-hero-secondary{display:flex;flex-wrap:wrap;gap:6px}"
+        ".hc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}"
+        ".hc-empty{background:var(--surface-2);border:1px dashed var(--border);border-radius:8px;padding:16px;display:flex;flex-direction:column;gap:8px}"
+        ".hc-empty-title{font-size:13px;font-weight:600}"
+        ".hc-empty-body{font-size:12px;line-height:1.5;color:var(--muted)}"
+        ".hc-empty-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}"
+        ".hc-app-list{display:flex;flex-direction:column;gap:10px}"
+        ".hc-app-card{background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px}"
+        ".hc-app-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}"
+        ".hc-app-name{font-size:13.5px;font-weight:600;color:var(--text-strong);text-decoration:none;display:inline-flex;align-items:center;gap:7px;min-width:0;word-break:break-word}"
+        ".hc-app-name:hover{color:var(--text-strong);text-decoration:underline}"
+        ".hc-app-badges{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}"
+        ".hc-app-meta{font-size:11.5px;color:var(--muted);font-family:var(--mono);line-height:1.4;word-break:break-word}"
+        ".hc-app-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}"
+        ".hc-project-list{display:flex;flex-direction:column;gap:10px}"
+        ".hc-project-card{background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:9px}"
+        ".hc-project-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}"
+        ".hc-project-name{font-family:var(--mono);font-size:13.5px;font-weight:600;color:var(--text-strong);text-decoration:none;display:inline-flex;align-items:center;gap:6px;min-width:0;word-break:break-word}"
+        ".hc-project-name:hover{color:var(--text-strong);text-decoration:underline}"
+        ".hc-project-meta-slot{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}"
+        ".hc-project-meta-slot:empty{display:none}"
+        ".hc-project-latest{font-size:11.5px;color:var(--muted);line-height:1.4;word-break:break-word}"
+        ".hc-project-actions{display:flex;flex-direction:column;gap:8px}"
+        ".hc-project-slot-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}"
+        ".hc-project-slot-actions:empty{display:none}"
+        ".hc-project-links{display:flex;align-items:center;gap:6px;flex-wrap:wrap}"
+        ".hc-checkpoint-note{flex:1 1 150px;min-width:120px;padding:4px 8px;border-radius:6px;border:1px solid var(--border);background:var(--code-bg);color:var(--text);font-size:11.5px;font-family:var(--font)}"
+        ".hc-checkpoint-note:focus{outline:none;border-color:var(--accent)}"
+        ".hc-checkpoint-note::placeholder{color:var(--muted)}"
+        ".hc-project-feedback{font-size:11.5px;line-height:1.4;padding:6px 9px;border-radius:6px;border:1px solid var(--border);background:var(--timeline-bg);color:var(--text)}"
+        ".hc-project-feedback.ok{border-color:var(--ok-soft-border);background:var(--ok-soft-bg);color:var(--ok-soft-text)}"
+        ".hc-project-feedback.err{border-color:var(--err-soft-border);background:var(--err-soft-bg);color:var(--err-soft-text)}"
+        ".hc-project-timeline{border-top:1px solid var(--divider);padding-top:8px;display:flex;flex-direction:column;gap:6px}"
+        ".hc-timeline-msg{font-size:12px;color:var(--muted)}"
+        ".hc-timeline-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:6px;background:var(--timeline-bg);border:1px solid var(--timeline-border);flex-wrap:wrap}"
+        ".hc-timeline-copy{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 160px}"
+        ".hc-timeline-desc{font-size:12px;color:var(--text);font-weight:500;word-break:break-word}"
+        ".hc-timeline-time{font-size:11px;color:var(--muted);font-family:var(--mono)}"
+        ".hc-zip-env-toggle{display:inline-flex;align-items:center;gap:5px;padding:3px 7px;border-radius:6px;border:1px solid var(--border);background:var(--timeline-bg);color:var(--muted);font-size:11.5px;cursor:pointer;user-select:none;white-space:nowrap}"
+        ".hc-zip-env-toggle:hover{border-color:var(--accent);color:var(--text)}"
+        ".hc-zip-env-toggle input{margin:0;accent-color:var(--accent);cursor:pointer}"
         "@media (max-width:760px){"
-        ".hg-dash-main{padding:12px 10px 28px;gap:12px}"
-        ".hg-grid{grid-template-columns:1fr}"
-        ".hg-hero{padding:16px}"
-        ".hg-hero-actions{align-items:stretch;width:100%}"
-        ".hg-hero-primary .hg-btn{flex:1 1 auto}"
-        ".hg-check-row{flex-direction:column;align-items:flex-start}"
+        ".hc-dash-main{padding:12px 10px 28px;gap:12px}"
+        ".hc-grid{grid-template-columns:1fr}"
+        ".hc-hero{padding:16px}"
+        ".hc-hero-actions{align-items:stretch;width:100%}"
+        ".hc-hero-primary .hc-btn{flex:1 1 auto}"
+        ".hc-check-row{flex-direction:column;align-items:flex-start}"
         "}"
     )
 
@@ -145,13 +145,13 @@ def _dashboard_script() -> str:
         "<script>\n"
         "(function () {\n"
         '  var COLLAPSE_KEY = "' + CHECKLIST_COLLAPSE_STORAGE_KEY + '";\n'
-        '  var section = document.getElementById("hg-checklist-slot");\n'
-        '  var head = document.getElementById("hg-checklist-head");\n'
-        '  var body = document.getElementById("hg-checklist-body");\n'
-        '  var toggle = document.getElementById("hg-checklist-toggle");\n'
-        '  var recheck = document.getElementById("hg-checklist-recheck");\n'
-        '  var summary = document.getElementById("hg-checklist-summary");\n'
-        '  var pillDot = document.getElementById("hg-checklist-pill-dot");\n'
+        '  var section = document.getElementById("hc-checklist-slot");\n'
+        '  var head = document.getElementById("hc-checklist-head");\n'
+        '  var body = document.getElementById("hc-checklist-body");\n'
+        '  var toggle = document.getElementById("hc-checklist-toggle");\n'
+        '  var recheck = document.getElementById("hc-checklist-recheck");\n'
+        '  var summary = document.getElementById("hc-checklist-summary");\n'
+        '  var pillDot = document.getElementById("hc-checklist-pill-dot");\n'
         "  if (!section || !body || !toggle) return;\n"
         "  var collapsed = false;\n"
         "  var userToggled = false;\n"
@@ -160,19 +160,19 @@ def _dashboard_script() -> str:
         "  var loading = false;\n"
         '  try { collapsed = localStorage.getItem(COLLAPSE_KEY) === "1"; } catch (e) {}\n'
         "  function t(key) {\n"
-        '    if (window.HolyGravityI18n && typeof window.HolyGravityI18n.t === "function") {\n'
-        "      return window.HolyGravityI18n.t(key);\n"
+        '    if (window.HolyClauderI18n && typeof window.HolyClauderI18n.t === "function") {\n'
+        "      return window.HolyClauderI18n.t(key);\n"
         "    }\n"
         "    return key;\n"
         "  }\n"
         "  function copyText(text, btn) {\n"
         "    function markCopied() {\n"
         '      btn.textContent = t("checklist.copied");\n'
-        '      btn.setAttribute("data-hg-copied", "1");\n'
+        '      btn.setAttribute("data-hc-copied", "1");\n'
         "      if (btn._hgCopyTimer) clearTimeout(btn._hgCopyTimer);\n"
         "      btn._hgCopyTimer = setTimeout(function () {\n"
         "        btn._hgCopyTimer = null;\n"
-        '        btn.removeAttribute("data-hg-copied");\n'
+        '        btn.removeAttribute("data-hc-copied");\n'
         '        btn.textContent = t("checklist.copy");\n'
         "      }, 1800);\n"
         "    }\n"
@@ -212,31 +212,31 @@ def _dashboard_script() -> str:
         "    }\n"
         "    if (!summary) return;\n"
         "    if (loading && !lastPayload) {\n"
-        '      summary.className = "hg-badge";\n'
+        '      summary.className = "hc-badge";\n'
         '      summary.setAttribute("data-i18n", "checklist.summaryChecking");\n'
         '      summary.textContent = t("checklist.summaryChecking");\n'
         "      return;\n"
         "    }\n"
         "    if (loadFailed) {\n"
         '      section.classList.remove("is-ready");\n'
-        '      section.setAttribute("data-hg-ready", "0");\n'
-        '      if (pillDot) pillDot.className = "hg-dot err";\n'
-        '      summary.className = "hg-badge err";\n'
+        '      section.setAttribute("data-hc-ready", "0");\n'
+        '      if (pillDot) pillDot.className = "hc-dot err";\n'
+        '      summary.className = "hc-badge err";\n'
         '      summary.setAttribute("data-i18n", "checklist.summaryError");\n'
         '      summary.textContent = t("checklist.summaryError");\n'
         "      return;\n"
         "    }\n"
         "    if (!lastPayload) {\n"
-        '      summary.className = "hg-badge";\n'
+        '      summary.className = "hc-badge";\n'
         '      summary.setAttribute("data-i18n", "checklist.summaryDefault");\n'
         '      summary.textContent = t("checklist.summaryDefault");\n'
         "      return;\n"
         "    }\n"
         "    var ready = isRequiredReady(lastPayload);\n"
         '    section.classList.toggle("is-ready", ready);\n'
-        '    section.setAttribute("data-hg-ready", ready ? "1" : "0");\n'
-        '    if (pillDot) pillDot.className = "hg-dot " + (ready ? "ok" : "warn");\n'
-        '    summary.className = "hg-badge " + (ready ? "ok" : "warn");\n'
+        '    section.setAttribute("data-hc-ready", ready ? "1" : "0");\n'
+        '    if (pillDot) pillDot.className = "hc-dot " + (ready ? "ok" : "warn");\n'
+        '    summary.className = "hc-badge " + (ready ? "ok" : "warn");\n'
         '    var sKey = ready ? "checklist.summaryReady" : "checklist.summaryNeedsSetup";\n'
         '    summary.setAttribute("data-i18n", sKey);\n'
         "    summary.textContent = t(sKey);\n"
@@ -245,11 +245,11 @@ def _dashboard_script() -> str:
         "    if (!payload) return false;\n"
         '    if (typeof payload.required_ready === "boolean") return payload.required_ready;\n'
         "    var checks = payload.checks || {};\n"
-        '    return Boolean(checks.agy && checks.agy.status === "ok" && checks.postgres && checks.postgres.status === "ok");\n'
+        '    return Boolean(checks.claude && checks.claude.status === "ok" && checks.postgres && checks.postgres.status === "ok");\n'
         "  }\n"
         "  function buildAction(href, labelKey, opts) {\n"
         '    var link = document.createElement("a");\n'
-        '    link.className = opts && opts.primary ? "hg-btn primary sm" : "hg-btn sm";\n'
+        '    link.className = opts && opts.primary ? "hc-btn primary sm" : "hc-btn sm";\n'
         '    link.setAttribute("href", href);\n'
         "    if (opts && opts.external) {\n"
         '      link.setAttribute("target", "_blank");\n'
@@ -269,14 +269,14 @@ def _dashboard_script() -> str:
         "  }\n"
         "  function buildCommandBox(cmd) {\n"
         '    var wrap = document.createElement("div");\n'
-        '    wrap.className = "hg-check-cmd-wrap";\n'
+        '    wrap.className = "hc-check-cmd-wrap";\n'
         '    var code = document.createElement("code");\n'
-        '    code.className = "hg-check-cmd";\n'
+        '    code.className = "hc-check-cmd";\n'
         "    code.textContent = cmd;\n"
         '    var copyBtn = document.createElement("button");\n'
         '    copyBtn.setAttribute("type", "button");\n'
-        '    copyBtn.className = "hg-btn sm hg-copy-btn";\n'
-        '    copyBtn.setAttribute("data-hg-copy-cmd", cmd);\n'
+        '    copyBtn.className = "hc-btn sm hc-copy-btn";\n'
+        '    copyBtn.setAttribute("data-hc-copy-cmd", cmd);\n'
         '    copyBtn.textContent = t("checklist.copy");\n'
         '    copyBtn.addEventListener("click", function (ev) {\n'
         '      if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();\n'
@@ -290,49 +290,49 @@ def _dashboard_script() -> str:
         "    var st = (item && item.status) || \"error\";\n"
         "    var dc = (item && item.detail_code) || \"\";\n"
         '    var info = { id: id, status: st, required: false, dot: "warn", titleKey: "checklist.item." + id + ".name", hintKey: "checklist.item.genericError", meta: "", warnKey: "", cmd: "", actions: [] };\n'
-        '    if (id === "agy") {\n'
+        '    if (id === "claude") {\n'
         "      info.required = true;\n"
         '      if (st === "ok") {\n'
         '        info.dot = "ok";\n'
-        '        if (item.mode === "gemini_api_key") info.hintKey = "checklist.item.agy.okApiKey";\n'
-        '        else if (item.mode === "adc") info.hintKey = "checklist.item.agy.okAdc";\n'
-        '        else info.hintKey = "checklist.item.agy.okOauth";\n'
+        '        if (item.mode === "claude_api_key") info.hintKey = "checklist.item.claude.okApiKey";\n'
+        '        else if (item.mode === "adc") info.hintKey = "checklist.item.claude.okAdc";\n'
+        '        else info.hintKey = "checklist.item.claude.okOauth";\n'
         '        if (item.mode) info.meta = item.mode;\n'
         '        if (item.permissions_warning === "permissions_too_open") {\n'
-        '          info.warnKey = "checklist.item.agy.permWarn";\n'
-        '          info.cmd = "chmod 600 ~/.gemini/antigravity-cli/antigravity-oauth-token";\n'
-        '        } else if (item.warning_code === "gemini_api_key_ignored_without_provider") {\n'
-        '          info.warnKey = "checklist.item.agy.mismatchWarn";\n'
+        '          info.warnKey = "checklist.item.claude.permWarn";\n'
+        '          info.cmd = "chmod 600 ~/.claude/claude-cli/claude-oauth-token";\n'
+        '        } else if (item.warning_code === "claude_api_key_ignored_without_provider") {\n'
+        '          info.warnKey = "checklist.item.claude.mismatchWarn";\n'
         "        }\n"
-        '        info.actions.push({ href: "/agy", labelKey: "checklist.agyAction", primary: false });\n'
+        '        info.actions.push({ href: "/claude", labelKey: "checklist.claudeAction", primary: false });\n'
         '      } else if (st === "corrupted") {\n'
         '        info.dot = "err";\n'
-        '        info.hintKey = dc === "token_null_race" ? "checklist.item.agy.corruptedRace" : "checklist.item.agy.corrupted";\n'
-        '        info.cmd = "rm -f ~/.gemini/antigravity-cli/antigravity-oauth-token";\n'
+        '        info.hintKey = dc === "token_null_race" ? "checklist.item.claude.corruptedRace" : "checklist.item.claude.corrupted";\n'
+        '        info.cmd = "rm -f ~/.claude/claude-cli/claude-oauth-token";\n'
         '        info.actions.push({ href: "/shell", labelKey: "checklist.gitAction", primary: false });\n'
-        '        info.actions.push({ href: "/agy", labelKey: "checklist.agyAction", primary: true });\n'
+        '        info.actions.push({ href: "/claude", labelKey: "checklist.claudeAction", primary: true });\n'
         '      } else if (st === "misconfigured") {\n'
         '        info.dot = "err";\n'
-        '        if (dc === "missing_gemini_api_key") info.hintKey = "checklist.item.agy.missingGeminiKey";\n'
-        '        else if (dc === "gemini_api_key_ignored_without_provider") info.hintKey = "checklist.item.agy.ignoredGeminiKey";\n'
-        '        else if (dc === "adc_credentials_missing_or_invalid") info.hintKey = "checklist.item.agy.adcMissing";\n'
+        '        if (dc === "missing_claude_api_key") info.hintKey = "checklist.item.claude.missingClaudeKey";\n'
+        '        else if (dc === "claude_api_key_ignored_without_provider") info.hintKey = "checklist.item.claude.ignoredClaudeKey";\n'
+        '        else if (dc === "adc_credentials_missing_or_invalid") info.hintKey = "checklist.item.claude.adcMissing";\n'
         '        info.actions.push({ href: "/shell", labelKey: "checklist.gitAction", primary: false });\n'
-        '        info.actions.push({ href: "/agy", labelKey: "checklist.agyAction", primary: true });\n'
+        '        info.actions.push({ href: "/claude", labelKey: "checklist.claudeAction", primary: true });\n'
         '      } else if (st === "expired") {\n'
         '        info.dot = "warn";\n'
-        '        info.hintKey = "checklist.item.agy.expired";\n'
-        '        info.actions.push({ href: "/agy", labelKey: "checklist.agyAction", primary: true });\n'
+        '        info.hintKey = "checklist.item.claude.expired";\n'
+        '        info.actions.push({ href: "/claude", labelKey: "checklist.claudeAction", primary: true });\n'
         '      } else if (st === "unconfigured") {\n'
         '        info.dot = "warn";\n'
-        '        info.hintKey = "checklist.item.agy.missing";\n'
-        '        info.actions.push({ href: "/agy", labelKey: "checklist.agyAction", primary: true });\n'
+        '        info.hintKey = "checklist.item.claude.missing";\n'
+        '        info.actions.push({ href: "/claude", labelKey: "checklist.claudeAction", primary: true });\n'
         "      } else {\n"
         '        info.dot = "err";\n'
         '        info.hintKey = "checklist.item.genericError";\n'
-        '        info.actions.push({ href: "/agy", labelKey: "checklist.agyAction", primary: true });\n'
+        '        info.actions.push({ href: "/claude", labelKey: "checklist.claudeAction", primary: true });\n'
         "      }\n"
-        '      if (!info.warnKey && item && item.warning_code === "gemini_api_key_ignored_without_provider" && dc !== "gemini_api_key_ignored_without_provider") {\n'
-        '        info.warnKey = "checklist.item.agy.mismatchWarn";\n'
+        '      if (!info.warnKey && item && item.warning_code === "claude_api_key_ignored_without_provider" && dc !== "claude_api_key_ignored_without_provider") {\n'
+        '        info.warnKey = "checklist.item.claude.mismatchWarn";\n'
         "      }\n"
         '    } else if (id === "postgres") {\n'
         "      info.required = true;\n"
@@ -452,34 +452,34 @@ def _dashboard_script() -> str:
         '    body.textContent = "";\n'
         "    if (!payload || !payload.checks) {\n"
         '      var errRow = document.createElement("div");\n'
-        '      errRow.className = "hg-check-row";\n'
+        '      errRow.className = "hc-check-row";\n'
         '      var errCopy = document.createElement("div");\n'
-        '      errCopy.className = "hg-check-hint";\n'
+        '      errCopy.className = "hc-check-hint";\n'
         '      errCopy.textContent = t("checklist.loadError");\n'
         "      errRow.appendChild(errCopy);\n"
         "      body.appendChild(errRow);\n"
         "      return;\n"
         "    }\n"
-        '    var order = ["agy", "postgres", "gh", "git", "docker"];\n'
+        '    var order = ["claude", "postgres", "gh", "git", "docker"];\n'
         "    for (var i = 0; i < order.length; i++) {\n"
         "      var id = order[i];\n"
         "      var desc = describeCheck(id, payload.checks[id]);\n"
         '      var row = document.createElement("div");\n'
-        '      row.className = "hg-check-row";\n'
-        '      row.setAttribute("data-hg-check", id);\n'
-        '      row.setAttribute("data-hg-status", desc.status);\n'
+        '      row.className = "hc-check-row";\n'
+        '      row.setAttribute("data-hc-check", id);\n'
+        '      row.setAttribute("data-hc-status", desc.status);\n'
         '      var copy = document.createElement("div");\n'
-        '      copy.className = "hg-check-copy";\n'
+        '      copy.className = "hc-check-copy";\n'
         '      var label = document.createElement("div");\n'
-        '      label.className = "hg-check-label";\n'
+        '      label.className = "hc-check-label";\n'
         '      var dot = document.createElement("span");\n'
-        '      dot.className = "hg-dot " + desc.dot;\n'
+        '      dot.className = "hc-dot " + desc.dot;\n'
         '      dot.setAttribute("aria-hidden", "true");\n'
         '      var nameEl = document.createElement("span");\n'
         '      nameEl.setAttribute("data-i18n", desc.titleKey);\n'
         "      nameEl.textContent = t(desc.titleKey);\n"
         '      var tag = document.createElement("span");\n'
-        '      tag.className = "hg-tag";\n'
+        '      tag.className = "hc-tag";\n'
         '      var tagKey = desc.required ? "checklist.requiredTag" : "checklist.optionalTag";\n'
         '      tag.setAttribute("data-i18n", tagKey);\n'
         "      tag.textContent = t(tagKey);\n"
@@ -488,19 +488,19 @@ def _dashboard_script() -> str:
         "      label.appendChild(tag);\n"
         "      if (desc.meta) {\n"
         '        var metaEl = document.createElement("span");\n'
-        '        metaEl.className = "hg-check-meta";\n'
+        '        metaEl.className = "hc-check-meta";\n'
         "        metaEl.textContent = desc.meta;\n"
         "        label.appendChild(metaEl);\n"
         "      }\n"
         "      copy.appendChild(label);\n"
         '      var hint = document.createElement("div");\n'
-        '      hint.className = "hg-check-hint";\n'
+        '      hint.className = "hc-check-hint";\n'
         '      hint.setAttribute("data-i18n", desc.hintKey);\n'
         "      hint.textContent = t(desc.hintKey);\n"
         "      copy.appendChild(hint);\n"
         "      if (desc.warnKey) {\n"
         '        var warnEl = document.createElement("div");\n'
-        '        warnEl.className = "hg-check-warn-note";\n'
+        '        warnEl.className = "hc-check-warn-note";\n'
         '        warnEl.setAttribute("data-i18n", desc.warnKey);\n'
         "        warnEl.textContent = t(desc.warnKey);\n"
         "        copy.appendChild(warnEl);\n"
@@ -511,7 +511,7 @@ def _dashboard_script() -> str:
         "      row.appendChild(copy);\n"
         "      if (desc.actions.length > 0) {\n"
         '        var actWrap = document.createElement("div");\n'
-        '        actWrap.className = "hg-check-actions";\n'
+        '        actWrap.className = "hc-check-actions";\n'
         "        for (var j = 0; j < desc.actions.length; j++) {\n"
         "          var a = desc.actions[j];\n"
         "          actWrap.appendChild(buildAction(a.href, a.labelKey, a));\n"
@@ -574,8 +574,8 @@ def _dashboard_script() -> str:
         "      loadStatus(true);\n"
         "    });\n"
         "  }\n"
-        '  if (window.HolyGravityI18n && typeof window.HolyGravityI18n.subscribe === "function") {\n'
-        "    window.HolyGravityI18n.subscribe(function () {\n"
+        '  if (window.HolyClauderI18n && typeof window.HolyClauderI18n.subscribe === "function") {\n'
+        "    window.HolyClauderI18n.subscribe(function () {\n"
         "      renderSummary();\n"
         "      if (loadFailed) renderChecks(null);\n"
         "      else if (lastPayload) renderChecks(lastPayload);\n"
@@ -587,10 +587,10 @@ def _dashboard_script() -> str:
         "  loadStatus(false);\n"
         "})();\n"
         "(function () {\n"
-        '  var projectsSection = document.getElementById("hg-projects-slot");\n'
-        '  var projectsListEl = document.getElementById("hg-projects-list");\n'
-        '  var projectsBadge = projectsSection ? projectsSection.querySelector("[data-hg-slot=\\"projects-badge\\"]") : null;\n'
-        '  var projectsRefresh = document.getElementById("hg-projects-refresh");\n'
+        '  var projectsSection = document.getElementById("hc-projects-slot");\n'
+        '  var projectsListEl = document.getElementById("hc-projects-list");\n'
+        '  var projectsBadge = projectsSection ? projectsSection.querySelector("[data-hc-slot=\\"projects-badge\\"]") : null;\n'
+        '  var projectsRefresh = document.getElementById("hc-projects-refresh");\n'
         "  if (!projectsSection || !projectsListEl) return;\n"
         "  var projectsData = null;\n"
         "  var projectsFailed = false;\n"
@@ -603,8 +603,8 @@ def _dashboard_script() -> str:
         "  var timelineStateByProject = {};\n"
         "  var timelineReqSeqByProject = {};\n"
         "  function t(key) {\n"
-        '    if (window.HolyGravityI18n && typeof window.HolyGravityI18n.t === "function") {\n'
-        "      return window.HolyGravityI18n.t(key);\n"
+        '    if (window.HolyClauderI18n && typeof window.HolyClauderI18n.t === "function") {\n'
+        "      return window.HolyClauderI18n.t(key);\n"
         "    }\n"
         "    return key;\n"
         "  }\n"
@@ -678,7 +678,7 @@ def _dashboard_script() -> str:
         '      cache: "no-store",\n'
         "      headers: {\n"
         '        "Content-Type": "application/json",\n'
-        '        "X-Requested-With": "holygravity"\n'
+        '        "X-Requested-With": "holyclauder"\n'
         "      },\n"
         "      body: JSON.stringify(body)\n"
         "    }).then(function (resp) {\n"
@@ -846,35 +846,35 @@ def _dashboard_script() -> str:
         "    var changedCount = Number(project.changed_count) || 0;\n"
         "    if (!hasGit || count === 0) {\n"
         '      var untrack = document.createElement("span");\n'
-        '      untrack.className = "hg-badge";\n'
-        '      untrack.setAttribute("data-hg-status-badge", "untracked");\n'
+        '      untrack.className = "hc-badge";\n'
+        '      untrack.setAttribute("data-hc-status-badge", "untracked");\n'
         '      untrack.setAttribute("data-i18n", "projects.statusUntracked");\n'
         '      untrack.textContent = t("projects.statusUntracked");\n'
         "      metaSlot.appendChild(untrack);\n"
         "      if (hasGit && dirty) {\n"
         '        var initDirty = document.createElement("span");\n'
-        '        initDirty.className = "hg-badge warn";\n'
-        '        initDirty.setAttribute("data-hg-status-badge", "dirty");\n'
+        '        initDirty.className = "hc-badge warn";\n'
+        '        initDirty.setAttribute("data-hc-status-badge", "dirty");\n'
         "        initDirty.textContent = formatUnsavedLabel(changedCount);\n"
         "        metaSlot.appendChild(initDirty);\n"
         "      }\n"
         "      return;\n"
         "    }\n"
         '    var countBadge = document.createElement("span");\n'
-        '    countBadge.className = "hg-badge";\n'
-        '    countBadge.setAttribute("data-hg-status-badge", "count");\n'
+        '    countBadge.className = "hc-badge";\n'
+        '    countBadge.setAttribute("data-hc-status-badge", "count");\n'
         "    countBadge.textContent = formatCheckpointCount(count);\n"
         "    metaSlot.appendChild(countBadge);\n"
         "    if (dirty) {\n"
         '      var dirtyBadge = document.createElement("span");\n'
-        '      dirtyBadge.className = "hg-badge warn";\n'
-        '      dirtyBadge.setAttribute("data-hg-status-badge", "dirty");\n'
+        '      dirtyBadge.className = "hc-badge warn";\n'
+        '      dirtyBadge.setAttribute("data-hc-status-badge", "dirty");\n'
         "      dirtyBadge.textContent = formatUnsavedLabel(changedCount);\n"
         "      metaSlot.appendChild(dirtyBadge);\n"
         "    } else {\n"
         '      var savedBadge = document.createElement("span");\n'
-        '      savedBadge.className = "hg-badge ok";\n'
-        '      savedBadge.setAttribute("data-hg-status-badge", "clean");\n'
+        '      savedBadge.className = "hc-badge ok";\n'
+        '      savedBadge.setAttribute("data-hc-status-badge", "clean");\n'
         '      savedBadge.setAttribute("data-i18n", "projects.statusAllSaved");\n'
         '      savedBadge.textContent = t("projects.statusAllSaved");\n'
         "      metaSlot.appendChild(savedBadge);\n"
@@ -883,13 +883,13 @@ def _dashboard_script() -> str:
         "  function renderTimelineSection(card, project, busyAction) {\n"
         "    if (!timelineOpenByProject[project.name]) return;\n"
         '    var panel = document.createElement("div");\n'
-        '    panel.className = "hg-project-timeline";\n'
-        '    panel.setAttribute("data-hg-slot", "project-timeline");\n'
-        '    panel.setAttribute("data-hg-project", project.name);\n'
+        '    panel.className = "hc-project-timeline";\n'
+        '    panel.setAttribute("data-hc-slot", "project-timeline");\n'
+        '    panel.setAttribute("data-hc-project", project.name);\n'
         "    var state = timelineStateByProject[project.name];\n"
         "    if (!state || (state.loading && (!state.checkpoints || state.checkpoints.length === 0))) {\n"
         '      var loadingMsg = document.createElement("div");\n'
-        '      loadingMsg.className = "hg-timeline-msg";\n'
+        '      loadingMsg.className = "hc-timeline-msg";\n'
         '      loadingMsg.textContent = t("projects.timelineLoading");\n'
         "      panel.appendChild(loadingMsg);\n"
         "      card.appendChild(panel);\n"
@@ -897,7 +897,7 @@ def _dashboard_script() -> str:
         "    }\n"
         "    if (state.error) {\n"
         '      var errMsg = document.createElement("div");\n'
-        '      errMsg.className = "hg-timeline-msg";\n'
+        '      errMsg.className = "hc-timeline-msg";\n'
         '      errMsg.textContent = t("projects.timelineError");\n'
         "      panel.appendChild(errMsg);\n"
         "      card.appendChild(panel);\n"
@@ -906,7 +906,7 @@ def _dashboard_script() -> str:
         "    var items = Array.isArray(state.checkpoints) ? state.checkpoints : [];\n"
         "    if (items.length === 0) {\n"
         '      var emptyMsg = document.createElement("div");\n'
-        '      emptyMsg.className = "hg-timeline-msg";\n'
+        '      emptyMsg.className = "hc-timeline-msg";\n'
         '      emptyMsg.textContent = t("projects.timelineEmpty");\n'
         "      panel.appendChild(emptyMsg);\n"
         "      card.appendChild(panel);\n"
@@ -915,32 +915,32 @@ def _dashboard_script() -> str:
         "    for (var idx = 0; idx < items.length; idx++) {\n"
         "      (function (item, position) {\n"
         '        var row = document.createElement("div");\n'
-        '        row.className = "hg-timeline-item";\n'
-        '        row.setAttribute("data-hg-checkpoint-sha", item.sha || "");\n'
+        '        row.className = "hc-timeline-item";\n'
+        '        row.setAttribute("data-hc-checkpoint-sha", item.sha || "");\n'
         '        var copy = document.createElement("div");\n'
-        '        copy.className = "hg-timeline-copy";\n'
+        '        copy.className = "hc-timeline-copy";\n'
         '        var desc = document.createElement("div");\n'
-        '        desc.className = "hg-timeline-desc";\n'
+        '        desc.className = "hc-timeline-desc";\n'
         '        desc.textContent = item.message || "";\n'
         '        var timeEl = document.createElement("div");\n'
-        '        timeEl.className = "hg-timeline-time";\n'
+        '        timeEl.className = "hc-timeline-time";\n'
         "        timeEl.textContent = formatTimestamp(item.timestamp);\n"
         "        copy.appendChild(desc);\n"
         "        copy.appendChild(timeEl);\n"
         "        row.appendChild(copy);\n"
         "        if (position === 0 && !project.dirty) {\n"
         '          var curBadge = document.createElement("span");\n'
-        '          curBadge.className = "hg-badge ok";\n'
-        '          curBadge.setAttribute("data-hg-current-checkpoint", "1");\n'
+        '          curBadge.className = "hc-badge ok";\n'
+        '          curBadge.setAttribute("data-hc-current-checkpoint", "1");\n'
         '          curBadge.textContent = t("projects.currentPoint");\n'
         "          row.appendChild(curBadge);\n"
         "        } else if (item && item.sha) {\n"
         '          var restoreBtn = document.createElement("button");\n'
         '          restoreBtn.setAttribute("type", "button");\n'
-        '          restoreBtn.className = "hg-btn xs";\n'
-        '          restoreBtn.setAttribute("data-hg-action", "restore-checkpoint");\n'
-        '          restoreBtn.setAttribute("data-hg-project", project.name);\n'
-        '          restoreBtn.setAttribute("data-hg-checkpoint-sha", item.sha || "");\n'
+        '          restoreBtn.className = "hc-btn xs";\n'
+        '          restoreBtn.setAttribute("data-hc-action", "restore-checkpoint");\n'
+        '          restoreBtn.setAttribute("data-hc-project", project.name);\n'
+        '          restoreBtn.setAttribute("data-hc-checkpoint-sha", item.sha || "");\n'
         '          var isRestoringThis = busyAction === "restore:" + (item.sha || "");\n'
         "          restoreBtn.disabled = Boolean(busyAction);\n"
         '          restoreBtn.textContent = isRestoringThis ? t("projects.restoring") : t("projects.restorePoint");\n'
@@ -959,16 +959,16 @@ def _dashboard_script() -> str:
         '    projectsListEl.textContent = "";\n'
         "    if (projectsFailed) {\n"
         '      var errBox = document.createElement("div");\n'
-        '      errBox.className = "hg-empty";\n'
+        '      errBox.className = "hc-empty";\n'
         '      var errTitle = document.createElement("div");\n'
-        '      errTitle.className = "hg-empty-title";\n'
+        '      errTitle.className = "hc-empty-title";\n'
         '      errTitle.textContent = t("projects.loadError");\n'
         '      var errActions = document.createElement("div");\n'
-        '      errActions.className = "hg-empty-actions";\n'
+        '      errActions.className = "hc-empty-actions";\n'
         '      var retryBtn = document.createElement("button");\n'
         '      retryBtn.setAttribute("type", "button");\n'
-        '      retryBtn.className = "hg-btn sm";\n'
-        '      retryBtn.setAttribute("data-hg-action", "retry-projects");\n'
+        '      retryBtn.className = "hc-btn sm";\n'
+        '      retryBtn.setAttribute("data-hc-action", "retry-projects");\n'
         '      retryBtn.textContent = t("projects.retry");\n'
         '      retryBtn.addEventListener("click", loadProjects);\n'
         "      errActions.appendChild(retryBtn);\n"
@@ -979,19 +979,19 @@ def _dashboard_script() -> str:
         "    }\n"
         "    if (!projectsData || projectsData.length === 0) {\n"
         '      var emptyBox = document.createElement("div");\n'
-        '      emptyBox.className = "hg-empty";\n'
+        '      emptyBox.className = "hc-empty";\n'
         '      var emptyTitle = document.createElement("div");\n'
-        '      emptyTitle.className = "hg-empty-title";\n'
+        '      emptyTitle.className = "hc-empty-title";\n'
         '      emptyTitle.setAttribute("data-i18n", "projects.emptyTitle");\n'
         '      emptyTitle.textContent = t("projects.emptyTitle");\n'
         '      var emptyBody = document.createElement("div");\n'
-        '      emptyBody.className = "hg-empty-body";\n'
+        '      emptyBody.className = "hc-empty-body";\n'
         '      emptyBody.setAttribute("data-i18n", "projects.emptyBody");\n'
         '      emptyBody.textContent = t("projects.emptyBody");\n'
         '      var emptyActions = document.createElement("div");\n'
-        '      emptyActions.className = "hg-empty-actions";\n'
+        '      emptyActions.className = "hc-empty-actions";\n'
         '      var browseLink = document.createElement("a");\n'
-        '      browseLink.className = "hg-btn sm";\n'
+        '      browseLink.className = "hc-btn sm";\n'
         '      browseLink.setAttribute("href", "/files");\n'
         '      var browseIcon = document.createElement("span");\n'
         '      browseIcon.setAttribute("aria-hidden", "true");\n'
@@ -1009,7 +1009,7 @@ def _dashboard_script() -> str:
         "      return;\n"
         "    }\n"
         '    var listWrap = document.createElement("div");\n'
-        '    listWrap.className = "hg-project-list";\n'
+        '    listWrap.className = "hc-project-list";\n'
         "    for (var i = 0; i < projectsData.length; i++) {\n"
         "      (function (project) {\n"
         "        var projectPath = project.path || project.name;\n"
@@ -1017,14 +1017,14 @@ def _dashboard_script() -> str:
         "        var busyAction = busyActionByProject[project.name] || null;\n"
         "        var count = Number(project.checkpoint_count) || 0;\n"
         '        var card = document.createElement("article");\n'
-        '        card.className = "hg-project-card";\n'
-        '        card.setAttribute("data-hg-project", project.name);\n'
-        '        card.setAttribute("data-hg-project-path", projectPath);\n'
+        '        card.className = "hc-project-card";\n'
+        '        card.setAttribute("data-hc-project", project.name);\n'
+        '        card.setAttribute("data-hc-project-path", projectPath);\n'
         "\n"
         '        var head = document.createElement("div");\n'
-        '        head.className = "hg-project-head";\n'
+        '        head.className = "hc-project-head";\n'
         '        var nameLink = document.createElement("a");\n'
-        '        nameLink.className = "hg-project-name";\n'
+        '        nameLink.className = "hc-project-name";\n'
         '        nameLink.setAttribute("href", filesUrlFor(projectPath));\n'
         '        var folderIcon = document.createElement("span");\n'
         '        folderIcon.setAttribute("aria-hidden", "true");\n'
@@ -1034,8 +1034,8 @@ def _dashboard_script() -> str:
         "        nameLink.appendChild(folderIcon);\n"
         "        nameLink.appendChild(nameText);\n"
         '        var metaSlot = document.createElement("span");\n'
-        '        metaSlot.className = "hg-project-meta-slot";\n'
-        '        metaSlot.setAttribute("data-hg-slot", "project-checkpoint-status");\n'
+        '        metaSlot.className = "hc-project-meta-slot";\n'
+        '        metaSlot.setAttribute("data-hc-slot", "project-checkpoint-status");\n'
         "        renderStatusBadges(metaSlot, project);\n"
         "        head.appendChild(nameLink);\n"
         "        head.appendChild(metaSlot);\n"
@@ -1043,23 +1043,23 @@ def _dashboard_script() -> str:
         "\n"
         "        if (project.latest_checkpoint && project.latest_checkpoint.message) {\n"
         '          var latestEl = document.createElement("div");\n'
-        '          latestEl.className = "hg-project-latest";\n'
-        '          latestEl.setAttribute("data-hg-slot", "project-latest-checkpoint");\n'
+        '          latestEl.className = "hc-project-latest";\n'
+        '          latestEl.setAttribute("data-hc-slot", "project-latest-checkpoint");\n'
         "          var tsText = formatTimestamp(project.latest_checkpoint.timestamp);\n"
         '          latestEl.textContent = t("projects.latestLabel") + " " + project.latest_checkpoint.message + (tsText ? " · " + tsText : "");\n'
         "          card.appendChild(latestEl);\n"
         "        }\n"
         "\n"
         '        var actions = document.createElement("div");\n'
-        '        actions.className = "hg-project-actions";\n'
+        '        actions.className = "hc-project-actions";\n'
         '        var checkpointSlot = document.createElement("div");\n'
-        '        checkpointSlot.className = "hg-project-slot-actions";\n'
-        '        checkpointSlot.setAttribute("data-hg-slot", "project-checkpoint-actions");\n'
+        '        checkpointSlot.className = "hc-project-slot-actions";\n'
+        '        checkpointSlot.setAttribute("data-hc-slot", "project-checkpoint-actions");\n'
         "\n"
         '        var noteInput = document.createElement("input");\n'
         '        noteInput.setAttribute("type", "text");\n'
-        '        noteInput.className = "hg-checkpoint-note";\n'
-        '        noteInput.setAttribute("data-hg-checkpoint-note", project.name);\n'
+        '        noteInput.className = "hc-checkpoint-note";\n'
+        '        noteInput.setAttribute("data-hc-checkpoint-note", project.name);\n'
         '        noteInput.setAttribute("placeholder", t("projects.notePlaceholder"));\n'
         '        noteInput.setAttribute("aria-label", t("projects.notePlaceholder"));\n'
         '        noteInput.value = noteDraftByProject[project.name] || "";\n'
@@ -1077,9 +1077,9 @@ def _dashboard_script() -> str:
         "\n"
         '        var saveBtn = document.createElement("button");\n'
         '        saveBtn.setAttribute("type", "button");\n'
-        '        saveBtn.className = "hg-btn primary xs";\n'
-        '        saveBtn.setAttribute("data-hg-action", "save-checkpoint");\n'
-        '        saveBtn.setAttribute("data-hg-project", project.name);\n'
+        '        saveBtn.className = "hc-btn primary xs";\n'
+        '        saveBtn.setAttribute("data-hc-action", "save-checkpoint");\n'
+        '        saveBtn.setAttribute("data-hc-project", project.name);\n'
         "        saveBtn.disabled = Boolean(busyAction);\n"
         '        var saveLabelKey = busyAction === "save" ? "projects.saving" : "projects.saveCheckpoint";\n'
         '        var saveSpan = document.createElement("span");\n'
@@ -1093,9 +1093,9 @@ def _dashboard_script() -> str:
         "\n"
         '        var undoBtn = document.createElement("button");\n'
         '        undoBtn.setAttribute("type", "button");\n'
-        '        undoBtn.className = "hg-btn xs";\n'
-        '        undoBtn.setAttribute("data-hg-action", "undo-checkpoint");\n'
-        '        undoBtn.setAttribute("data-hg-project", project.name);\n'
+        '        undoBtn.className = "hc-btn xs";\n'
+        '        undoBtn.setAttribute("data-hc-action", "undo-checkpoint");\n'
+        '        undoBtn.setAttribute("data-hc-project", project.name);\n'
         "        undoBtn.disabled = Boolean(busyAction) || !canUndoProject(project);\n"
         '        var undoLabelKey = busyAction === "undo" ? "projects.undoing" : "projects.undo";\n'
         '        var undoSpan = document.createElement("span");\n'
@@ -1110,9 +1110,9 @@ def _dashboard_script() -> str:
         "        if (project.can_redo) {\n"
         '          var redoBtn = document.createElement("button");\n'
         '          redoBtn.setAttribute("type", "button");\n'
-        '          redoBtn.className = "hg-btn warn xs";\n'
-        '          redoBtn.setAttribute("data-hg-action", "redo-checkpoint");\n'
-        '          redoBtn.setAttribute("data-hg-project", project.name);\n'
+        '          redoBtn.className = "hc-btn warn xs";\n'
+        '          redoBtn.setAttribute("data-hc-action", "redo-checkpoint");\n'
+        '          redoBtn.setAttribute("data-hc-project", project.name);\n'
         "          redoBtn.disabled = Boolean(busyAction);\n"
         '          var redoLabelKey = busyAction === "redo" ? "projects.redoing" : "projects.redo";\n'
         '          var redoSpan = document.createElement("span");\n'
@@ -1129,9 +1129,9 @@ def _dashboard_script() -> str:
         "          var isOpen = Boolean(timelineOpenByProject[project.name]);\n"
         '          var timelineBtn = document.createElement("button");\n'
         '          timelineBtn.setAttribute("type", "button");\n'
-        '          timelineBtn.className = "hg-btn xs";\n'
-        '          timelineBtn.setAttribute("data-hg-action", "toggle-timeline");\n'
-        '          timelineBtn.setAttribute("data-hg-project", project.name);\n'
+        '          timelineBtn.className = "hc-btn xs";\n'
+        '          timelineBtn.setAttribute("data-hc-action", "toggle-timeline");\n'
+        '          timelineBtn.setAttribute("data-hc-project", project.name);\n'
         '          timelineBtn.setAttribute("aria-expanded", String(isOpen));\n'
         '          var tlKey = isOpen ? "projects.timelineHide" : "projects.timelineShow";\n'
         '          var tlSpan = document.createElement("span");\n'
@@ -1152,14 +1152,14 @@ def _dashboard_script() -> str:
         "        actions.appendChild(checkpointSlot);\n"
         "\n"
         '        var linksRow = document.createElement("div");\n'
-        '        linksRow.className = "hg-project-links";\n'
+        '        linksRow.className = "hc-project-links";\n'
         "\n"
         "        if (project.has_env || project.has_env_example) {\n"
         '          var envLink = document.createElement("a");\n'
-        '          envLink.className = "hg-btn xs";\n'
+        '          envLink.className = "hc-btn xs";\n'
         '          envLink.setAttribute("href", envUrlFor(project));\n'
-        '          envLink.setAttribute("data-hg-action", "open-project-env");\n'
-        '          envLink.setAttribute("data-hg-project", project.name);\n'
+        '          envLink.setAttribute("data-hc-action", "open-project-env");\n'
+        '          envLink.setAttribute("data-hc-project", project.name);\n'
         '          envLink.setAttribute("title", project.has_env ? t("projects.envTitle") : t("projects.envExampleTitle"));\n'
         '          var envIcon = document.createElement("span");\n'
         '          envIcon.setAttribute("aria-hidden", "true");\n'
@@ -1173,9 +1173,9 @@ def _dashboard_script() -> str:
         "        }\n"
         "\n"
         '        var filesLink = document.createElement("a");\n'
-        '        filesLink.className = "hg-btn xs";\n'
+        '        filesLink.className = "hc-btn xs";\n'
         '        filesLink.setAttribute("href", filesUrlFor(projectPath));\n'
-        '        filesLink.setAttribute("data-hg-action", "open-project-files");\n'
+        '        filesLink.setAttribute("data-hc-action", "open-project-files");\n'
         '        var filesIcon = document.createElement("span");\n'
         '        filesIcon.setAttribute("aria-hidden", "true");\n'
         '        filesIcon.textContent = "📁 ";\n'
@@ -1187,10 +1187,10 @@ def _dashboard_script() -> str:
         "        linksRow.appendChild(filesLink);\n"
         "\n"
         '        var zipLink = document.createElement("a");\n'
-        '        zipLink.className = "hg-btn xs";\n'
+        '        zipLink.className = "hc-btn xs";\n'
         '        zipLink.setAttribute("href", zipUrlFor(projectPath, includeEnv));\n'
-        '        zipLink.setAttribute("data-hg-action", "download-zip");\n'
-        '        zipLink.setAttribute("data-hg-zip-path", projectPath);\n'
+        '        zipLink.setAttribute("data-hc-action", "download-zip");\n'
+        '        zipLink.setAttribute("data-hc-zip-path", projectPath);\n'
         '        zipLink.setAttribute("title", t("projects.downloadZipTitle"));\n'
         '        var zipIcon = document.createElement("span");\n'
         '        zipIcon.setAttribute("aria-hidden", "true");\n'
@@ -1203,13 +1203,13 @@ def _dashboard_script() -> str:
         "        linksRow.appendChild(zipLink);\n"
         "\n"
         '        var envToggle = document.createElement("label");\n'
-        '        envToggle.className = "hg-zip-env-toggle";\n'
+        '        envToggle.className = "hc-zip-env-toggle";\n'
         '        envToggle.setAttribute("title", t("projects.includeEnvTitle"));\n'
         '        var envCheck = document.createElement("input");\n'
         '        envCheck.setAttribute("type", "checkbox");\n'
-        '        envCheck.className = "hg-zip-env-checkbox";\n'
-        '        envCheck.setAttribute("data-hg-action", "toggle-zip-include-env");\n'
-        '        envCheck.setAttribute("data-hg-project", project.name);\n'
+        '        envCheck.className = "hc-zip-env-checkbox";\n'
+        '        envCheck.setAttribute("data-hc-action", "toggle-zip-include-env");\n'
+        '        envCheck.setAttribute("data-hc-project", project.name);\n'
         "        envCheck.checked = includeEnv;\n"
         '        envCheck.addEventListener("change", function () {\n'
         "          includeEnvByPath[projectPath] = Boolean(envCheck.checked);\n"
@@ -1227,8 +1227,8 @@ def _dashboard_script() -> str:
         "        var fb = feedbackByProject[project.name];\n"
         "        if (fb) {\n"
         '          var fbEl = document.createElement("div");\n'
-        '          fbEl.className = "hg-project-feedback " + (fb.kind === "err" ? "err" : "ok");\n'
-        '          fbEl.setAttribute("data-hg-slot", "project-feedback");\n'
+        '          fbEl.className = "hc-project-feedback " + (fb.kind === "err" ? "err" : "ok");\n'
+        '          fbEl.setAttribute("data-hc-slot", "project-feedback");\n'
         '          fbEl.setAttribute("role", "status");\n'
         '          var msgText = fb.kind === "err" && fb.detail ? fb.detail : t(fb.key);\n'
         "          if (fb.secretsProtected) {\n"
@@ -1275,26 +1275,26 @@ def _dashboard_script() -> str:
         "  if (projectsRefresh) {\n"
         '    projectsRefresh.addEventListener("click", loadProjects);\n'
         "  }\n"
-        '  if (window.HolyGravityI18n && typeof window.HolyGravityI18n.subscribe === "function") {\n'
-        "    window.HolyGravityI18n.subscribe(function () {\n"
+        '  if (window.HolyClauderI18n && typeof window.HolyClauderI18n.subscribe === "function") {\n'
+        "    window.HolyClauderI18n.subscribe(function () {\n"
         "      if (projectsFailed || projectsData !== null) renderProjects();\n"
         "    });\n"
         "  }\n"
         "  loadProjects();\n"
         "})();\n"
         "(function () {\n"
-        '  var appsSection = document.getElementById("hg-apps-slot");\n'
-        '  var appsListEl = document.getElementById("hg-apps-list");\n'
-        '  var appsBadge = appsSection ? appsSection.querySelector("[data-hg-slot=\\"apps-count\\"]") : null;\n'
-        '  var appsRefresh = document.getElementById("hg-apps-refresh");\n'
+        '  var appsSection = document.getElementById("hc-apps-slot");\n'
+        '  var appsListEl = document.getElementById("hc-apps-list");\n'
+        '  var appsBadge = appsSection ? appsSection.querySelector("[data-hc-slot=\\"apps-count\\"]") : null;\n'
+        '  var appsRefresh = document.getElementById("hc-apps-refresh");\n'
         "  if (!appsSection || !appsListEl) return;\n"
         "  var appsData = null;\n"
         "  var appsFailed = false;\n"
         "  var appsLoading = false;\n"
         "  var appsReqSeq = 0;\n"
         "  function t(key) {\n"
-        '    if (window.HolyGravityI18n && typeof window.HolyGravityI18n.t === "function") {\n'
-        "      return window.HolyGravityI18n.t(key);\n"
+        '    if (window.HolyClauderI18n && typeof window.HolyClauderI18n.t === "function") {\n'
+        "      return window.HolyClauderI18n.t(key);\n"
         "    }\n"
         "    return key;\n"
         "  }\n"
@@ -1334,31 +1334,31 @@ def _dashboard_script() -> str:
         "    }\n"
         "    if (!appsBadge) return;\n"
         "    if (appsData && appsData.length > 0) {\n"
-        '      appsBadge.className = "hg-badge ok";\n'
+        '      appsBadge.className = "hc-badge ok";\n'
         '      appsBadge.removeAttribute("data-i18n");\n'
         "      appsBadge.textContent = formatAppCount(appsData.length);\n"
         "    } else {\n"
-        '      appsBadge.className = "hg-badge";\n'
+        '      appsBadge.className = "hc-badge";\n'
         '      appsBadge.setAttribute("data-i18n", "apps.badgeReady");\n'
         '      appsBadge.textContent = t("apps.badgeReady");\n'
         "    }\n"
         "  }\n"
         "  function renderAppsEmpty() {\n"
         '    var emptyBox = document.createElement("div");\n'
-        '    emptyBox.className = "hg-empty";\n'
+        '    emptyBox.className = "hc-empty";\n'
         '    var emptyTitle = document.createElement("div");\n'
-        '    emptyTitle.className = "hg-empty-title";\n'
+        '    emptyTitle.className = "hc-empty-title";\n'
         '    emptyTitle.setAttribute("data-i18n", "apps.emptyTitle");\n'
         '    emptyTitle.textContent = t("apps.emptyTitle");\n'
         '    var emptyBody = document.createElement("div");\n'
-        '    emptyBody.className = "hg-empty-body";\n'
+        '    emptyBody.className = "hc-empty-body";\n'
         '    emptyBody.setAttribute("data-i18n", "apps.emptyBody");\n'
         '    emptyBody.textContent = t("apps.emptyBody");\n'
         '    var emptyActions = document.createElement("div");\n'
-        '    emptyActions.className = "hg-empty-actions";\n'
+        '    emptyActions.className = "hc-empty-actions";\n'
         '    var agyLink = document.createElement("a");\n'
-        '    agyLink.className = "hg-btn primary sm";\n'
-        '    agyLink.setAttribute("href", "/agy");\n'
+        '    agyLink.className = "hc-btn primary sm";\n'
+        '    agyLink.setAttribute("href", "/claude");\n'
         '    var agyIcon = document.createElement("span");\n'
         '    agyIcon.setAttribute("aria-hidden", "true");\n'
         '    agyIcon.textContent = "🤖 ";\n'
@@ -1368,7 +1368,7 @@ def _dashboard_script() -> str:
         "    agyLink.appendChild(agyIcon);\n"
         "    agyLink.appendChild(agySpan);\n"
         '    var studioLink = document.createElement("a");\n'
-        '    studioLink.className = "hg-btn sm";\n'
+        '    studioLink.className = "hc-btn sm";\n'
         '    studioLink.setAttribute("href", "/studio");\n'
         '    var studioIcon = document.createElement("span");\n'
         '    studioIcon.setAttribute("aria-hidden", "true");\n'
@@ -1402,17 +1402,17 @@ def _dashboard_script() -> str:
         '    appsListEl.textContent = "";\n'
         "    if (appsFailed) {\n"
         '      var errBox = document.createElement("div");\n'
-        '      errBox.className = "hg-empty";\n'
+        '      errBox.className = "hc-empty";\n'
         '      var errTitle = document.createElement("div");\n'
-        '      errTitle.className = "hg-empty-title";\n'
+        '      errTitle.className = "hc-empty-title";\n'
         '      errTitle.setAttribute("data-i18n", "apps.loadError");\n'
         '      errTitle.textContent = t("apps.loadError");\n'
         '      var errActions = document.createElement("div");\n'
-        '      errActions.className = "hg-empty-actions";\n'
+        '      errActions.className = "hc-empty-actions";\n'
         '      var retryBtn = document.createElement("button");\n'
         '      retryBtn.setAttribute("type", "button");\n'
-        '      retryBtn.className = "hg-btn sm";\n'
-        '      retryBtn.setAttribute("data-hg-action", "retry-apps");\n'
+        '      retryBtn.className = "hc-btn sm";\n'
+        '      retryBtn.setAttribute("data-hc-action", "retry-apps");\n'
         '      retryBtn.textContent = t("apps.retry");\n'
         '      retryBtn.addEventListener("click", function () { loadApps(true); });\n'
         "      errActions.appendChild(retryBtn);\n"
@@ -1426,7 +1426,7 @@ def _dashboard_script() -> str:
         "      return;\n"
         "    }\n"
         '    var listWrap = document.createElement("div");\n'
-        '    listWrap.className = "hg-app-list";\n'
+        '    listWrap.className = "hc-app-list";\n'
         "    for (var i = 0; i < appsData.length; i++) {\n"
         "      var app = appsData[i];\n"
         "      var port = safePort(app);\n"
@@ -1438,18 +1438,18 @@ def _dashboard_script() -> str:
         "      var directUrl = directUrlFor(app, port);\n"
         "\n"
         '      var card = document.createElement("article");\n'
-        '      card.className = "hg-app-card";\n'
-        '      card.setAttribute("data-hg-app-port", String(port));\n'
-        '      card.setAttribute("data-hg-app-source", source);\n'
+        '      card.className = "hc-app-card";\n'
+        '      card.setAttribute("data-hc-app-port", String(port));\n'
+        '      card.setAttribute("data-hc-app-source", source);\n'
         "\n"
         '      var head = document.createElement("div");\n'
-        '      head.className = "hg-app-head";\n'
+        '      head.className = "hc-app-head";\n'
         '      var nameLink = document.createElement("a");\n'
-        '      nameLink.className = "hg-app-name";\n'
+        '      nameLink.className = "hc-app-name";\n'
         '      nameLink.setAttribute("href", studioUrl);\n'
-        '      nameLink.setAttribute("data-hg-action", "open-app-card");\n'
+        '      nameLink.setAttribute("data-hc-action", "open-app-card");\n'
         '      var dot = document.createElement("span");\n'
-        '      dot.className = "hg-dot ok";\n'
+        '      dot.className = "hc-dot ok";\n'
         '      dot.setAttribute("aria-hidden", "true");\n'
         '      var nameSpan = document.createElement("span");\n'
         "      nameSpan.textContent = labelText;\n"
@@ -1457,14 +1457,14 @@ def _dashboard_script() -> str:
         "      nameLink.appendChild(nameSpan);\n"
         "\n"
         '      var badges = document.createElement("div");\n'
-        '      badges.className = "hg-app-badges";\n'
+        '      badges.className = "hc-app-badges";\n'
         '      var portBadge = document.createElement("span");\n'
-        '      portBadge.className = "hg-badge hg-mono ok";\n'
-        '      portBadge.setAttribute("data-hg-app-badge", "port");\n'
+        '      portBadge.className = "hc-badge hc-mono ok";\n'
+        '      portBadge.setAttribute("data-hc-app-badge", "port");\n'
         '      portBadge.textContent = ":" + port;\n'
         '      var srcBadge = document.createElement("span");\n'
-        '      srcBadge.className = "hg-badge";\n'
-        '      srcBadge.setAttribute("data-hg-app-badge", "source");\n'
+        '      srcBadge.className = "hc-badge";\n'
+        '      srcBadge.setAttribute("data-hc-app-badge", "source");\n'
         '      var srcKey = source === "docker" ? "apps.sourceDocker" : "apps.sourceContainer";\n'
         '      srcBadge.setAttribute("data-i18n", srcKey);\n'
         "      srcBadge.textContent = t(srcKey);\n"
@@ -1477,18 +1477,18 @@ def _dashboard_script() -> str:
         "      var metaText = buildAppMetaText(app, port);\n"
         "      if (metaText) {\n"
         '        var metaEl = document.createElement("div");\n'
-        '        metaEl.className = "hg-app-meta";\n'
+        '        metaEl.className = "hc-app-meta";\n'
         "        metaEl.textContent = metaText;\n"
         "        card.appendChild(metaEl);\n"
         "      }\n"
         "\n"
         '      var actions = document.createElement("div");\n'
-        '      actions.className = "hg-app-actions";\n'
+        '      actions.className = "hc-app-actions";\n'
         "\n"
         '      var studioBtn = document.createElement("a");\n'
-        '      studioBtn.className = "hg-btn primary xs";\n'
+        '      studioBtn.className = "hc-btn primary xs";\n'
         '      studioBtn.setAttribute("href", studioUrl);\n'
-        '      studioBtn.setAttribute("data-hg-action", "open-app-studio");\n'
+        '      studioBtn.setAttribute("data-hc-action", "open-app-studio");\n'
         '      var studioIc = document.createElement("span");\n'
         '      studioIc.setAttribute("aria-hidden", "true");\n'
         '      studioIc.textContent = "◫ ";\n'
@@ -1500,9 +1500,9 @@ def _dashboard_script() -> str:
         "      actions.appendChild(studioBtn);\n"
         "\n"
         '      var previewBtn = document.createElement("a");\n'
-        '      previewBtn.className = "hg-btn xs";\n'
+        '      previewBtn.className = "hc-btn xs";\n'
         '      previewBtn.setAttribute("href", previewUrl);\n'
-        '      previewBtn.setAttribute("data-hg-action", "open-app-preview");\n'
+        '      previewBtn.setAttribute("data-hc-action", "open-app-preview");\n'
         '      var previewLbl = document.createElement("span");\n'
         '      previewLbl.setAttribute("data-i18n", "apps.preview");\n'
         '      previewLbl.textContent = t("apps.preview");\n'
@@ -1510,17 +1510,17 @@ def _dashboard_script() -> str:
         "      actions.appendChild(previewBtn);\n"
         "\n"
         '      var directBtn = document.createElement("a");\n'
-        '      directBtn.className = "hg-btn xs";\n'
+        '      directBtn.className = "hc-btn xs";\n'
         '      directBtn.setAttribute("href", directUrl);\n'
         '      directBtn.setAttribute("target", "_blank");\n'
         '      directBtn.setAttribute("rel", "noopener noreferrer");\n'
-        '      directBtn.setAttribute("data-hg-action", "open-app-direct");\n'
+        '      directBtn.setAttribute("data-hc-action", "open-app-direct");\n'
         '      directBtn.setAttribute("title", t("apps.openDirectTitle") + " (" + directUrl + ")");\n'
         '      var directLbl = document.createElement("span");\n'
         '      directLbl.setAttribute("data-i18n", "apps.open");\n'
         '      directLbl.textContent = t("apps.open");\n'
         '      var directHost = document.createElement("span");\n'
-        '      directHost.className = "hg-mono";\n'
+        '      directHost.className = "hc-mono";\n'
         '      directHost.textContent = " " + directUrl;\n'
         '      var directExt = document.createElement("span");\n'
         '      directExt.setAttribute("aria-hidden", "true");\n'
@@ -1583,8 +1583,8 @@ def _dashboard_script() -> str:
         "      if (!document.hidden && !appsLoading) loadApps(false);\n"
         "    });\n"
         "  }\n"
-        '  if (window.HolyGravityI18n && typeof window.HolyGravityI18n.subscribe === "function") {\n'
-        "    window.HolyGravityI18n.subscribe(function () {\n"
+        '  if (window.HolyClauderI18n && typeof window.HolyClauderI18n.subscribe === "function") {\n'
+        "    window.HolyClauderI18n.subscribe(function () {\n"
         "      if (appsFailed || appsData !== null) renderApps();\n"
         "      else renderAppsHeader();\n"
         "    });\n"
@@ -1612,91 +1612,91 @@ def render_dashboard_html(lang: str = DEFAULT_LANG) -> str:
         "</head>\n"
         "<body>\n"
         f"{bar}\n"
-        f'<main class="{DASHBOARD_MARKER} hg-dash-main">\n'
-        '  <section id="hg-checklist-slot" class="hg-card hg-checklist" data-hg-slot="checklist" aria-labelledby="hg-checklist-heading">\n'
-        '    <div class="hg-card-head" id="hg-checklist-head">\n'
-        f'      <h2 id="hg-checklist-heading" class="hg-card-title"><span class="hg-dot warn" id="hg-checklist-pill-dot" aria-hidden="true"></span> <span data-i18n="checklist.title">{t("checklist.title")}</span></h2>\n'
-        '      <div class="hg-card-head-right">\n'
-        f'        <span class="hg-badge" id="hg-checklist-summary" data-hg-slot="checklist-summary" data-i18n="checklist.summaryDefault">{t("checklist.summaryDefault")}</span>\n'
-        f'        <button type="button" class="hg-btn sm hg-checklist-recheck" id="hg-checklist-recheck" data-hg-action="recheck" data-i18n="checklist.recheck">{t("checklist.recheck")}</button>\n'
-        f'        <button type="button" class="hg-btn sm hg-checklist-toggle" id="hg-checklist-toggle" aria-expanded="true" aria-controls="hg-checklist-body" data-i18n="checklist.hide">{t("checklist.hide")}</button>\n'
+        f'<main class="{DASHBOARD_MARKER} hc-dash-main">\n'
+        '  <section id="hc-checklist-slot" class="hc-card hc-checklist" data-hc-slot="checklist" aria-labelledby="hc-checklist-heading">\n'
+        '    <div class="hc-card-head" id="hc-checklist-head">\n'
+        f'      <h2 id="hc-checklist-heading" class="hc-card-title"><span class="hc-dot warn" id="hc-checklist-pill-dot" aria-hidden="true"></span> <span data-i18n="checklist.title">{t("checklist.title")}</span></h2>\n'
+        '      <div class="hc-card-head-right">\n'
+        f'        <span class="hc-badge" id="hc-checklist-summary" data-hc-slot="checklist-summary" data-i18n="checklist.summaryDefault">{t("checklist.summaryDefault")}</span>\n'
+        f'        <button type="button" class="hc-btn sm hc-checklist-recheck" id="hc-checklist-recheck" data-hc-action="recheck" data-i18n="checklist.recheck">{t("checklist.recheck")}</button>\n'
+        f'        <button type="button" class="hc-btn sm hc-checklist-toggle" id="hc-checklist-toggle" aria-expanded="true" aria-controls="hc-checklist-body" data-i18n="checklist.hide">{t("checklist.hide")}</button>\n'
         "      </div>\n"
         "    </div>\n"
-        '    <div id="hg-checklist-body" class="hg-checklist-body" data-hg-slot="checklist-items">\n'
-        '      <div class="hg-check-row">\n'
-        '        <div class="hg-check-copy">\n'
-        f'          <div class="hg-check-label"><span class="hg-dot warn" aria-hidden="true"></span> <span data-i18n="checklist.agyTitle">{t("checklist.agyTitle")}</span></div>\n'
-        f'          <div class="hg-check-hint" data-i18n="checklist.agyHint">{t("checklist.agyHint")}</div>\n'
+        '    <div id="hc-checklist-body" class="hc-checklist-body" data-hc-slot="checklist-items">\n'
+        '      <div class="hc-check-row">\n'
+        '        <div class="hc-check-copy">\n'
+        f'          <div class="hc-check-label"><span class="hc-dot warn" aria-hidden="true"></span> <span data-i18n="checklist.claudeTitle">{t("checklist.claudeTitle")}</span></div>\n'
+        f'          <div class="hc-check-hint" data-i18n="checklist.claudeHint">{t("checklist.claudeHint")}</div>\n'
         "        </div>\n"
-        f'        <a class="hg-btn primary sm" href="/agy" data-i18n="checklist.agyAction">{t("checklist.agyAction")}</a>\n'
+        f'        <a class="hc-btn primary sm" href="/claude" data-i18n="checklist.claudeAction">{t("checklist.claudeAction")}</a>\n'
         "      </div>\n"
-        '      <div class="hg-check-row">\n'
-        '        <div class="hg-check-copy">\n'
-        f'          <div class="hg-check-label"><span class="hg-dot ok" aria-hidden="true"></span> <span data-i18n="checklist.gitTitle">{t("checklist.gitTitle")}</span></div>\n'
-        f'          <div class="hg-check-hint" data-i18n="checklist.gitHint">{t("checklist.gitHint")}</div>\n'
+        '      <div class="hc-check-row">\n'
+        '        <div class="hc-check-copy">\n'
+        f'          <div class="hc-check-label"><span class="hc-dot ok" aria-hidden="true"></span> <span data-i18n="checklist.gitTitle">{t("checklist.gitTitle")}</span></div>\n'
+        f'          <div class="hc-check-hint" data-i18n="checklist.gitHint">{t("checklist.gitHint")}</div>\n'
         "        </div>\n"
-        f'        <a class="hg-btn sm" href="/shell" data-i18n="checklist.gitAction">{t("checklist.gitAction")}</a>\n'
+        f'        <a class="hc-btn sm" href="/shell" data-i18n="checklist.gitAction">{t("checklist.gitAction")}</a>\n'
         "      </div>\n"
-        '      <div class="hg-check-row">\n'
-        '        <div class="hg-check-copy">\n'
-        f'          <div class="hg-check-label"><span class="hg-dot ok" aria-hidden="true"></span> <span data-i18n="checklist.dbTitle">{t("checklist.dbTitle")}</span></div>\n'
-        f'          <div class="hg-check-hint" data-i18n="checklist.dbHint">{t("checklist.dbHint")}</div>\n'
+        '      <div class="hc-check-row">\n'
+        '        <div class="hc-check-copy">\n'
+        f'          <div class="hc-check-label"><span class="hc-dot ok" aria-hidden="true"></span> <span data-i18n="checklist.dbTitle">{t("checklist.dbTitle")}</span></div>\n'
+        f'          <div class="hc-check-hint" data-i18n="checklist.dbHint">{t("checklist.dbHint")}</div>\n'
         "        </div>\n"
-        f'        <a class="hg-btn sm" href="/database" target="_blank" rel="noopener noreferrer"><span data-i18n="checklist.dbAction">{t("checklist.dbAction")}</span> <span aria-hidden="true">↗</span></a>\n'
-        "      </div>\n"
-        "    </div>\n"
-        "  </section>\n"
-        '  <section class="hg-hero" data-hg-slot="hero">\n'
-        '    <div class="hg-hero-copy">\n'
-        f'      <h1 class="hg-hero-title" data-i18n="hero.title">{t("hero.title")}</h1>\n'
-        f'      <p class="hg-hero-sub" data-i18n="hero.subtitle">{t("hero.subtitle")}</p>\n'
-        "    </div>\n"
-        '    <div class="hg-hero-actions">\n'
-        '      <div class="hg-hero-primary">\n'
-        f'        <a class="hg-btn primary" href="/agy"><span aria-hidden="true">🤖</span> <span data-i18n="hero.startCoding">{t("hero.startCoding")}</span></a>\n'
-        f'        <a class="hg-btn" href="/studio"><span aria-hidden="true">◫</span> <span data-i18n="hero.openStudio">{t("hero.openStudio")}</span></a>\n'
-        "      </div>\n"
-        '      <div class="hg-hero-secondary">\n'
-        f'        <a class="hg-btn sm" href="/files"><span aria-hidden="true">📁</span> <span data-i18n="hero.openFiles">{t("hero.openFiles")}</span></a>\n'
-        f'        <a class="hg-btn sm" href="/shell"><span aria-hidden="true">$_</span> <span data-i18n="hero.openShell">{t("hero.openShell")}</span></a>\n'
-        f'        <a class="hg-btn sm" href="/database" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">🗄</span> <span data-i18n="hero.openDatabase">{t("hero.openDatabase")}</span> <span aria-hidden="true">↗</span></a>\n'
+        f'        <a class="hc-btn sm" href="/database" target="_blank" rel="noopener noreferrer"><span data-i18n="checklist.dbAction">{t("checklist.dbAction")}</span> <span aria-hidden="true">↗</span></a>\n'
         "      </div>\n"
         "    </div>\n"
         "  </section>\n"
-        '  <div class="hg-grid">\n'
-        '    <section id="hg-apps-slot" class="hg-card" data-hg-slot="running-apps" aria-labelledby="hg-apps-heading">\n'
-        '      <div class="hg-card-head">\n'
-        f'        <h2 id="hg-apps-heading" class="hg-card-title"><span aria-hidden="true">🚀</span> <span data-i18n="apps.title">{t("apps.title")}</span></h2>\n'
-        '        <div class="hg-card-head-right">\n'
-        f'          <span class="hg-badge" id="hg-apps-count" data-hg-slot="apps-count" data-i18n="apps.badgeReady">{t("apps.badgeReady")}</span>\n'
-        f'          <button type="button" class="hg-btn sm" id="hg-apps-refresh" data-hg-action="refresh-apps" data-i18n="apps.refresh">{t("apps.refresh")}</button>\n'
+        '  <section class="hc-hero" data-hc-slot="hero">\n'
+        '    <div class="hc-hero-copy">\n'
+        f'      <h1 class="hc-hero-title" data-i18n="hero.title">{t("hero.title")}</h1>\n'
+        f'      <p class="hc-hero-sub" data-i18n="hero.subtitle">{t("hero.subtitle")}</p>\n'
+        "    </div>\n"
+        '    <div class="hc-hero-actions">\n'
+        '      <div class="hc-hero-primary">\n'
+        f'        <a class="hc-btn primary" href="/claude"><span aria-hidden="true">🤖</span> <span data-i18n="hero.startCoding">{t("hero.startCoding")}</span></a>\n'
+        f'        <a class="hc-btn" href="/studio"><span aria-hidden="true">◫</span> <span data-i18n="hero.openStudio">{t("hero.openStudio")}</span></a>\n'
+        "      </div>\n"
+        '      <div class="hc-hero-secondary">\n'
+        f'        <a class="hc-btn sm" href="/files"><span aria-hidden="true">📁</span> <span data-i18n="hero.openFiles">{t("hero.openFiles")}</span></a>\n'
+        f'        <a class="hc-btn sm" href="/shell"><span aria-hidden="true">$_</span> <span data-i18n="hero.openShell">{t("hero.openShell")}</span></a>\n'
+        f'        <a class="hc-btn sm" href="/database" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">🗄</span> <span data-i18n="hero.openDatabase">{t("hero.openDatabase")}</span> <span aria-hidden="true">↗</span></a>\n'
+        "      </div>\n"
+        "    </div>\n"
+        "  </section>\n"
+        '  <div class="hc-grid">\n'
+        '    <section id="hc-apps-slot" class="hc-card" data-hc-slot="running-apps" aria-labelledby="hc-apps-heading">\n'
+        '      <div class="hc-card-head">\n'
+        f'        <h2 id="hc-apps-heading" class="hc-card-title"><span aria-hidden="true">🚀</span> <span data-i18n="apps.title">{t("apps.title")}</span></h2>\n'
+        '        <div class="hc-card-head-right">\n'
+        f'          <span class="hc-badge" id="hc-apps-count" data-hc-slot="apps-count" data-i18n="apps.badgeReady">{t("apps.badgeReady")}</span>\n'
+        f'          <button type="button" class="hc-btn sm" id="hc-apps-refresh" data-hc-action="refresh-apps" data-i18n="apps.refresh">{t("apps.refresh")}</button>\n'
         "        </div>\n"
         "      </div>\n"
-        '      <div id="hg-apps-list" class="hg-slot-body" data-hg-slot="running-apps-list">\n'
-        '        <div class="hg-empty">\n'
-        f'          <div class="hg-empty-title" data-i18n="apps.emptyTitle">{t("apps.emptyTitle")}</div>\n'
-        f'          <div class="hg-empty-body" data-i18n="apps.emptyBody">{t("apps.emptyBody")}</div>\n'
-        '          <div class="hg-empty-actions">\n'
-        f'            <a class="hg-btn primary sm" href="/agy"><span aria-hidden="true">🤖</span> <span data-i18n="apps.startAgy">{t("apps.startAgy")}</span></a>\n'
-        f'            <a class="hg-btn sm" href="/studio"><span aria-hidden="true">◫</span> <span data-i18n="apps.emptyAction">{t("apps.emptyAction")}</span></a>\n'
+        '      <div id="hc-apps-list" class="hc-slot-body" data-hc-slot="running-apps-list">\n'
+        '        <div class="hc-empty">\n'
+        f'          <div class="hc-empty-title" data-i18n="apps.emptyTitle">{t("apps.emptyTitle")}</div>\n'
+        f'          <div class="hc-empty-body" data-i18n="apps.emptyBody">{t("apps.emptyBody")}</div>\n'
+        '          <div class="hc-empty-actions">\n'
+        f'            <a class="hc-btn primary sm" href="/claude"><span aria-hidden="true">🤖</span> <span data-i18n="apps.startAgy">{t("apps.startAgy")}</span></a>\n'
+        f'            <a class="hc-btn sm" href="/studio"><span aria-hidden="true">◫</span> <span data-i18n="apps.emptyAction">{t("apps.emptyAction")}</span></a>\n'
         "          </div>\n"
         "        </div>\n"
         "      </div>\n"
         "    </section>\n"
-        '    <section id="hg-projects-slot" class="hg-card" data-hg-slot="workspace-projects" aria-labelledby="hg-projects-heading">\n'
-        '      <div class="hg-card-head">\n'
-        f'        <h2 id="hg-projects-heading" class="hg-card-title"><span aria-hidden="true">⏱</span> <span data-i18n="projects.title">{t("projects.title")}</span></h2>\n'
-        '        <div class="hg-card-head-right">\n'
-        f'          <span class="hg-badge hg-mono" data-hg-slot="projects-badge" data-i18n="projects.badgeReady">{t("projects.badgeReady")}</span>\n'
-        f'          <button type="button" class="hg-btn sm" id="hg-projects-refresh" data-hg-action="refresh-projects" data-i18n="projects.refresh">{t("projects.refresh")}</button>\n'
+        '    <section id="hc-projects-slot" class="hc-card" data-hc-slot="workspace-projects" aria-labelledby="hc-projects-heading">\n'
+        '      <div class="hc-card-head">\n'
+        f'        <h2 id="hc-projects-heading" class="hc-card-title"><span aria-hidden="true">⏱</span> <span data-i18n="projects.title">{t("projects.title")}</span></h2>\n'
+        '        <div class="hc-card-head-right">\n'
+        f'          <span class="hc-badge hc-mono" data-hc-slot="projects-badge" data-i18n="projects.badgeReady">{t("projects.badgeReady")}</span>\n'
+        f'          <button type="button" class="hc-btn sm" id="hc-projects-refresh" data-hc-action="refresh-projects" data-i18n="projects.refresh">{t("projects.refresh")}</button>\n'
         "        </div>\n"
         "      </div>\n"
-        '      <div id="hg-projects-list" class="hg-slot-body" data-hg-slot="workspace-projects-list">\n'
-        '        <div class="hg-empty">\n'
-        f'          <div class="hg-empty-title" data-i18n="projects.emptyTitle">{t("projects.emptyTitle")}</div>\n'
-        f'          <div class="hg-empty-body" data-i18n="projects.emptyBody">{t("projects.emptyBody")}</div>\n'
-        '          <div class="hg-empty-actions">\n'
-        f'            <a class="hg-btn sm" href="/files"><span aria-hidden="true">📁</span> <span data-i18n="projects.browseFiles">{t("projects.browseFiles")}</span></a>\n'
+        '      <div id="hc-projects-list" class="hc-slot-body" data-hc-slot="workspace-projects-list">\n'
+        '        <div class="hc-empty">\n'
+        f'          <div class="hc-empty-title" data-i18n="projects.emptyTitle">{t("projects.emptyTitle")}</div>\n'
+        f'          <div class="hc-empty-body" data-i18n="projects.emptyBody">{t("projects.emptyBody")}</div>\n'
+        '          <div class="hc-empty-actions">\n'
+        f'            <a class="hc-btn sm" href="/files"><span aria-hidden="true">📁</span> <span data-i18n="projects.browseFiles">{t("projects.browseFiles")}</span></a>\n'
         "          </div>\n"
         "        </div>\n"
         "      </div>\n"

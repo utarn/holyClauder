@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# HolyGravity — idempotent Antigravity CLI published-ports rule seeder
+# HolyClauder — idempotent Claude Code CLI published-ports rule seeder
 #
-# Writes one global Antigravity CLI rule (default:
-# ~/.gemini/config/rules/holygravity-ports.md) listing the container's published
-# application ports from HOLYGRAVITY_PUBLISHED_PORTS so `agy` prefers running
+# Writes one global Claude Code CLI rule (default:
+# ~/.claude/config/rules/holyclauder-ports.md) listing the container's published
+# application ports from HOLYCLAUDER_PUBLISHED_PORTS so `claude` prefers running
 # dev servers and web apps on ports reachable from the host.
 #
-# Accepted HOLYGRAVITY_PUBLISHED_PORTS formats (comma- or whitespace-separated,
+# Accepted HOLYCLAUDER_PUBLISHED_PORTS formats (comma- or whitespace-separated,
 # optional /tcp or /udp suffix; defaults to 127.0.0.1 and tcp):
 #   3000                      -> container 3000, host 127.0.0.1:3000 (tcp)
 #   13000:3000                -> container 3000, host 127.0.0.1:13000 (tcp)
@@ -16,7 +16,7 @@
 #
 # Safety guarantees:
 #   - Idempotent: re-running with the same ports is a no-op; clearing
-#     HOLYGRAVITY_PUBLISHED_PORTS removes only a HolyGravity-managed rule.
+#     HOLYCLAUDER_PUBLISHED_PORTS removes only a HolyClauder-managed rule.
 #   - Non-destructive: user-authored rules without the managed marker, symlinks,
 #     and directories at the target path are preserved and never overwritten or
 #     deleted.
@@ -24,15 +24,15 @@
 #     unusable so container startup succeeds.
 #
 # Usage:
-#   seed-agy-ports-rule.sh [--dest-dir DIR] [--owner UID:GID] \
+#   seed-claude-ports-rule.sh [--dest-dir DIR] [--owner UID:GID] \
 #                          [--check-user USER] [--log-prefix PREFIX]
 # ==============================================================================
 set -Eeuo pipefail
 
-RULE_NAME="holygravity-ports.md"
-MARKER="<!-- managed-by: holygravity -->"
-DEST_DIR="${HOME:-/home/dev}/.gemini/config/rules"
-LOG_PREFIX="agy-ports-rule"
+RULE_NAME="holyclauder-ports.md"
+MARKER="<!-- managed-by: holyclauder -->"
+DEST_DIR="${HOME:-/home/dev}/.claude/config/rules"
+LOG_PREFIX="claude-ports-rule"
 OWNER=""
 CHECK_USER=""
 
@@ -65,11 +65,11 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
-RAW_PORTS="${HOLYGRAVITY_PUBLISHED_PORTS:-}"
+RAW_PORTS="${HOLYCLAUDER_PUBLISHED_PORTS:-}"
 
 case "$RAW_PORTS" in
     *$'\n'*|*$'\r'*)
-        warn "invalid HOLYGRAVITY_PUBLISHED_PORTS: value must not contain a newline or carriage return"
+        warn "invalid HOLYCLAUDER_PUBLISHED_PORTS: value must not contain a newline or carriage return"
         exit 0
         ;;
 esac
@@ -90,7 +90,7 @@ trimmed_ports="${trimmed_ports%"${trimmed_ports##*[![:space:]]}"}"
 
 if [ -z "$trimmed_ports" ]; then
     if [ ! -e "$target" ] && [ ! -L "$target" ]; then
-        log "no published app ports configured (HOLYGRAVITY_PUBLISHED_PORTS is unset or empty); skipping"
+        log "no published app ports configured (HOLYCLAUDER_PUBLISHED_PORTS is unset or empty); skipping"
         exit 0
     fi
     if [ -d "$target" ]; then
@@ -110,7 +110,7 @@ if [ -z "$trimmed_ports" ]; then
         exit 0
     fi
     if rm -f "$target"; then
-        log "removed ${target} (HOLYGRAVITY_PUBLISHED_PORTS is unset or empty)"
+        log "removed ${target} (HOLYCLAUDER_PUBLISHED_PORTS is unset or empty)"
     else
         warn "could not remove stale rule ${target}"
     fi
@@ -194,7 +194,7 @@ for token in "${raw_tokens[@]}"; do
 done
 
 if [ "${#container_ports[@]}" -eq 0 ]; then
-    warn "HOLYGRAVITY_PUBLISHED_PORTS contained no valid port entries; skipping"
+    warn "HOLYCLAUDER_PUBLISHED_PORTS contained no valid port entries; skipping"
     exit 0
 fi
 
@@ -254,7 +254,7 @@ for p in "${unique_container_ports[@]}"; do
 done
 
 body="$(cat <<'RULE'
-<!-- managed-by: holygravity -->
+<!-- managed-by: holyclauder -->
 # Published application ports
 
 The following ports are published from this container to the Docker host (in preference order):
@@ -267,17 +267,17 @@ Preferred container ports (in order): %s
 
 ## How to run apps here
 
-### In-container dev servers (inside this `holygravity` container)
+### In-container dev servers (inside this `holyclauder` container)
 
-- Prefer listening on one of the published container ports listed above so the app is reachable from the host browser and HolyGravity's Running Apps dashboard.
+- Prefer listening on one of the published container ports listed above so the app is reachable from the host browser and HolyClauder's Running Apps dashboard.
 - Bind dev servers and web apps to `0.0.0.0` (not `127.0.0.1`) inside the container so Docker can forward traffic from the host mapping.
 - Check whether a preferred port is already in use (for example with `ss -tln`) and pick the next unused published port if it is occupied.
-- Do not use ports `7681`, `7682`, or `7683` — they are reserved for HolyGravity's browser terminal router and ttyd backends.
+- Do not use ports `7681`, `7682`, or `7683` — they are reserved for HolyClauder's browser terminal router and ttyd backends.
 - Share the corresponding host URL (for example `http://127.0.0.1:<host-port>`) when starting a web app.
 
 ### Sibling Docker Compose apps (`docker compose up` on the host daemon)
 
-- The host ports in the table above (plus `7681` and `2222`) are **already bound on the Docker host by this `holygravity` container** — they are for in-container dev servers only.
+- The host ports in the table above (plus `7681` and `2222`) are **already bound on the Docker host by this `holyclauder` container** — they are for in-container dev servers only.
 - Do **not** map a sibling Docker Compose service to any host port listed above, or Docker will fail with `port is already allocated`.
 - Instead, pick a **free host port outside this published port set** (for example `127.0.0.1:9000:<container-port>`, `9001`, `9080`, etc., verified with `docker ps`) and share its `http://127.0.0.1:<free-host-port>` URL.
 RULE

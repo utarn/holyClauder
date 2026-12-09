@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# HolyGravity — host integration, ownership, and cross-platform smoke check
+# HolyClauder — host integration, ownership, and cross-platform smoke check
 #
 # Starts the already-built image via Compose and verifies:
-#   - PUID/PGID remapping: files written to /workspace, ~/.gemini and
+#   - PUID/PGID remapping: files written to /workspace, ~/.claude and
 #     ~/.local/state by the dev user are owned by the host PUID:PGID
 #   - workspace/agent/terminal host paths are overridable and inspectable
-#   - every user-facing process (both ttyd instances, router, tmux, agy, login
+#   - every user-facing process (both ttyd instances, router, tmux, claude, login
 #     shell) runs as dev, never root
 #   - every published port binds 127.0.0.1; no host networking, SYS_ADMIN,
 #     SYS_PTRACE, or seccomp=unconfined in the resolved Compose config
@@ -22,7 +22,7 @@
 # Build the image first, then run with a 4-vCPU cap:
 #   taskset -c 0-3 docker buildx build --platform linux/amd64 \
 #     --resource cpu-quota=400000 --resource cpu-period=100000 \
-#     --load -t holygravity:local .
+#     --load -t holyclauder:local .
 #   taskset -c 0-3 tests/host_integration_smoke.sh
 #
 # Every container, network, and temporary directory created here is removed.
@@ -30,16 +30,16 @@
 set -Eeuo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-COMPOSE_FILE="${HOLYGRAVITY_COMPOSE_FILE:-$REPO_ROOT/docker-compose.yml}"
-PROJECT="${HOLYGRAVITY_SMOKE_PROJECT:-holygravity-host-$$}"
-INVALID_PROJECT="${HOLYGRAVITY_INVALID_PROJECT:-holygravity-host-invalid-$$}"
-PORT="${HOLYGRAVITY_SMOKE_PORT:-17685}"
-INVALID_PORT="${HOLYGRAVITY_INVALID_PORT:-17686}"
-PASSWORD="${HOLYGRAVITY_SMOKE_PASSWORD:-smoke-$(date +%s)-$$}"
-TIMEOUT="${HOLYGRAVITY_SMOKE_TIMEOUT:-300}"
-CPU_MASK="${HOLYGRAVITY_CPU_MASK:-0-3}"
-IMAGE="${HOLYGRAVITY_IMAGE:-holygravity:local}"
-SERVICE="holygravity"
+COMPOSE_FILE="${HOLYCLAUDER_COMPOSE_FILE:-$REPO_ROOT/docker-compose.yml}"
+PROJECT="${HOLYCLAUDER_SMOKE_PROJECT:-holyclauder-host-$$}"
+INVALID_PROJECT="${HOLYCLAUDER_INVALID_PROJECT:-holyclauder-host-invalid-$$}"
+PORT="${HOLYCLAUDER_SMOKE_PORT:-17685}"
+INVALID_PORT="${HOLYCLAUDER_INVALID_PORT:-17686}"
+PASSWORD="${HOLYCLAUDER_SMOKE_PASSWORD:-smoke-$(date +%s)-$$}"
+TIMEOUT="${HOLYCLAUDER_SMOKE_TIMEOUT:-300}"
+CPU_MASK="${HOLYCLAUDER_CPU_MASK:-0-3}"
+IMAGE="${HOLYCLAUDER_IMAGE:-holyclauder:local}"
+SERVICE="holyclauder"
 
 HOST_UID="$(id -u)"
 HOST_GID="$(id -g)"
@@ -47,7 +47,7 @@ PUID="${PUID:-$HOST_UID}"
 PGID="${PGID:-$HOST_GID}"
 MARKER="host-integration-$$"
 
-TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/holygravity-host.XXXXXX")"
+TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/holyclauder-host.XXXXXX")"
 WORKSPACE_DIR="$TMP_ROOT/workspace"
 AGENT_DIR="$TMP_ROOT/agent"
 TERMINAL_DIR="$TMP_ROOT/terminal"
@@ -83,15 +83,15 @@ main_compose() {
         TTYD_PASSWORD="$PASSWORD" \
         PUID="$PUID" \
         PGID="$PGID" \
-        HOLYGRAVITY_TERMINAL_PORT="$PORT" \
-        HOLYGRAVITY_WORKSPACE="$WORKSPACE_DIR" \
-        HOLYGRAVITY_AGENT_DIR="$AGENT_DIR" \
-        HOLYGRAVITY_TERMINAL_STATE="$TERMINAL_DIR" \
-        HOLYGRAVITY_GH_CONFIG_DIR="$GH_DIR" \
-        HOLYGRAVITY_GLAB_CONFIG_DIR="$GLAB_DIR" \
-        HOLYGRAVITY_BDATA_CONFIG_DIR="$BDATA_DIR" \
-        HOLYGRAVITY_CONTAINER_NAME="holygravity-host-main-$$" \
-        HOLYGRAVITY_IMAGE="$IMAGE" \
+        HOLYCLAUDER_TERMINAL_PORT="$PORT" \
+        HOLYCLAUDER_WORKSPACE="$WORKSPACE_DIR" \
+        HOLYCLAUDER_AGENT_DIR="$AGENT_DIR" \
+        HOLYCLAUDER_TERMINAL_STATE="$TERMINAL_DIR" \
+        HOLYCLAUDER_GH_CONFIG_DIR="$GH_DIR" \
+        HOLYCLAUDER_GLAB_CONFIG_DIR="$GLAB_DIR" \
+        HOLYCLAUDER_BDATA_CONFIG_DIR="$BDATA_DIR" \
+        HOLYCLAUDER_CONTAINER_NAME="holyclauder-host-main-$$" \
+        HOLYCLAUDER_IMAGE="$IMAGE" \
         docker compose -p "$PROJECT" -f "$COMPOSE_FILE" "$@"
 }
 
@@ -100,15 +100,15 @@ invalid_compose() {
         TTYD_PASSWORD="$PASSWORD" \
         PUID=0 \
         PGID=0 \
-        HOLYGRAVITY_TERMINAL_PORT="$INVALID_PORT" \
-        HOLYGRAVITY_WORKSPACE="$INVALID_WORKSPACE" \
-        HOLYGRAVITY_AGENT_DIR="$INVALID_AGENT" \
-        HOLYGRAVITY_TERMINAL_STATE="$INVALID_TERMINAL" \
-        HOLYGRAVITY_GH_CONFIG_DIR="$INVALID_GH" \
-        HOLYGRAVITY_GLAB_CONFIG_DIR="$INVALID_GLAB" \
-        HOLYGRAVITY_BDATA_CONFIG_DIR="$INVALID_BDATA" \
-        HOLYGRAVITY_CONTAINER_NAME="holygravity-host-invalid-$$" \
-        HOLYGRAVITY_IMAGE="$IMAGE" \
+        HOLYCLAUDER_TERMINAL_PORT="$INVALID_PORT" \
+        HOLYCLAUDER_WORKSPACE="$INVALID_WORKSPACE" \
+        HOLYCLAUDER_AGENT_DIR="$INVALID_AGENT" \
+        HOLYCLAUDER_TERMINAL_STATE="$INVALID_TERMINAL" \
+        HOLYCLAUDER_GH_CONFIG_DIR="$INVALID_GH" \
+        HOLYCLAUDER_GLAB_CONFIG_DIR="$INVALID_GLAB" \
+        HOLYCLAUDER_BDATA_CONFIG_DIR="$INVALID_BDATA" \
+        HOLYCLAUDER_CONTAINER_NAME="holyclauder-host-invalid-$$" \
+        HOLYCLAUDER_IMAGE="$IMAGE" \
         docker compose -p "$INVALID_PROJECT" -f "$COMPOSE_FILE" "$@"
 }
 
@@ -132,14 +132,14 @@ cleanup() {
     trap - EXIT
     set +e
     if [ -n "$CONTAINER_ID" ]; then
-        docker exec -u dev "$CONTAINER_ID" pkill -f hg-ws-client.py >/dev/null 2>&1
+        docker exec -u dev "$CONTAINER_ID" pkill -f hc-ws-client.py >/dev/null 2>&1
         docker rm -f "$CONTAINER_ID" >/dev/null 2>&1
     fi
     if [ -n "$INVALID_CONTAINER_ID" ]; then
         # PUID=0 falls back to 1000; return the mount roots to the host user so
         # cleanup does not leave non-host-owned directories behind.
         docker exec -u 0 "$INVALID_CONTAINER_ID" chown -R "$HOST_UID:$HOST_GID" \
-            /workspace /home/dev/.gemini /home/dev/.local/state \
+            /workspace /home/dev/.claude /home/dev/.local/state \
             /home/dev/.config/gh /home/dev/.config/glab-cli \
             /home/dev/.config/brightdata-cli >/dev/null 2>&1
         docker rm -f "$INVALID_CONTAINER_ID" >/dev/null 2>&1
@@ -199,7 +199,7 @@ import json
 import sys
 
 cfg = json.load(sys.stdin)
-svc = cfg["services"]["holygravity"]
+svc = cfg["services"]["holyclauder"]
 errors = []
 
 ports = svc.get("ports") or []
@@ -212,10 +212,10 @@ for port in ports:
 network_mode = svc.get("network_mode")
 if network_mode == "host":
     errors.append("host networking is forbidden")
-net_def = (cfg.get("networks") or {}).get("holygravity") or {}
+net_def = (cfg.get("networks") or {}).get("holyclauder") or {}
 svc_nets = svc.get("networks") or {}
-if "holygravity" not in svc_nets or net_def.get("driver") != "bridge":
-    errors.append(f"expected holygravity bridge network, got svc_nets={svc_nets!r} net_def={net_def!r}")
+if "holyclauder" not in svc_nets or net_def.get("driver") != "bridge":
+    errors.append(f"expected holyclauder bridge network, got svc_nets={svc_nets!r} net_def={net_def!r}")
 for svc_name, service in (cfg.get("services") or {}).items():
     if service.get("network_mode") == "host":
         errors.append(f"{svc_name}: host networking is forbidden")
@@ -251,14 +251,14 @@ check_mount_overrides() {
     mounts_json="$(docker inspect -f '{{json .Mounts}}' "$CONTAINER_ID")"
     python3 - "$mounts_json" "$WORKSPACE_DIR" "$AGENT_DIR" "$TERMINAL_DIR" \
         "$GH_DIR" "$GLAB_DIR" "$BDATA_DIR" <<'PY' \
-        || fail "bind-mount sources do not match the HOLYGRAVITY_* overrides"
+        || fail "bind-mount sources do not match the HOLYCLAUDER_* overrides"
 import json
 import sys
 
 mounts = json.loads(sys.argv[1])
 expected = {
     "/workspace": sys.argv[2],
-    "/home/dev/.gemini": sys.argv[3],
+    "/home/dev/.claude": sys.argv[3],
     "/home/dev/.local/state": sys.argv[4],
     "/home/dev/.config/gh": sys.argv[5],
     "/home/dev/.config/glab-cli": sys.argv[6],
@@ -290,7 +290,7 @@ check_ownership() {
 
     dev_exec sh -c "umask 0022; \
         printf '%s\n' '$MARKER' > /workspace/$MARKER-workspace.txt; \
-        printf '%s\n' '$MARKER' > /home/dev/.gemini/$MARKER-agent.txt; \
+        printf '%s\n' '$MARKER' > /home/dev/.claude/$MARKER-agent.txt; \
         printf '%s\n' '$MARKER' > /home/dev/.local/state/$MARKER-terminal.txt; \
         printf '%s\n' '$MARKER' > /home/dev/.config/gh/$MARKER-gh.txt; \
         printf '%s\n' '$MARKER' > /home/dev/.config/glab-cli/$MARKER-glab.txt; \
@@ -336,7 +336,7 @@ check_identity() {
 
 start_websocket_clients() {
     main_compose exec -T -u dev -e HOME=/home/dev "$SERVICE" \
-        tee /tmp/hg-ws-client.py >/dev/null <<'PY' || fail "could not install the WebSocket client"
+        tee /tmp/hc-ws-client.py >/dev/null <<'PY' || fail "could not install the WebSocket client"
 import asyncio
 import base64
 import json
@@ -365,7 +365,7 @@ async def hold(session: aiohttp.ClientSession, path: str) -> None:
 async def main() -> None:
     authorization = aiohttp.encode_basic_auth("", PASSWORD)
     async with aiohttp.ClientSession(headers={"Authorization": authorization}) as session:
-        await asyncio.gather(hold(session, "/shell"), hold(session, "/agy"))
+        await asyncio.gather(hold(session, "/shell"), hold(session, "/claude"))
 
 
 asyncio.run(main())
@@ -373,7 +373,7 @@ PY
 
     # -d keeps the clients connected while the host polls process ownership.
     docker exec -d -u dev -e HOME=/home/dev -e HG_PASSWORD="$PASSWORD" \
-        "$CONTAINER_ID" python3 /tmp/hg-ws-client.py \
+        "$CONTAINER_ID" python3 /tmp/hc-ws-client.py \
         || fail "could not start the WebSocket client"
 }
 
@@ -382,7 +382,7 @@ collect_process_owners() {
     ps_comm="$(dev_exec ps -eo uid=,comm= --no-headers | tr -d '\r')"
     ps_args="$(dev_exec ps -eo uid=,args= --no-headers | tr -d '\r')"
     TTYD_UIDS="$(printf '%s\n' "$ps_comm" | awk '$2 == "ttyd" { print $1 }')"
-    AGY_UIDS="$(printf '%s\n' "$ps_comm" | awk '$2 == "agy" { print $1 }')"
+    CLAUDE_UIDS="$(printf '%s\n' "$ps_comm" | awk '$2 == "claude" { print $1 }')"
     TMUX_UIDS="$(printf '%s\n' "$ps_comm" | awk '$2 ~ /^tmux/ { print $1 }')"
     ROUTER_UIDS="$(printf '%s\n' "$ps_args" | grep '[t]erminal-router\.py' | awk '{ print $1 }' || true)"
     LOGIN_UIDS="$(printf '%s\n' "$ps_args" | grep -E '[b]ash -l$' | awk '{ print $1 }' || true)"
@@ -409,13 +409,13 @@ check_process_ownership() {
         if [ "$ttyd_count" -eq 2 ] \
             && [ -n "$ROUTER_UIDS" ] \
             && [ -n "$TMUX_UIDS" ] \
-            && [ -n "$AGY_UIDS" ] \
+            && [ -n "$CLAUDE_UIDS" ] \
             && [ -n "$LOGIN_UIDS" ]; then
             break
         fi
         [ "$SECONDS" -lt "$deadline" ] || {
             dev_exec ps -eo uid=,user=,comm=,args= --no-headers >&2 || true
-            fail "expected dev processes did not appear (ttyd=$ttyd_count router='$ROUTER_UIDS' tmux='$TMUX_UIDS' agy='$AGY_UIDS' login='$LOGIN_UIDS')"
+            fail "expected dev processes did not appear (ttyd=$ttyd_count router='$ROUTER_UIDS' tmux='$TMUX_UIDS' claude='$CLAUDE_UIDS' login='$LOGIN_UIDS')"
         }
         sleep 1
     done
@@ -423,14 +423,14 @@ check_process_ownership() {
     assert_dev_owned "ttyd" "$TTYD_UIDS"
     assert_dev_owned "terminal-router" "$ROUTER_UIDS"
     assert_dev_owned "tmux" "$TMUX_UIDS"
-    assert_dev_owned "agy" "$AGY_UIDS"
+    assert_dev_owned "claude" "$CLAUDE_UIDS"
     assert_dev_owned "login shell" "$LOGIN_UIDS"
     [ "$ttyd_count" -eq 2 ] || fail "expected exactly two ttyd processes, found $ttyd_count"
-    printf '[host-integration] process owners: ttyd=%s(x%s) router=%s tmux=%s agy=%s login=%s all PUID=%s\n' \
+    printf '[host-integration] process owners: ttyd=%s(x%s) router=%s tmux=%s claude=%s login=%s all PUID=%s\n' \
         "$(printf '%s' "$TTYD_UIDS" | tr '\n' ',')" "$ttyd_count" \
         "$(printf '%s' "$ROUTER_UIDS" | tr '\n' ',')" \
         "$(printf '%s' "$TMUX_UIDS" | tr '\n' ',')" \
-        "$(printf '%s' "$AGY_UIDS" | tr '\n' ',')" \
+        "$(printf '%s' "$CLAUDE_UIDS" | tr '\n' ',')" \
         "$(printf '%s' "$LOGIN_UIDS" | tr '\n' ',')" "$PUID"
 
     # The s6 service scripts set umask 0022 before exec'ing ttyd.
@@ -440,7 +440,7 @@ check_process_ownership() {
     [ "$ttyd_umask" = "0022" ] || fail "ttyd umask is '${ttyd_umask}', expected 0022"
     printf '[host-integration] ttyd pid=%s umask=%s\n' "$ttyd_pid" "$ttyd_umask"
 
-    dev_exec pkill -f hg-ws-client.py >/dev/null 2>&1 || true
+    dev_exec pkill -f hc-ws-client.py >/dev/null 2>&1 || true
 }
 
 # ------------------------------------------------------------------------------
@@ -476,7 +476,7 @@ check_lf_attributes() {
 
 check_windows_checkout() {
     local sim_root sim_file
-    sim_root="$(mktemp -d "${TMPDIR:-/tmp}/holygravity-winsim.XXXXXX")"
+    sim_root="$(mktemp -d "${TMPDIR:-/tmp}/holyclauder-winsim.XXXXXX")"
     # Copy the working tree (including uncommitted changes), commit it in a
     # scratch repo, then re-check it out with core.autocrlf=true. eol=lf rules
     # must win over autocrlf, exactly as on a Windows checkout.
@@ -514,7 +514,7 @@ check_windows_checkout() {
         "$sim_root/Dockerfile"
         "$sim_root/docker-compose.yml"
         "$sim_root/scripts/entrypoint.sh"
-        "$sim_root/scripts/holygravity-chromium"
+        "$sim_root/scripts/holyclauder-chromium"
     )
     while IFS= read -r sim_file; do protected+=("$sim_file"); done \
         < <(find "$sim_root" -name '*.sh' -type f)
@@ -532,7 +532,7 @@ check_windows_checkout() {
 
     local -a scripts=(
         "$sim_root/scripts/entrypoint.sh"
-        "$sim_root/scripts/holygravity-chromium"
+        "$sim_root/scripts/holyclauder-chromium"
     )
     while IFS= read -r sim_file; do scripts+=("$sim_file"); done \
         < <(find "$sim_root" -name '*.sh' -type f)
@@ -571,7 +571,7 @@ check_invalid_ids() {
         "$invalid_who" "$invalid_uid"
 
     docker exec -u 0 "$INVALID_CONTAINER_ID" chown -R "$HOST_UID:$HOST_GID" \
-        /workspace /home/dev/.gemini /home/dev/.local/state \
+        /workspace /home/dev/.claude /home/dev/.local/state \
         /home/dev/.config/gh /home/dev/.config/glab-cli \
         /home/dev/.config/brightdata-cli >/dev/null 2>&1 || true
     invalid_compose down --volumes --remove-orphans >/dev/null 2>&1 || true

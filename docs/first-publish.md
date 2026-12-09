@@ -1,6 +1,6 @@
 # First registry publish and pulled-artifact verification
 
-On 2026-12-05 the HolyGravity image was published to the internal registry for
+On 2026-12-05 the HolyClauder image was published to the internal registry for
 the first time and then verified by pulling it back and running the full release
 gate against the pulled artifact. This document records the published artifact,
 the commands used to verify it, and the credential state after the publish.
@@ -11,8 +11,8 @@ the commands used to verify it, and the credential state after the publish.
 | ----- | ----- |
 | Date | 2026-12-05 |
 | Source commit | `a6965e90f3d94947201ac9a0b122aa7497d42d81` (`a6965e90f3d9` short) |
-| Workflow | [Publish image to registry2.zarimpun.com/ddmt/holygravity](https://github.com/utarn/holygravity/actions/runs/47453642122) (run `47453642122`, `push` to `main`, conclusion `success`) |
-| Repository | `registry2.zarimpun.com/ddmt/holygravity` |
+| Workflow | [Publish image to registry2.zarimpun.com/ddmt/holyclauder](https://github.com/utarn/holyclauder/actions/runs/47453642122) (run `47453642122`, `push` to `main`, conclusion `success`) |
+| Repository | `registry2.zarimpun.com/ddmt/holyclauder` |
 | Tags | `latest`, `sha-a6965e90f3d9` |
 | Manifest digest | `sha256:2b620c7ee5e1a71b1fccbe9e200d224f59ae9a38bef3b32e5cdca04c69b488e2` |
 | Platform | `linux/amd64` |
@@ -42,14 +42,14 @@ The `ddmt` Harbor project is public, so pulling needs no credentials. A local
 helper, `tests/published_image_smoke.sh`, removes any local copy of the image,
 pulls it fresh, asserts the platform and the digest against the registry
 manifest, and then runs the full release gate against exactly that pulled
-artifact with `HOLYGRAVITY_SKIP_BUILD=1`. It re-execs under `taskset -c 0-3`, so
+artifact with `HOLYCLAUDER_SKIP_BUILD=1`. It re-execs under `taskset -c 0-3`, so
 pulls and every gate child inherit the four-vCPU cap.
 
 ### Fresh pull by tag
 
 ```bash
 taskset -c 0-3 bash tests/published_image_smoke.sh \
-  registry2.zarimpun.com/ddmt/holygravity:sha-a6965e90f3d9
+  registry2.zarimpun.com/ddmt/holyclauder:sha-a6965e90f3d9
 ```
 
 Result: exit 0.
@@ -61,7 +61,7 @@ Result: exit 0.
   `docker buildx imagetools inspect`.
 - OCI revision label: `<none>`. The workflow does not inject an
   `org.opencontainers.image.revision` label, so absence is expected and
-  `HOLYGRAVITY_EXPECTED_REVISION` was deliberately not set.
+  `HOLYCLAUDER_EXPECTED_REVISION` was deliberately not set.
 - Release gate: `[release-verify] PASS: all suites and extra checks passed`
   (`[published-smoke] PASS`).
 - Gate evidence report:
@@ -90,12 +90,12 @@ digest:
 
 ```bash
 docker rmi -f \
-  registry2.zarimpun.com/ddmt/holygravity:latest \
-  registry2.zarimpun.com/ddmt/holygravity:sha-a6965e90f3d9 \
-  registry2.zarimpun.com/ddmt/holygravity@sha256:2b620c7ee5e1a71b1fccbe9e200d224f59ae9a38bef3b32e5cdca04c69b488e2
+  registry2.zarimpun.com/ddmt/holyclauder:latest \
+  registry2.zarimpun.com/ddmt/holyclauder:sha-a6965e90f3d9 \
+  registry2.zarimpun.com/ddmt/holyclauder@sha256:2b620c7ee5e1a71b1fccbe9e200d224f59ae9a38bef3b32e5cdca04c69b488e2
 
 docker pull \
-  registry2.zarimpun.com/ddmt/holygravity@sha256:2b620c7ee5e1a71b1fccbe9e200d224f59ae9a38bef3b32e5cdca04c69b488e2
+  registry2.zarimpun.com/ddmt/holyclauder@sha256:2b620c7ee5e1a71b1fccbe9e200d224f59ae9a38bef3b32e5cdca04c69b488e2
 ```
 
 Result: the pull reports the requested digest
@@ -129,12 +129,12 @@ After any publish, verify the artifact the same way:
 ```bash
 # by immutable tag (full pull + full release gate)
 taskset -c 0-3 bash tests/published_image_smoke.sh \
-  registry2.zarimpun.com/ddmt/holygravity:sha-<commit>
+  registry2.zarimpun.com/ddmt/holyclauder:sha-<commit>
 
 # by digest (identity + platform)
 docker pull \
-  registry2.zarimpun.com/ddmt/holygravity@sha256:<digest>
+  registry2.zarimpun.com/ddmt/holyclauder@sha256:<digest>
 ```
 
-Set `HOLYGRAVITY_EXPECTED_REVISION=<full-sha>` once the workflow starts adding
+Set `HOLYCLAUDER_EXPECTED_REVISION=<full-sha>` once the workflow starts adding
 the OCI revision label; until then leave it unset.

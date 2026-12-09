@@ -73,8 +73,8 @@ function tagsFrom(stdout) {
 test('VERSION file holds a valid X.Y.Z version matching Dockerfile default', () => {
     assert.match(CURRENT_VERSION, /^\d+\.\d+\.\d+$/);
     const dockerfile = readFileSync(dockerfilePath, 'utf8');
-    const match = dockerfile.match(/^ARG HOLYGRAVITY_VERSION=(.+)$/m);
-    assert.ok(match, 'Dockerfile must declare ARG HOLYGRAVITY_VERSION');
+    const match = dockerfile.match(/^ARG HOLYCLAUDER_VERSION=(.+)$/m);
+    assert.ok(match, 'Dockerfile must declare ARG HOLYCLAUDER_VERSION');
     assert.equal(match[1].trim(), CURRENT_VERSION);
 });
 
@@ -98,7 +98,7 @@ test('push to main reads VERSION file and adds version tags plus latest', () => 
 });
 
 test('push to main respects a custom VERSION_FILE path', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'holygravity-ver-'));
+    const dir = mkdtempSync(join(tmpdir(), 'holyclauder-ver-'));
     const customVersionFile = join(dir, 'VERSION');
     writeFileSync(customVersionFile, '2.3.4\n', 'utf8');
     try {
@@ -285,7 +285,7 @@ test('workflow_dispatch with no version and publish_latest=false reads VERSION f
 });
 
 test('missing, empty, or malformed VERSION file exits non-zero', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'holygravity-ver-bad-'));
+    const dir = mkdtempSync(join(tmpdir(), 'holyclauder-ver-bad-'));
     try {
         const missing = run(['--event', 'push', '--ref-type', 'branch', '--ref-name', 'main', '--version-file', join(dir, 'MISSING'), '--sha', FULL_SHA]);
         assert.notEqual(missing.status, 0);
@@ -380,7 +380,7 @@ test('json format exposes the resolved plan', () => {
 });
 
 test('GITHUB_OUTPUT receives the same key=value outputs', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'holygravity-tags-'));
+    const dir = mkdtempSync(join(tmpdir(), 'holyclauder-tags-'));
     const outputFile = join(dir, 'github-output');
     try {
         const result = run([], {

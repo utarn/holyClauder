@@ -1,14 +1,14 @@
-# HolyGravity — interactive shell aliases for login shells.
+# HolyClauder — interactive shell aliases for login shells.
 # shellcheck shell=sh
 #
 # Sourced from /etc/profile.d by ttyd's `bash -l` (/shell) and any other login
-# shell. Aliases are interactive conveniences only; the /agy session already
-# passes the flag directly to agy.
+# shell. Aliases are interactive conveniences only; the /claude session already
+# passes the flag directly to claude.
 
-# Run the Antigravity CLI with tool permission prompts auto-approved, matching
-# the behaviour of the /agy terminal session.
-alias agyy='agy --dangerously-skip-permissions'
+# Run the Claude Code CLI with tool permission prompts auto-approved, matching
+# the behaviour of the /claude terminal session.
+alias claudey='claude --dangerously-skip-permissions'
 
 # Time Machine checkpoints: save a restore point or safely undo the last change.
-alias checkpoint='hg-checkpoint save'
-alias undo='hg-checkpoint undo'
+alias checkpoint='hc-checkpoint save'
+alias undo='hc-checkpoint undo'

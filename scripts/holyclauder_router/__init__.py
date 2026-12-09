@@ -1,4 +1,4 @@
-"""Internal package for the HolyGravity terminal router.
+"""Internal package for the HolyClauder terminal router.
 
 Installed alongside ``terminal-router.py`` in ``/usr/local/bin`` inside the
 container image and importable directly from ``scripts/`` in local tests.
@@ -55,7 +55,7 @@ from .chrome import (
     render_mission_control_bar,
 )
 from .config import (
-    DEFAULT_AGY_BACKEND,
+    DEFAULT_CLAUDE_BACKEND,
     DEFAULT_LISTEN_HOST,
     DEFAULT_LISTEN_PORT,
     DEFAULT_PGADMIN_BACKEND,
@@ -207,7 +207,7 @@ from .status import (
     STATUS_CACHE_TTL_SECONDS,
     StatusService,
     default_probes,
-    probe_agy,
+    probe_claude,
     probe_docker,
     probe_gh,
     probe_git,
@@ -244,8 +244,8 @@ from .security import (
     verify_basic_auth,
 )
 from .uploads import (
-    AGY_MEDIA_EXTENSIONS,
-    AGY_MEDIA_MIME_TYPES,
+    CLAUDE_MEDIA_EXTENSIONS,
+    CLAUDE_MEDIA_MIME_TYPES,
     MAX_UPLOAD_FILE_BYTES,
     MAX_UPLOAD_FILES,
     MAX_UPLOAD_REQUEST_BYTES,
@@ -256,14 +256,14 @@ from .uploads import (
     build_upload_filename,
     ensure_uploads_dir,
     handle_upload_request,
-    is_agy_media,
+    is_claude_media,
     prune_expired_uploads,
     stream_multipart_uploads,
 )
 
 __all__ = [
-    "AGY_MEDIA_EXTENSIONS",
-    "AGY_MEDIA_MIME_TYPES",
+    "CLAUDE_MEDIA_EXTENSIONS",
+    "CLAUDE_MEDIA_MIME_TYPES",
     "ALLOWED_ENV_TEMPLATES",
     "ALLOWED_SEC_FETCH_SITES",
     "APPS_CACHE_TTL_SECONDS",
@@ -274,7 +274,7 @@ __all__ = [
     "CheckpointError",
     "CsrfError",
     "DASHBOARD_MARKER",
-    "DEFAULT_AGY_BACKEND",
+    "DEFAULT_CLAUDE_BACKEND",
     "DEFAULT_BRANCH",
     "DEFAULT_DOCKER_SOCKET",
     "DEFAULT_FILE_MODE",
@@ -413,7 +413,7 @@ __all__ = [
     "handle_upload_request",
     "infer_extension_from_mime",
     "inspect_project",
-    "is_agy_media",
+    "is_claude_media",
     "is_allowed_env_template",
     "is_apps_api_path",
     "is_checkpoints_api_path",
@@ -447,7 +447,7 @@ __all__ = [
     "parse_proc_net_tcp",
     "parse_upload_ttl_days",
     "pgadmin_headers",
-    "probe_agy",
+    "probe_claude",
     "probe_docker",
     "probe_gh",
     "probe_git",

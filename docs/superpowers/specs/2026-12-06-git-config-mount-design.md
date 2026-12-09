@@ -5,7 +5,7 @@ Status: approved
 
 ## Intent
 
-Commits made inside HolyGravity should use the same Git identity and global
+Commits made inside HolyClauder should use the same Git identity and global
 settings as the host, without the user editing a second config by hand. The
 setup scripts should collect a missing identity once, write it with
 `git config --global`, and expose the host's global config to the container
@@ -19,14 +19,14 @@ through a new bind mount.
   `git config --global user.email "<email>"`. Never overwrite a value that is
   already set.
 - Copy the host's active global Git config file to
-  `${HOLYGRAVITY_GIT_CONFIG_DIR:-./data/git}/config`.
-- Mount `${HOLYGRAVITY_GIT_CONFIG_DIR:-./data/git}` at
+  `${HOLYCLAUDER_GIT_CONFIG_DIR:-./data/git}/config`.
+- Mount `${HOLYCLAUDER_GIT_CONFIG_DIR:-./data/git}` at
   `/home/dev/.config/git` in both `docker-compose.yaml` and
   `docker-compose.full.yaml`.
 - Create the mount root during setup and document it in `.env.example`,
   `docs/configuration.md`, and the setup options.
-- Add `-SkipGitConfig` / `HOLYGRAVITY_SETUP_GIT=0`, plus
-  `HOLYGRAVITY_GIT_NAME` / `HOLYGRAVITY_GIT_EMAIL` for non-interactive runs.
+- Add `-SkipGitConfig` / `HOLYCLAUDER_SETUP_GIT=0`, plus
+  `HOLYCLAUDER_GIT_NAME` / `HOLYCLAUDER_GIT_EMAIL` for non-interactive runs.
 - Do not edit `Dockerfile`, do not bump `VERSION`, and do not rebuild the image.
 - Push the change with `[skip ci]` so `publish-image.yml` does not run.
 
@@ -77,7 +77,7 @@ through a new bind mount.
 
 - Read `git config --global user.name` and `user.email`.
 - If a value is missing:
-  - Use `HOLYGRAVITY_GIT_NAME` / `HOLYGRAVITY_GIT_EMAIL` when set.
+  - Use `HOLYCLAUDER_GIT_NAME` / `HOLYCLAUDER_GIT_EMAIL` when set.
   - Otherwise, when the session is interactive, prompt for the missing value
     with no default (the value is missing) and write it with
     `git config --global`.
@@ -88,7 +88,7 @@ through a new bind mount.
 
 - Resolve the source in this order: `$HOME/.gitconfig`, then
   `${XDG_CONFIG_HOME:-$HOME/.config}/git/config`.
-- Create `${HOLYGRAVITY_GIT_CONFIG_DIR:-./data/git}` and copy the source to
+- Create `${HOLYCLAUDER_GIT_CONFIG_DIR:-./data/git}` and copy the source to
   `<dir>/config`. If no source exists, leave the directory empty and warn once.
 - Mode `0755` on the directory; `setup.ps1` still applies its existing
   `Everyone` ACL treatment to Windows mount roots.
@@ -97,15 +97,15 @@ through a new bind mount.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `HOLYGRAVITY_GIT_CONFIG_DIR` | `./data/git` | Host directory mounted at `/home/dev/.config/git`. |
-| `HOLYGRAVITY_SETUP_GIT` / `-SkipGitConfig` | `1` / absent | `0` skips identity prompting and the copy. |
-| `HOLYGRAVITY_GIT_NAME` | empty | Identity name for non-interactive runs. |
-| `HOLYGRAVITY_GIT_EMAIL` | empty | Identity email for non-interactive runs. |
+| `HOLYCLAUDER_GIT_CONFIG_DIR` | `./data/git` | Host directory mounted at `/home/dev/.config/git`. |
+| `HOLYCLAUDER_SETUP_GIT` / `-SkipGitConfig` | `1` / absent | `0` skips identity prompting and the copy. |
+| `HOLYCLAUDER_GIT_NAME` | empty | Identity name for non-interactive runs. |
+| `HOLYCLAUDER_GIT_EMAIL` | empty | Identity email for non-interactive runs. |
 
 ### Compose and docs
 
 - Add the mount to both Compose files with the same default and target.
-- Add `HOLYGRAVITY_GIT_CONFIG_DIR` to `.env.example`.
+- Add `HOLYCLAUDER_GIT_CONFIG_DIR` to `.env.example`.
 - Document the variable, mount host/target/mapping, and the setup flags in
   `docs/configuration.md` and the README setup options.
 - Update `tests/docs_contract.test.mjs` mount counts (quick 6→7, full 7→8) and
@@ -115,7 +115,7 @@ through a new bind mount.
 ### Tests
 
 - `setup.sh`: run `--no-start` with a temporary `HOME` and
-  `HOLYGRAVITY_GIT_NAME`/`HOLYGRAVITY_GIT_EMAIL`, then assert the temporary
+  `HOLYCLAUDER_GIT_NAME`/`HOLYCLAUDER_GIT_EMAIL`, then assert the temporary
   `~/.gitconfig` and `data/git/config` both contain the identity.
 - `setup.ps1`: the same behavioral test under `pwsh` on Linux.
 - Both scripts: assert `data/git` is created and the existing tests still pass.

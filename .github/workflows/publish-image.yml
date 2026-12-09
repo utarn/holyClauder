@@ -1,17 +1,17 @@
-name: Publish image to registry2.zarimpun.com/ddmt/holygravity
+name: Publish image to registry2.zarimpun.com/ddmt/holyclauder
 
 run-name: >-
   ${{ github.event_name == 'workflow_dispatch'
       && format('Publish image ({0})', inputs.version || github.sha)
       || format('Publish image ({0})', github.ref_name) }}
 
-# Publishes registry2.zarimpun.com/ddmt/holygravity as a linux/amd64 image.
+# Publishes registry2.zarimpun.com/ddmt/holyclauder as a linux/amd64 image.
 #
 # Image layout:
-#   registry2.zarimpun.com/ddmt/holygravity:latest        promoted for main and version releases
-#   registry2.zarimpun.com/ddmt/holygravity:<version>     version tag (from VERSION file, git tag, or dispatch input)
-#   registry2.zarimpun.com/ddmt/holygravity:v<version>    v-prefixed version tag
-#   registry2.zarimpun.com/ddmt/holygravity:sha-<commit>  immutable per-commit tag
+#   registry2.zarimpun.com/ddmt/holyclauder:latest        promoted for main and version releases
+#   registry2.zarimpun.com/ddmt/holyclauder:<version>     version tag (from VERSION file, git tag, or dispatch input)
+#   registry2.zarimpun.com/ddmt/holyclauder:v<version>    v-prefixed version tag
+#   registry2.zarimpun.com/ddmt/holyclauder:sha-<commit>  immutable per-commit tag
 #
 # Builds run natively on the dedicated self-hosted x86_64 runner. BuildKit
 # pushes the pre-computed tags directly to the registry, so the runner never
@@ -44,7 +44,7 @@ on:
         type: boolean
 
 concurrency:
-  group: holygravity-registry-publish
+  group: holyclauder-registry-publish
   cancel-in-progress: false
 
 permissions:
@@ -52,12 +52,12 @@ permissions:
 
 env:
   REGISTRY: registry2.zarimpun.com
-  IMAGE_NAME: registry2.zarimpun.com/ddmt/holygravity
+  IMAGE_NAME: registry2.zarimpun.com/ddmt/holyclauder
 
 jobs:
   publish:
     name: build and push linux/amd64
-    runs-on: holygravity-linux
+    runs-on: holyclauder-linux
     timeout-minutes: 90
     permissions:
       contents: read
@@ -133,7 +133,7 @@ jobs:
           # Stable name + keep-state persist the BuildKit state volume across
           # jobs on this self-hosted runner, so the Dockerfile's cache mounts
           # (pinned toolchain downloads, npm/pip/apt) survive between runs.
-          name: holygravity-linux
+          name: holyclauder-linux
           keep-state: true
 
       - name: Build and push every computed tag
@@ -155,8 +155,8 @@ jobs:
             build_args+=(--tag "${IMAGE_NAME}:${tag}")
           done
           docker buildx build "${build_args[@]}" \
-            --build-arg "HOLYGRAVITY_VERSION=${build_version}" \
-            --build-arg "AGY_FETCH_NONCE=$(date -u +%s)-${GITHUB_RUN_ID:-local}" \
+            --build-arg "HOLYCLAUDER_VERSION=${build_version}" \
+            --build-arg "CLAUDE_FETCH_NONCE=$(date -u +%s)-${GITHUB_RUN_ID:-local}" \
             --metadata-file "${RUNNER_TEMP}/build-metadata.json" \
             --resource cpu-quota=400000 --resource cpu-period=100000 .
           digest="$(node -e 'const fs = require("fs"); const m = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); process.stdout.write(m["containerimage.digest"] || "");' "${RUNNER_TEMP}/build-metadata.json")"

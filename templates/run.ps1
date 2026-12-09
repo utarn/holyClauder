@@ -1,5 +1,5 @@
 # ==============================================================================
-# HolyGravity — reference application run script (PowerShell)
+# HolyClauder — reference application run script (PowerShell)
 #
 # Deploy an app in this directory with Docker Compose:
 #

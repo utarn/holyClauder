@@ -1,6 +1,6 @@
 #!/command/with-contenv sh
 # shellcheck shell=sh
-# HolyGravity shell endpoint: ttyd-mobile 1.7.9 behind HTTP Basic auth.
+# HolyClauder shell endpoint: ttyd-mobile 1.7.9 behind HTTP Basic auth.
 # Serves a login shell at /workspace as the non-root dev user. The public
 # router (terminal-router) exposes this at /shell on port 7681; this instance
 # only listens on loopback. s6 restarts it on crash.

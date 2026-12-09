@@ -1,4 +1,4 @@
-# HolyGravity
+# HolyClauder
 
 A containerized development environment that exposes one authenticated browser
 entry point for a dashboard, a shell, an agent, a database UI, a file browser,
@@ -7,13 +7,13 @@ and live app previews.
 ## Language
 
 **Core stack**:
-The `holygravity` container, the companion `postgres` service, and the
+The `holyclauder` container, the companion `postgres` service, and the
 internal `pgadmin` service defined in `docker-compose.yml`.
 _Avoid_: app stack, dev stack
 
 **Terminal router**:
 The aiohttp process on container port 7681 that authenticates every request and
-serves the dashboard, files route, studio, and proxies to the shell, `agy`,
+serves the dashboard, files route, studio, and proxies to the shell, `claude`,
 pgAdmin, and preview backends.
 _Avoid_: reverse proxy, gateway
 
@@ -33,7 +33,7 @@ in-container dev server or sibling container web app over port 7681.
 _Avoid_: app proxy, reverse proxy URL
 
 **Studio**:
-The `/studio` split-screen route on the terminal router pairing `/agy` beside a
+The `/studio` split-screen route on the terminal router pairing `/claude` beside a
 live preview route viewport.
 _Avoid_: web IDE, split terminal
 
@@ -58,7 +58,7 @@ _Avoid_: navbar, header
 **Interface theme**:
 The router's persisted appearance preference. `System` follows the operating
 system's `prefers-color-scheme`; `Light` and `Dark` are explicit. It covers the
-Dashboard, Files, Studio, and shell/`agy` chrome (including the xterm palette),
+Dashboard, Files, Studio, and shell/`claude` chrome (including the xterm palette),
 but not pgAdmin.
 _Avoid_: dark-mode toggle, skin
 

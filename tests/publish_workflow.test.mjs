@@ -19,7 +19,7 @@ function indexOfOrFail(needle) {
 }
 
 test('the workflow targets the dedicated scalar runner label', () => {
-    assert.match(workflow, /^ {4}runs-on: holygravity-linux$/m);
+    assert.match(workflow, /^ {4}runs-on: holyclauder-linux$/m);
     assert.doesNotMatch(workflow, /runs-on: \[/);
     assert.doesNotMatch(workflow, /runs-on: self-hosted/);
     assert.equal((workflow.match(/^ {4}runs-on: /gm) ?? []).length, 1);
@@ -27,12 +27,12 @@ test('the workflow targets the dedicated scalar runner label', () => {
 
 test('the actionlint config declares the custom runner label', () => {
     assert.match(actionlintConfig, /^self-hosted-runner:$/m);
-    assert.match(actionlintConfig, /^ {4}- holygravity-linux$/m);
+    assert.match(actionlintConfig, /^ {4}- holyclauder-linux$/m);
 });
 
 test('the workflow is serialized on a fixed host', () => {
     assert.match(workflow, /^concurrency:$/m);
-    assert.match(workflow, /^ {2}group: holygravity-registry-publish$/m);
+    assert.match(workflow, /^ {2}group: holyclauder-registry-publish$/m);
     assert.match(workflow, /^ {2}cancel-in-progress: false$/m);
     assert.match(workflow, /^ {4}timeout-minutes: 90$/m);
 });
@@ -69,9 +69,9 @@ test('tags come from the compute script using the VERSION file', () => {
     assert.match(workflow, /steps\.tags\.outputs\.version/);
 });
 
-test('the workflow targets registry2.zarimpun.com/ddmt/holygravity', () => {
+test('the workflow targets registry2.zarimpun.com/ddmt/holyclauder', () => {
     assert.match(workflow, /^ {2}REGISTRY: registry2\.zarimpun\.com$/m);
-    assert.match(workflow, /^ {2}IMAGE_NAME: registry2\.zarimpun\.com\/ddmt\/holygravity$/m);
+    assert.match(workflow, /^ {2}IMAGE_NAME: registry2\.zarimpun\.com\/ddmt\/holyclauder$/m);
     assert.match(workflow, /docker login "\$REGISTRY"/);
 });
 
@@ -97,18 +97,18 @@ test('registry login happens before the push-capable build', () => {
     assert.ok(login < build, 'registry login must precede the build that pushes');
 });
 
-test('the build is linux/amd64 only with no emulation and passes HOLYGRAVITY_VERSION', () => {
+test('the build is linux/amd64 only with no emulation and passes HOLYCLAUDER_VERSION', () => {
     assert.match(workflow, /build_args=\(--platform linux\/amd64 --push\)/);
-    assert.match(workflow, /--build-arg "HOLYGRAVITY_VERSION=\$\{build_version\}"/);
+    assert.match(workflow, /--build-arg "HOLYCLAUDER_VERSION=\$\{build_version\}"/);
     assert.doesNotMatch(workflow, /arm64/i);
     assert.doesNotMatch(workflow, /platforms:/);
     assert.doesNotMatch(workflow, /--platform linux\/amd64,linux\/amd64/);
 });
 
-test('every build re-fetches the latest agy manifest', () => {
+test('every build re-fetches the latest claude manifest', () => {
     assert.match(
         workflow,
-        /--build-arg "AGY_FETCH_NONCE=\$\(date -u \+%s\)-\$\{GITHUB_RUN_ID:-local\}"/,
+        /--build-arg "CLAUDE_FETCH_NONCE=\$\(date -u \+%s\)-\$\{GITHUB_RUN_ID:-local\}"/,
     );
 });
 
@@ -133,6 +133,6 @@ test('every computed tag is passed to buildx and the digest is reported', () => 
 });
 
 test('the buildx builder persists its state across self-hosted runner jobs', () => {
-    assert.match(workflow, /^ {10}name: holygravity-linux$/m);
+    assert.match(workflow, /^ {10}name: holyclauder-linux$/m);
     assert.match(workflow, /^ {10}keep-state: true$/m);
 });

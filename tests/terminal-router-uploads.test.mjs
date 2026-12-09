@@ -476,8 +476,8 @@ async function flushMicrotasks() {
   }
 }
 
-test('all injected upload, keyboard, and i18n scripts on /agy/ and /shell/ pass JS syntax validation', () => {
-  for (const target of ['/agy/', '/shell/']) {
+test('all injected upload, keyboard, and i18n scripts on /claude/ and /shell/ pass JS syntax validation', () => {
+  for (const target of ['/claude/', '/shell/']) {
     const html = getTerminalHtml(target);
     const scripts = extractScripts(html);
     assert.ok(scripts.length >= 4, `${target} should include page, i18n, keyboard, and upload scripts`);
@@ -485,10 +485,10 @@ test('all injected upload, keyboard, and i18n scripts on /agy/ and /shell/ pass 
       assert.doesNotThrow(() => new Function(body), `${target} script syntax error`);
     }
     // Drop overlay must always keep pointer-events:none
-    assert.match(html, /\.hg-drop-overlay\{[^}]*pointer-events:none/);
+    assert.match(html, /\.hc-drop-overlay\{[^}]*pointer-events:none/);
     // Toolbar upload trigger is a <label> linked to <input type="file" multiple>
-    assert.match(html, /<label class="hg-mc-tool hg-upload-trigger" for="hg-upload-input"/);
-    assert.match(html, /<input id="hg-upload-input" class="hg-upload-input" type="file" multiple/);
+    assert.match(html, /<label class="hc-mc-tool hc-upload-trigger" for="hc-upload-input"/);
+    assert.match(html, /<input id="hc-upload-input" class="hc-upload-input" type="file" multiple/);
   }
 });
 
@@ -502,7 +502,7 @@ test('capture-phase paste intercepts clipboard files while leaving text paste co
       json: () =>
         Promise.resolve({
           ok: true,
-          target: 'agy',
+          target: 'claude',
           files: [
             {
               name: '20261207-063000-a1b2-image.png',
@@ -517,7 +517,7 @@ test('capture-phase paste intercepts clipboard files while leaving text paste co
     });
   };
 
-  const env = mountTerminal('/agy/', { fetchImpl });
+  const env = mountTerminal('/claude/', { fetchImpl });
 
   // Verify capture-phase registration on document
   const pasteListeners = env.document._listeners.get('paste') || [];
@@ -552,10 +552,10 @@ test('capture-phase paste intercepts clipboard files while leaving text paste co
   await flushMicrotasks();
 
   assert.equal(fetchCalls.length, 1);
-  assert.equal(fetchCalls[0].url, '/agy/upload');
+  assert.equal(fetchCalls[0].url, '/claude/upload');
   assert.equal(fetchCalls[0].opts.method, 'POST');
   assert.equal(fetchCalls[0].opts.credentials, 'same-origin');
-  assert.equal(fetchCalls[0].opts.headers['X-Requested-With'], 'holygravity');
+  assert.equal(fetchCalls[0].opts.headers['X-Requested-With'], 'holyclauder');
   assert.equal(fetchCalls[0].opts.body.entries.length, 1);
 
   assert.deepEqual(env.pasted, ['/workspace/.uploads/20261207-063000-a1b2-image.png']);
@@ -563,7 +563,7 @@ test('capture-phase paste intercepts clipboard files while leaving text paste co
   assert.ok(!env.pasted[0].includes('\r') && !env.pasted[0].includes('\n'));
 });
 
-test('mixed multi-file drag-and-drop on /agy/ guards Files, toggles overlay, and dispatches media vs @path individually without Enter', async () => {
+test('mixed multi-file drag-and-drop on /claude/ guards Files, toggles overlay, and dispatches media vs @path individually without Enter', async () => {
   const fetchCalls = [];
   const fetchImpl = (url, opts) => {
     fetchCalls.push({ url, opts });
@@ -573,7 +573,7 @@ test('mixed multi-file drag-and-drop on /agy/ guards Files, toggles overlay, and
       json: () =>
         Promise.resolve({
           ok: true,
-          target: 'agy',
+          target: 'claude',
           files: [
             {
               name: '20261207-063000-0001-ui.png',
@@ -612,8 +612,8 @@ test('mixed multi-file drag-and-drop on /agy/ guards Files, toggles overlay, and
     });
   };
 
-  const env = mountTerminal('/agy/', { fetchImpl });
-  const overlay = env.document.getElementById('hg-drop-overlay');
+  const env = mountTerminal('/claude/', { fetchImpl });
+  const overlay = env.document.getElementById('hc-drop-overlay');
 
   // Non-file drag (e.g. selected text) must NOT show overlay or preventDefault
   const textDrag = env.window.dispatchWindow('dragenter', {
@@ -702,11 +702,11 @@ test('/shell/ uploads to /shell/upload and pastes every path with a trailing spa
   const env = mountTerminal('/shell/', { fetchImpl });
 
   // Verify picker <label> has no pointerdown handler (iOS Safari requirement)
-  const trigger = env.document.querySelector('.hg-upload-trigger');
+  const trigger = env.document.querySelector('.hc-upload-trigger');
   assert.equal((trigger.listeners.get('pointerdown') || []).length, 0);
 
-  // Trigger file picker via input change event (what tapping <label for="hg-upload-input"> produces)
-  const input = env.document.getElementById('hg-upload-input');
+  // Trigger file picker via input change event (what tapping <label for="hc-upload-input"> produces)
+  const input = env.document.getElementById('hc-upload-input');
   input.value = 'C:\\fakepath\\shot.png';
   input.files = [
     { name: 'shot.png', size: 120 },
@@ -734,7 +734,7 @@ test('EN/TH toast shows filename, Copy path (with non-HTTPS execCommand fallback
       json: () =>
         Promise.resolve({
           ok: true,
-          target: 'agy',
+          target: 'claude',
           files: [
             {
               name: '20261207-063000-beef-report.pdf',
@@ -749,19 +749,19 @@ test('EN/TH toast shows filename, Copy path (with non-HTTPS execCommand fallback
     });
 
   // Simulate mobile reconnect: window.term is null during upload AND non-HTTPS (no navigator.clipboard)
-  const env = mountTerminal('/agy/', {
+  const env = mountTerminal('/claude/', {
     fetchImpl,
     clipboardMode: 'none',
     termAvailable: false,
   });
 
-  const input = env.document.getElementById('hg-upload-input');
+  const input = env.document.getElementById('hc-upload-input');
   input.files = [{ name: '<img src=x> report.pdf', size: 4096 }];
   input.dispatch('change');
   await flushMicrotasks();
 
-  const region = env.document.getElementById('hg-toast-region');
-  const toasts = region.querySelectorAll('.hg-toast');
+  const region = env.document.getElementById('hc-toast-region');
+  const toasts = region.querySelectorAll('.hc-toast');
   assert.equal(toasts.length, 1);
 
   const toast = toasts[0];
@@ -770,13 +770,13 @@ test('EN/TH toast shows filename, Copy path (with non-HTTPS execCommand fallback
   assert.ok(toast.textContent.includes('<img src=x> report.pdf'));
   assert.ok(toast.textContent.includes('/workspace/.uploads/20261207-063000-beef-report.pdf'));
 
-  const copyBtn = toast.querySelector('[data-hg-toast-action="copy"]');
-  const reinsertBtn = toast.querySelector('[data-hg-toast-action="reinsert"]');
+  const copyBtn = toast.querySelector('[data-hc-toast-action="copy"]');
+  const reinsertBtn = toast.querySelector('[data-hc-toast-action="reinsert"]');
   assert.equal(copyBtn.textContent, 'Copy path');
   assert.equal(reinsertBtn.textContent, 'Re-insert');
 
   // Switch EN -> TH live while toast is open
-  const uploadLangSelect = env.document.querySelector('[data-hg-lang-select]');
+  const uploadLangSelect = env.document.querySelector('[data-hc-lang-select]');
   uploadLangSelect.value = 'th';
   uploadLangSelect.dispatch('change');
   assert.equal(copyBtn.textContent, 'คัดลอกพาธ');
@@ -805,22 +805,22 @@ test('upload error responses (413, 403, network) show localized error toasts wit
       json: () => Promise.resolve({ ok: false, error: 'File exceeds maximum size of 25 MiB' }),
     });
 
-  const env = mountTerminal('/agy/', { fetchImpl: () => nextResponse() });
-  const input = env.document.getElementById('hg-upload-input');
+  const env = mountTerminal('/claude/', { fetchImpl: () => nextResponse() });
+  const input = env.document.getElementById('hc-upload-input');
 
   // Server 413 error
   input.files = [{ name: 'big.mp4', size: 1024 }];
   input.dispatch('change');
   await flushMicrotasks();
 
-  const region = env.document.getElementById('hg-toast-region');
+  const region = env.document.getElementById('hc-toast-region');
   let errToast = region.querySelector('.is-error');
   assert.ok(errToast, '413 should render an error toast');
   assert.ok(errToast.textContent.includes('25 MiB'));
 
   // Dismiss error toast
-  errToast.querySelector('[data-hg-toast-action="close"]').dispatch('click');
-  assert.equal(region.querySelectorAll('.hg-toast').length, 0);
+  errToast.querySelector('[data-hc-toast-action="close"]').dispatch('click');
+  assert.equal(region.querySelectorAll('.hc-toast').length, 0);
 
   // Network error
   nextResponse = () => Promise.reject(new Error('offline'));

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# HolyGravity — checksum-verified download cache
+# HolyClauder — checksum-verified download cache
 #
 # Usage:
 #   download.sh [--algo sha256|sha512] [--cache-dir DIR] URL EXPECTED_HASH DEST
@@ -16,7 +16,7 @@
 #   3. Else URL is downloaded, verified, cached atomically, then copied to DEST.
 #
 # --parallel starts up to N downloads at once (default 4, or
-# $HOLYGRAVITY_DOWNLOAD_JOBS) and fails if any of them fails. Each download is
+# $HOLYCLAUDER_DOWNLOAD_JOBS) and fails if any of them fails. Each download is
 # an independent process, so different artifacts overlap on the network.
 #
 # The algorithm is inferred from the digest length (64 = sha256, 128 = sha512)
@@ -24,9 +24,9 @@
 # leaves a file at DEST or in the cache.
 #
 # Cache layout: ${CACHE_DIR}/<hash>.<filename>
-# Default CACHE_DIR: $HOLYGRAVITY_DOWNLOAD_CACHE, else
-#   ${XDG_CACHE_HOME:-$HOME/.cache}/holygravity/downloads.
-# The Dockerfile mounts /var/cache/holygravity as a BuildKit cache, so the
+# Default CACHE_DIR: $HOLYCLAUDER_DOWNLOAD_CACHE, else
+#   ${XDG_CACHE_HOME:-$HOME/.cache}/holyclauder/downloads.
+# The Dockerfile mounts /var/cache/holyclauder as a BuildKit cache, so the
 # cache survives layer invalidation and repeated builds.
 # ==============================================================================
 set -Eeuo pipefail
@@ -42,9 +42,9 @@ USAGE
 }
 
 parallel=0
-jobs="${HOLYGRAVITY_DOWNLOAD_JOBS:-4}"
+jobs="${HOLYCLAUDER_DOWNLOAD_JOBS:-4}"
 algo=""
-cache_dir="${HOLYGRAVITY_DOWNLOAD_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/holygravity/downloads}"
+cache_dir="${HOLYCLAUDER_DOWNLOAD_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/holyclauder/downloads}"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in

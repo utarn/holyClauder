@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# HolyGravity — release verification gate
+# HolyClauder — release verification gate
 #
 # One command that black-box verifies a built linux/amd64 image and the Compose
 # surface around it, then records the evidence and enforces size/build budgets.
@@ -8,14 +8,14 @@
 #   scripts/release-verify.sh [IMAGE_TAG]
 #
 # Environment:
-#   HOLYGRAVITY_IMAGE              default image tag (holygravity:release-verify)
-#   HOLYGRAVITY_FORCE_BUILD=1      build even when the image already exists
-#   HOLYGRAVITY_SKIP_BUILD=1       reuse the image and refuse to build
-#   HOLYGRAVITY_MAX_IMAGE_BYTES    image size budget (default 12 GiB)
-#   HOLYGRAVITY_MAX_BUILD_SECONDS  build wall-clock budget (default 3600)
-#   HOLYGRAVITY_ALLOW_OVER_BUDGET=1  downgrade over-budget failures to warnings
-#   HOLYGRAVITY_EVIDENCE_DIR       report directory (default release-evidence/)
-#   HOLYGRAVITY_CPU_MASK           taskset mask (default 0-3)
+#   HOLYCLAUDER_IMAGE              default image tag (holyclauder:release-verify)
+#   HOLYCLAUDER_FORCE_BUILD=1      build even when the image already exists
+#   HOLYCLAUDER_SKIP_BUILD=1       reuse the image and refuse to build
+#   HOLYCLAUDER_MAX_IMAGE_BYTES    image size budget (default 12 GiB)
+#   HOLYCLAUDER_MAX_BUILD_SECONDS  build wall-clock budget (default 3600)
+#   HOLYCLAUDER_ALLOW_OVER_BUDGET=1  downgrade over-budget failures to warnings
+#   HOLYCLAUDER_EVIDENCE_DIR       report directory (default release-evidence/)
+#   HOLYCLAUDER_CPU_MASK           taskset mask (default 0-3)
 #   PUID / PGID                    host identity for bind-mount ownership
 #
 # Diagnostic modes (no image build, fast enough for unit tests):
@@ -28,7 +28,7 @@
 # pass `--resource cpu-quota=400000 --resource cpu-period=100000`.
 #
 # Exit status is 0 only when every suite and extra check passes and both
-# budgets are within limits (or HOLYGRAVITY_ALLOW_OVER_BUDGET=1 downgrades an
+# budgets are within limits (or HOLYCLAUDER_ALLOW_OVER_BUDGET=1 downgrades an
 # over-budget result to a warning). Cleanup never runs `docker system prune`.
 # ==============================================================================
 set -Eeuo pipefail
@@ -37,11 +37,11 @@ SCRIPT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SO
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE_FILE="$REPO_ROOT/docker-compose.yml"
 
-DEFAULT_IMAGE="holygravity:release-verify"
+DEFAULT_IMAGE="holyclauder:release-verify"
 DEFAULT_MAX_IMAGE_BYTES=12884901888   # 12 GiB
 DEFAULT_MAX_BUILD_SECONDS=3600
-if [ -n "${HOLYGRAVITY_CPU_MASK:-}" ]; then
-    CPU_MASK="$HOLYGRAVITY_CPU_MASK"
+if [ -n "${HOLYCLAUDER_CPU_MASK:-}" ]; then
+    CPU_MASK="$HOLYCLAUDER_CPU_MASK"
 else
     available_cpus="$(nproc 2>/dev/null || printf '4')"
     case "$available_cpus" in
@@ -57,9 +57,9 @@ fi
 # ------------------------------------------------------------------------------
 # Four-vCPU cap: re-exec once under taskset so every child inherits it.
 # ------------------------------------------------------------------------------
-if [ "${HOLYGRAVITY_CPU_CAPPED:-0}" != "1" ]; then
+if [ "${HOLYCLAUDER_CPU_CAPPED:-0}" != "1" ]; then
     if command -v taskset >/dev/null 2>&1; then
-        exec taskset -c "$CPU_MASK" env HOLYGRAVITY_CPU_CAPPED=1 \
+        exec taskset -c "$CPU_MASK" env HOLYCLAUDER_CPU_CAPPED=1 \
             bash "$SCRIPT_PATH" "$@"
     fi
     printf '[release-verify] WARNING: taskset not found; cannot enforce %s CPU mask\n' \
@@ -76,20 +76,20 @@ BUDGET_SECONDS=""
 
 usage() {
     cat <<'EOF'
-HolyGravity release verification gate
+HolyClauder release verification gate
 
 Usage:
   scripts/release-verify.sh [IMAGE_TAG]
 
 Environment:
-  HOLYGRAVITY_IMAGE                default image tag (holygravity:release-verify)
-  HOLYGRAVITY_FORCE_BUILD=1        build even when the image already exists
-  HOLYGRAVITY_SKIP_BUILD=1         reuse the image and refuse to build
-  HOLYGRAVITY_MAX_IMAGE_BYTES      image size budget (default 12 GiB)
-  HOLYGRAVITY_MAX_BUILD_SECONDS    build wall-clock budget (default 3600)
-  HOLYGRAVITY_ALLOW_OVER_BUDGET=1  downgrade over-budget failures to warnings
-  HOLYGRAVITY_EVIDENCE_DIR         report directory (default release-evidence/)
-  HOLYGRAVITY_CPU_MASK             taskset mask (default 0-3)
+  HOLYCLAUDER_IMAGE                default image tag (holyclauder:release-verify)
+  HOLYCLAUDER_FORCE_BUILD=1        build even when the image already exists
+  HOLYCLAUDER_SKIP_BUILD=1         reuse the image and refuse to build
+  HOLYCLAUDER_MAX_IMAGE_BYTES      image size budget (default 12 GiB)
+  HOLYCLAUDER_MAX_BUILD_SECONDS    build wall-clock budget (default 3600)
+  HOLYCLAUDER_ALLOW_OVER_BUDGET=1  downgrade over-budget failures to warnings
+  HOLYCLAUDER_EVIDENCE_DIR         report directory (default release-evidence/)
+  HOLYCLAUDER_CPU_MASK             taskset mask (default 0-3)
   PUID / PGID                      host identity for bind-mount ownership
 
 Diagnostic modes (no build, safe for unit tests):
@@ -162,24 +162,24 @@ is_bool() {
 
 parse_args "$@"
 
-FORCE_BUILD="${HOLYGRAVITY_FORCE_BUILD:-0}"
-SKIP_BUILD="${HOLYGRAVITY_SKIP_BUILD:-0}"
-ALLOW_OVER_BUDGET="${HOLYGRAVITY_ALLOW_OVER_BUDGET:-0}"
-IMAGE_TAG="${ARG_IMAGE:-${HOLYGRAVITY_IMAGE:-$DEFAULT_IMAGE}}"
-MAX_IMAGE_BYTES="${HOLYGRAVITY_MAX_IMAGE_BYTES:-$DEFAULT_MAX_IMAGE_BYTES}"
-MAX_BUILD_SECONDS="${HOLYGRAVITY_MAX_BUILD_SECONDS:-$DEFAULT_MAX_BUILD_SECONDS}"
-EVIDENCE_DIR="${HOLYGRAVITY_EVIDENCE_DIR:-$REPO_ROOT/release-evidence}"
+FORCE_BUILD="${HOLYCLAUDER_FORCE_BUILD:-0}"
+SKIP_BUILD="${HOLYCLAUDER_SKIP_BUILD:-0}"
+ALLOW_OVER_BUDGET="${HOLYCLAUDER_ALLOW_OVER_BUDGET:-0}"
+IMAGE_TAG="${ARG_IMAGE:-${HOLYCLAUDER_IMAGE:-$DEFAULT_IMAGE}}"
+MAX_IMAGE_BYTES="${HOLYCLAUDER_MAX_IMAGE_BYTES:-$DEFAULT_MAX_IMAGE_BYTES}"
+MAX_BUILD_SECONDS="${HOLYCLAUDER_MAX_BUILD_SECONDS:-$DEFAULT_MAX_BUILD_SECONDS}"
+EVIDENCE_DIR="${HOLYCLAUDER_EVIDENCE_DIR:-$REPO_ROOT/release-evidence}"
 
-is_bool "$FORCE_BUILD" || usage_error "HOLYGRAVITY_FORCE_BUILD must be 0 or 1"
-is_bool "$SKIP_BUILD" || usage_error "HOLYGRAVITY_SKIP_BUILD must be 0 or 1"
+is_bool "$FORCE_BUILD" || usage_error "HOLYCLAUDER_FORCE_BUILD must be 0 or 1"
+is_bool "$SKIP_BUILD" || usage_error "HOLYCLAUDER_SKIP_BUILD must be 0 or 1"
 is_bool "$ALLOW_OVER_BUDGET" \
-    || usage_error "HOLYGRAVITY_ALLOW_OVER_BUDGET must be 0 or 1"
+    || usage_error "HOLYCLAUDER_ALLOW_OVER_BUDGET must be 0 or 1"
 is_uint "$MAX_IMAGE_BYTES" \
-    || usage_error "HOLYGRAVITY_MAX_IMAGE_BYTES must be a non-negative integer"
+    || usage_error "HOLYCLAUDER_MAX_IMAGE_BYTES must be a non-negative integer"
 is_uint "$MAX_BUILD_SECONDS" \
-    || usage_error "HOLYGRAVITY_MAX_BUILD_SECONDS must be a non-negative integer"
+    || usage_error "HOLYCLAUDER_MAX_BUILD_SECONDS must be a non-negative integer"
 [ "$FORCE_BUILD" = "1" ] && [ "$SKIP_BUILD" = "1" ] \
-    && usage_error "HOLYGRAVITY_FORCE_BUILD and HOLYGRAVITY_SKIP_BUILD are mutually exclusive"
+    && usage_error "HOLYCLAUDER_FORCE_BUILD and HOLYCLAUDER_SKIP_BUILD are mutually exclusive"
 
 # Host identity. Root cannot own bind-mounted files as `dev`; the entrypoint
 # normalizes PUID/PGID 0 to 1000, so mirror that here for the suites.
@@ -293,7 +293,7 @@ evaluate_budget() {
 
     if [ "$VERDICT" = "fail" ]; then
         printf '[release-verify] BUDGET FAIL: %s\n' "${BUDGET_MESSAGES% }" >&2
-        printf '[release-verify] Set HOLYGRAVITY_ALLOW_OVER_BUDGET=1 to downgrade this to a warning.\n' >&2
+        printf '[release-verify] Set HOLYCLAUDER_ALLOW_OVER_BUDGET=1 to downgrade this to a warning.\n' >&2
     elif [ "$VERDICT" = "warn" ]; then
         printf '[release-verify] BUDGET WARNING: %s\n' "${BUDGET_MESSAGES% }" >&2
     fi
@@ -331,7 +331,7 @@ dry_run() {
     printf '  1. tests/docker_lifecycle_smoke.sh\n'
     printf '  2. tests/toolchains_smoke.sh\n'
     printf '  3. tests/developer_tools_smoke.sh\n'
-    printf '  4. tests/agy_session_smoke.sh\n'
+    printf '  4. tests/claude_session_smoke.sh\n'
     printf '  5. tests/host_integration_smoke.sh\n'
     printf '  6. tests/compose_contract_smoke.sh\n'
     printf 'extra checks: image metadata, auth, security, persistence, lifecycle, budgets\n'
@@ -378,18 +378,18 @@ IMAGE_DIGEST=""
 BUILD_SECONDS="skipped"
 BUILD_SOURCE="reused"
 SUITE_INDEX=0
-SMOKE_TIMEOUT="${HOLYGRAVITY_SMOKE_TIMEOUT:-300}"
-HEALTH_TIMEOUT="${HOLYGRAVITY_HEALTH_TIMEOUT:-180}"
-RESTART_TIMEOUT="${HOLYGRAVITY_RESTART_TIMEOUT:-90}"
-TOKEN_PATH="/home/dev/.gemini/antigravity-cli/antigravity-oauth-token"
+SMOKE_TIMEOUT="${HOLYCLAUDER_SMOKE_TIMEOUT:-300}"
+HEALTH_TIMEOUT="${HOLYCLAUDER_HEALTH_TIMEOUT:-180}"
+RESTART_TIMEOUT="${HOLYCLAUDER_RESTART_TIMEOUT:-90}"
+TOKEN_PATH="/home/dev/.claude/claude-cli/claude-oauth-token"
 TOKEN_CREATED=0
 LAST_RESTART_COUNT=""
 LAST_RUNNING=""
 LAST_HEALTH=""
 
 RUN_ID="rv-$(date -u +%s)-$$"
-DEFAULT_PROJECT="${HOLYGRAVITY_DEFAULT_PROJECT:-holygravity}"
-TTYD_PASSWORD="${HOLYGRAVITY_SMOKE_PASSWORD:-${TTYD_PASSWORD:-rv-pass-${RUN_ID}}}"
+DEFAULT_PROJECT="${HOLYCLAUDER_DEFAULT_PROJECT:-holyclauder}"
+TTYD_PASSWORD="${HOLYCLAUDER_SMOKE_PASSWORD:-${TTYD_PASSWORD:-rv-pass-${RUN_ID}}}"
 
 # ------------------------------------------------------------------------------
 # Small helpers.
@@ -468,7 +468,7 @@ init_report() {
     fi
 
     {
-        printf 'HolyGravity release verification report\n'
+        printf 'HolyClauder release verification report\n'
         printf 'generated_utc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
         printf 'git_sha=%s\n' "$sha"
         printf 'git_dirty=%s\n' "$dirty"
@@ -527,7 +527,7 @@ compose_down_project() {
         TTYD_PASSWORD="$TTYD_PASSWORD" \
         PUID="$PUID" \
         PGID="$PGID" \
-        HOLYGRAVITY_IMAGE="$IMAGE_TAG" \
+        HOLYCLAUDER_IMAGE="$IMAGE_TAG" \
         docker compose -p "$project" --project-directory "$REPO_ROOT" \
         -f "$COMPOSE_FILE" "${down_args[@]}" >/dev/null 2>&1 || true
     ids="$(docker ps -aq \
@@ -591,12 +591,12 @@ build_or_reuse() {
     local -a version_args=()
     require_cmd docker
     if [ "$(build_decision)" = "reuse" ] && ! image_exists; then
-        die "image '$IMAGE_TAG' not found and HOLYGRAVITY_SKIP_BUILD=1; refusing to build"
+        die "image '$IMAGE_TAG' not found and HOLYCLAUDER_SKIP_BUILD=1; refusing to build"
     fi
     if [ -f "$REPO_ROOT/VERSION" ]; then
         app_version="$(tr -d '[:space:]' < "$REPO_ROOT/VERSION")"
         if [ -n "$app_version" ]; then
-            version_args=(--build-arg "HOLYGRAVITY_VERSION=${app_version}")
+            version_args=(--build-arg "HOLYCLAUDER_VERSION=${app_version}")
         fi
     fi
     if [ "$(build_decision)" = "force" ] || ! image_exists; then
@@ -651,17 +651,17 @@ run_suite() {
 
     set +e
     run_capped env \
-        HOLYGRAVITY_IMAGE="$IMAGE_TAG" \
-        HOLYGRAVITY_COMPOSE_FILE="$COMPOSE_FILE" \
+        HOLYCLAUDER_IMAGE="$IMAGE_TAG" \
+        HOLYCLAUDER_COMPOSE_FILE="$COMPOSE_FILE" \
         PUID="$PUID" \
         PGID="$PGID" \
         TTYD_PASSWORD="$TTYD_PASSWORD" \
-        HOLYGRAVITY_SMOKE_PASSWORD="$TTYD_PASSWORD" \
-        HOLYGRAVITY_CPU_MASK="$CPU_MASK" \
-        HOLYGRAVITY_SMOKE_TIMEOUT="$SMOKE_TIMEOUT" \
-        HOLYGRAVITY_SMOKE_PROJECT="$project" \
-        HOLYGRAVITY_INVALID_PROJECT="${project}-invalid" \
-        HOLYGRAVITY_REACH_PROJECT="${project}-reach" \
+        HOLYCLAUDER_SMOKE_PASSWORD="$TTYD_PASSWORD" \
+        HOLYCLAUDER_CPU_MASK="$CPU_MASK" \
+        HOLYCLAUDER_SMOKE_TIMEOUT="$SMOKE_TIMEOUT" \
+        HOLYCLAUDER_SMOKE_PROJECT="$project" \
+        HOLYCLAUDER_INVALID_PROJECT="${project}-invalid" \
+        HOLYCLAUDER_REACH_PROJECT="${project}-reach" \
         bash "$script" 2>&1 | tee "$log"
     status=${PIPESTATUS[0]}
     set -e
@@ -691,7 +691,7 @@ run_all_suites() {
     for script in "${suites[@]}"; do
         [ -f "$REPO_ROOT/tests/$script" ] || die "missing suite: tests/$script"
         name="${script%.sh}"
-        project="holygravity-rv${SUITE_INDEX}-$$-${name}"
+        project="holyclauder-rv${SUITE_INDEX}-$$-${name}"
         PROJECTS_TO_CLEAN+=("$project")
         run_suite "$name" "$REPO_ROOT/tests/$script" "$project"
     done
@@ -706,15 +706,15 @@ gate_compose() {
         TTYD_PASSWORD="$TTYD_PASSWORD" \
         PUID="$PUID" \
         PGID="$PGID" \
-        HOLYGRAVITY_IMAGE="$IMAGE_TAG" \
-        HOLYGRAVITY_TERMINAL_PORT="$GATE_PORT" \
-        HOLYGRAVITY_WORKSPACE="$GATE_WORKSPACE" \
-        HOLYGRAVITY_AGENT_DIR="$GATE_AGENT" \
-        HOLYGRAVITY_TERMINAL_STATE="$GATE_TERMINAL" \
-        HOLYGRAVITY_GH_CONFIG_DIR="$GATE_GH" \
-        HOLYGRAVITY_GLAB_CONFIG_DIR="$GATE_GLAB" \
-        HOLYGRAVITY_BDATA_CONFIG_DIR="$GATE_BDATA" \
-        HOLYGRAVITY_CONTAINER_NAME="$GATE_CONTAINER_NAME" \
+        HOLYCLAUDER_IMAGE="$IMAGE_TAG" \
+        HOLYCLAUDER_TERMINAL_PORT="$GATE_PORT" \
+        HOLYCLAUDER_WORKSPACE="$GATE_WORKSPACE" \
+        HOLYCLAUDER_AGENT_DIR="$GATE_AGENT" \
+        HOLYCLAUDER_TERMINAL_STATE="$GATE_TERMINAL" \
+        HOLYCLAUDER_GH_CONFIG_DIR="$GATE_GH" \
+        HOLYCLAUDER_GLAB_CONFIG_DIR="$GATE_GLAB" \
+        HOLYCLAUDER_BDATA_CONFIG_DIR="$GATE_BDATA" \
+        HOLYCLAUDER_CONTAINER_NAME="$GATE_CONTAINER_NAME" \
         docker compose -p "$GATE_PROJECT" --project-directory "$REPO_ROOT" \
         -f "$COMPOSE_FILE" "$@"
 }
@@ -801,7 +801,7 @@ start_gate_stack() {
         "$GATE_PROJECT" "$GATE_PORT"
     gate_compose up -d --no-build \
         || fail_check "stack.up" "compose up failed"
-    CONTAINER_ID="$(gate_compose ps -q holygravity)"
+    CONTAINER_ID="$(gate_compose ps -q holyclauder)"
     [ -n "$CONTAINER_ID" ] \
         || fail_check "stack.up" "compose did not start a container"
     wait_for_exec
@@ -873,7 +873,7 @@ check_nonempty() {
 check_auth() {
     local base="http://127.0.0.1:${GATE_PORT}"
     local path unauth wrong auth
-    for path in / /shell /agy; do
+    for path in / /shell /claude; do
         unauth="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
             "${base}${path}" || true)"
         [ "$unauth" = "401" ] \
@@ -887,7 +887,7 @@ check_auth() {
         [ "$auth" = "200" ] \
             || fail_check "auth.ok${path}" "returned ${auth}, expected 200"
     done
-    pass_check "auth.endpoints" "/,/shell,/agy: unauth=401 wrong=401 auth=200"
+    pass_check "auth.endpoints" "/,/shell,/claude: unauth=401 wrong=401 auth=200"
 }
 
 check_internal_ports() {
@@ -922,7 +922,7 @@ check_health() {
 }
 
 check_toolchains() {
-    local binaries="agy node npm python3 pip go rustc cargo dotnet flutter dart clang cmake ninja gdb make tsc uv gh glab bdata brightdata rg fd bat fzf tmux psql redis-cli sqlite3 mysql chromium playwright"
+    local binaries="claude node npm python3 pip go rustc cargo dotnet flutter dart clang cmake ninja gdb make tsc uv gh glab bdata brightdata rg fd bat fzf tmux psql redis-cli sqlite3 mysql chromium playwright"
     local missing
     missing="$(gate_exec sh -c "for cmd in ${binaries}; do command -v \"\$cmd\" >/dev/null || printf 'missing:%s\n' \"\$cmd\"; done" | tr -d '\r' || true)"
     if [ -n "$missing" ]; then
@@ -930,11 +930,11 @@ check_toolchains() {
     fi
     pass_check "toolchain.path" "all ${binaries// / } present in the dev PATH"
 
-    agy_expected="$(tc_capture 'cat /usr/local/share/holygravity/agy-version')"
+    agy_expected="$(tc_capture 'cat /usr/local/share/holyclauder/claude-version')"
     if [ -z "$agy_expected" ]; then
-        fail_check "toolchain.agy-version" "missing /usr/local/share/holygravity/agy-version"
+        fail_check "toolchain.claude-version" "missing /usr/local/share/holyclauder/claude-version"
     fi
-    check_contains "toolchain.agy" "$agy_expected" "$(tc_capture 'agy --version')"
+    check_contains "toolchain.claude" "$agy_expected" "$(tc_capture 'claude --version')"
     check_exact "toolchain.node" "v26.14.0" "$(tc_capture 'node --version')"
     check_exact "toolchain.npm" "12.2.3" "$(tc_capture 'npm --version')"
     check_exact "toolchain.python3" "Python 3.14.10" "$(tc_capture 'python3 --version')"
@@ -987,9 +987,9 @@ import json
 import os
 from pathlib import Path
 
-stage = Path("/usr/local/share/holygravity/skills")
-manifest_path = Path("/usr/local/share/holygravity/skills-manifest.json")
-dest = Path("/home/dev/.gemini/config/skills")
+stage = Path("/usr/local/share/holyclauder/skills")
+manifest_path = Path("/usr/local/share/holyclauder/skills-manifest.json")
+dest = Path("/home/dev/.claude/config/skills")
 
 if not manifest_path.is_file():
     raise SystemExit("missing skills manifest")
@@ -1024,15 +1024,15 @@ for name in required:
     if not skill_md.is_file() or not os.access(skill_md, os.R_OK):
         raise SystemExit(f"missing or unreadable skill: {name}")
 
-if not (dest / "using-superpowers" / "references" / "antigravity-tools.md").is_file():
-    raise SystemExit("missing using-superpowers antigravity-tools.md helper")
+if not (dest / "using-superpowers" / "references" / "claude-tools.md").is_file():
+    raise SystemExit("missing using-superpowers claude-tools.md helper")
 if not os.access(dest / "executing-plans" / "scripts" / "task-start", os.X_OK):
     raise SystemExit("executing-plans/scripts/task-start is not executable")
 
 print(f"staged={len(staged)} seeded={len(seeded)} sources={len(manifest['sources'])}")
 PY
-)" || fail_check "agy.skills" "$summary"
-    pass_check "agy.skills" "$summary"
+)" || fail_check "claude.skills" "$summary"
+    pass_check "claude.skills" "$summary"
 }
 
 check_security_compose() {
@@ -1042,7 +1042,7 @@ check_security_compose() {
         TTYD_PASSWORD="$TTYD_PASSWORD" \
         PUID="$PUID" \
         PGID="$PGID" \
-        HOLYGRAVITY_IMAGE="$IMAGE_TAG" \
+        HOLYCLAUDER_IMAGE="$IMAGE_TAG" \
         docker compose --project-directory "$REPO_ROOT" \
         --env-file "$TMP_ROOT/empty.env" -f "$COMPOSE_FILE" config --format json \
         > "$compose_json" \
@@ -1059,16 +1059,16 @@ for path in (sys.argv[1],):
         doc = json.load(handle)
     services = doc.get("services") or {}
     networks = doc.get("networks") or {}
-    hg_net = networks.get("holygravity") or {}
+    hg_net = networks.get("holyclauder") or {}
     if hg_net.get("driver") != "bridge":
-        errors.append(f"{label}: expected bridge network 'holygravity', got {hg_net}")
-    for svc_name in ("holygravity", "pgadmin", "postgres"):
+        errors.append(f"{label}: expected bridge network 'holyclauder', got {hg_net}")
+    for svc_name in ("holyclauder", "pgadmin", "postgres"):
         service = services.get(svc_name)
         if not service:
             errors.append(f"{label}: missing required service '{svc_name}'")
             continue
         ports = service.get("ports") or []
-        if svc_name == "holygravity" and not ports:
+        if svc_name == "holyclauder" and not ports:
             errors.append(f"{label}.{svc_name}: no published ports")
         for port in ports:
             if port.get("host_ip") != "127.0.0.1":
@@ -1160,7 +1160,7 @@ write_persistence_sentinels() {
         set -e
         umask 022
         printf "%s\n" "$1" > /workspace/release-verify-workspace.txt
-        printf "%s\n" "$1" > /home/dev/.gemini/release-verify-agent.txt
+        printf "%s\n" "$1" > /home/dev/.claude/release-verify-agent.txt
         printf "%s\n" "$1" > /home/dev/.local/state/release-verify-terminal.txt
     ' sh "$RUN_ID" || fail_check "persistence.write" "could not write sentinel files"
 
@@ -1186,7 +1186,7 @@ write_persistence_sentinels() {
 capture_persistence_snapshot() {
     PERSIST_WORKSPACE="$(snapshot_file /workspace/release-verify-workspace.txt)" \
         || fail_check "persistence.snapshot" "workspace sentinel unreadable"
-    PERSIST_AGENT="$(snapshot_file /home/dev/.gemini/release-verify-agent.txt)" \
+    PERSIST_AGENT="$(snapshot_file /home/dev/.claude/release-verify-agent.txt)" \
         || fail_check "persistence.snapshot" "agent sentinel unreadable"
     PERSIST_TERMINAL="$(snapshot_file /home/dev/.local/state/release-verify-terminal.txt)" \
         || fail_check "persistence.snapshot" "terminal sentinel unreadable"
@@ -1200,7 +1200,7 @@ verify_persistence_snapshot() {
     actual="$(snapshot_file /workspace/release-verify-workspace.txt)" || actual="unreadable"
     [ "$actual" = "$PERSIST_WORKSPACE" ] \
         || fail_check "persistence.${phase}" "workspace file changed: '$PERSIST_WORKSPACE' -> '$actual'"
-    actual="$(snapshot_file /home/dev/.gemini/release-verify-agent.txt)" || actual="unreadable"
+    actual="$(snapshot_file /home/dev/.claude/release-verify-agent.txt)" || actual="unreadable"
     [ "$actual" = "$PERSIST_AGENT" ] \
         || fail_check "persistence.${phase}" "agent file changed: '$PERSIST_AGENT' -> '$actual'"
     actual="$(snapshot_file /home/dev/.local/state/release-verify-terminal.txt)" || actual="unreadable"
@@ -1221,7 +1221,7 @@ check_persistence() {
     CONTAINER_ID=""
     gate_compose up -d --no-build \
         || fail_check "persistence.down-up" "compose up failed"
-    CONTAINER_ID="$(gate_compose ps -q holygravity)"
+    CONTAINER_ID="$(gate_compose ps -q holyclauder)"
     [ -n "$CONTAINER_ID" ] \
         || fail_check "persistence.down-up" "no container after down/up"
     wait_for_exec
@@ -1229,7 +1229,7 @@ check_persistence() {
 
     gate_compose up -d --no-build --force-recreate \
         || fail_check "persistence.force-recreate" "compose force-recreate failed"
-    CONTAINER_ID="$(gate_compose ps -q holygravity)"
+    CONTAINER_ID="$(gate_compose ps -q holyclauder)"
     [ -n "$CONTAINER_ID" ] \
         || fail_check "persistence.force-recreate" "no container after force-recreate"
     wait_for_exec
@@ -1293,7 +1293,7 @@ check_lifecycle() {
     printf '[release-verify] NOTE: docker kill did not auto-restart (engine treats it as a manual stop); recreating and simulating an in-container crash\n'
     gate_compose up -d --no-build --force-recreate \
         || fail_check "lifecycle.kill" "compose force-recreate before the crash simulation failed"
-    CONTAINER_ID="$(gate_compose ps -q holygravity)"
+    CONTAINER_ID="$(gate_compose ps -q holyclauder)"
     [ -n "$CONTAINER_ID" ] \
         || fail_check "lifecycle.kill" "no container after the crash-simulation recreate"
     wait_for_exec
@@ -1334,13 +1334,13 @@ main() {
     require_cmd git
 
     if [ "$(build_decision)" = "reuse" ] && ! image_exists; then
-        die "image '$IMAGE_TAG' not found and HOLYGRAVITY_SKIP_BUILD=1; refusing to build"
+        die "image '$IMAGE_TAG' not found and HOLYCLAUDER_SKIP_BUILD=1; refusing to build"
     fi
     docker info >/dev/null 2>&1 || die "cannot talk to the Docker daemon"
 
-    TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/holygravity-release.XXXXXX")"
-    GATE_PROJECT="holygravity-release-verify-$$"
-    GATE_CONTAINER_NAME="holygravity-release-verify-$$"
+    TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/holyclauder-release.XXXXXX")"
+    GATE_PROJECT="holyclauder-release-verify-$$"
+    GATE_CONTAINER_NAME="holyclauder-release-verify-$$"
     GATE_WORKSPACE="$TMP_ROOT/workspace"
     GATE_AGENT="$TMP_ROOT/agent"
     GATE_TERMINAL="$TMP_ROOT/terminal"

@@ -1,17 +1,17 @@
 """Streaming ``/preview/<port>/`` HTTP/WebSocket proxy and sibling bridge.
 
-Implements ADR-0002 for the HolyGravity terminal router:
+Implements ADR-0002 for the HolyClauder terminal router:
 
 1. Strict port parsing and validation (rejects invalid syntax, external
    hostnames, reserved ports ``{22, 5432, 7681, 7682, 7683}``, and undiscovered
    ports; redirects ``/preview/<port>`` to ``/preview/<port>/``).
 2. Layered target resolution order:
    a. Active in-container loopback listener (``127.0.0.1`` / ``[::1]``)
-   b. Shared Docker bridge IP (including ``holygravity-preview``)
+   b. Shared Docker bridge IP (including ``holyclauder-preview``)
    c. ``host.docker.internal:<PublicPort>`` with a 500 ms connect timeout
    d. Native-Linux lazy attach of ONLY the sibling web container to the
-      dedicated ``holygravity-preview`` bridge network via Docker Engine API
-      (never attaching ``holygravity`` to ``<app>_default``).
+      dedicated ``holyclauder-preview`` bridge network via Docker Engine API
+      (never attaching ``holyclauder`` to ``<app>_default``).
 3. Streaming HTTP proxying (``web.StreamResponse`` with chunk-by-chunk
    flushing for SSE and streaming SSR), Basic Auth stripping (preserving
    app-level ``Bearer`` / custom ``Authorization`` headers), normalized
@@ -24,7 +24,7 @@ Implements ADR-0002 for the HolyGravity terminal router:
    negotiation (e.g. ``vite-hmr``).
 5. Bounded SPA / HMR root-relative fallback via ``Referer`` first and
    ``hg_preview_port`` cookie second (including ``/`` WebSocket upgrades
-   carrying ``vite-hmr``), without ever hijacking HolyGravity-owned routes.
+   carrying ``vite-hmr``), without ever hijacking HolyClauder-owned routes.
 """
 from __future__ import annotations
 
@@ -90,7 +90,7 @@ from .status import DEFAULT_DOCKER_SOCKET
 LOGGER = logging.getLogger("terminal-router")
 
 PREVIEW_COOKIE_NAME = "hg_preview_port"
-PREVIEW_NETWORK_NAME = "holygravity-preview"
+PREVIEW_NETWORK_NAME = "holyclauder-preview"
 
 # Reserved ports that /preview/<port>/ must always refuse (defense in depth).
 PREVIEW_RESERVED_PORTS = frozenset({22, 5432, 7681, 7682, 7683}) | RESERVED_CORE_PORTS
@@ -340,7 +340,7 @@ def strip_preview_cookie_from_header(cookie_header: str) -> str | None:
 def _should_strip_authorization(
     value: str, expected_credentials: bytes | None
 ) -> bool:
-    """Return True if *value* is HolyGravity's Basic Auth header (never Bearer/custom)."""
+    """Return True if *value* is HolyClauder's Basic Auth header (never Bearer/custom)."""
     if expected_credentials is not None:
         return verify_basic_auth(value, expected_credentials)
     scheme, _, _ = value.lstrip().partition(" ")
@@ -849,7 +849,7 @@ TcpProbe = Callable[[str, int, float], Awaitable[bool]]
 
 
 class PreviewService:
-    """Resolves ``/preview/<port>/`` targets and manages the ``holygravity-preview`` bridge."""
+    """Resolves ``/preview/<port>/`` targets and manages the ``holyclauder-preview`` bridge."""
 
     def __init__(
         self,
@@ -943,17 +943,17 @@ class PreviewService:
         cid = self._self_container_id or _detect_self_container_id()
         for item in (
             cid,
-            (source_env.get("HOLYGRAVITY_CONTAINER_NAME") or "").strip(),
+            (source_env.get("HOLYCLAUDER_CONTAINER_NAME") or "").strip(),
             (source_env.get("HOSTNAME") or "").strip(),
             socket.gethostname().strip(),
-            "holygravity",
+            "holyclauder",
         ):
             if item and item not in candidates:
                 candidates.append(item)
         return candidates
 
     async def _discover_self_networks(self, *, refresh: bool = False) -> dict[str, str]:
-        """Return ``{network_name: network_id}`` for the ``holygravity`` container."""
+        """Return ``{network_name: network_id}`` for the ``holyclauder`` container."""
         if self._self_networks_override is not None:
             return dict(self._self_networks_override)
 
@@ -1005,7 +1005,7 @@ class PreviewService:
         if not isinstance(containers, list):
             return {}
         source_env = os.environ if self._env is None else self._env
-        target_name = (source_env.get("HOLYGRAVITY_CONTAINER_NAME") or "holygravity").strip().lower()
+        target_name = (source_env.get("HOLYCLAUDER_CONTAINER_NAME") or "holyclauder").strip().lower()
         best: dict[str, str] = {}
         for container in containers:
             if not isinstance(container, Mapping):
@@ -1022,7 +1022,7 @@ class PreviewService:
                 for n in raw_names
                 if isinstance(n, str) and n.strip()
             }
-            if compose_service != "holygravity" and target_name not in names:
+            if compose_service != "holyclauder" and target_name not in names:
                 continue
             nets = _extract_networks_from_inspect(container)
             mapped = {name: net_id for name, (net_id, _) in nets.items()}
@@ -1044,7 +1044,7 @@ class PreviewService:
             ]
         else:
             # When self-network inspection is unavailable, only trust an explicit
-            # holygravity-preview network entry already present on the sibling.
+            # holyclauder-preview network entry already present on the sibling.
             shared_names = [
                 net_name
                 for net_name in app.networks
@@ -1054,7 +1054,7 @@ class PreviewService:
         if not shared_names:
             return None
 
-        # Prefer the dedicated holygravity-preview bridge over any other shared net.
+        # Prefer the dedicated holyclauder-preview bridge over any other shared net.
         ordered = sorted(
             shared_names,
             key=lambda name: (
@@ -1071,7 +1071,7 @@ class PreviewService:
     async def _find_preview_network(
         self, session: ClientSession
     ) -> tuple[str, str] | None:
-        """Locate ``(network_name, network_id)`` for ``holygravity-preview``."""
+        """Locate ``(network_name, network_id)`` for ``holyclauder-preview``."""
         self_nets = await self._discover_self_networks(refresh=False)
         for net_name, net_id in self_nets.items():
             if _is_preview_network_name(net_name, self._preview_network):
@@ -1107,7 +1107,7 @@ class PreviewService:
         return None
 
     async def _attach_sibling_to_preview_network(self, app: DetectedApp) -> str:
-        """Lazily attach ONLY *app*'s sibling container to ``holygravity-preview``."""
+        """Lazily attach ONLY *app*'s sibling container to ``holyclauder-preview``."""
         cid = (app.container_id or "").strip()
         if not cid:
             raise PreviewTargetError(
@@ -1116,7 +1116,7 @@ class PreviewService:
             )
         if (app.service or "").strip().lower() in CORE_STACK_SERVICES:
             raise PreviewTargetError(
-                "Refusing to attach core stack service to holygravity-preview",
+                "Refusing to attach core stack service to holyclauder-preview",
                 status=403,
             )
 
@@ -1177,7 +1177,7 @@ class PreviewService:
             ) from exc
 
         nets = _extract_networks_from_inspect(payload)
-        # Match exact network name, network ID, or holygravity-preview suffix.
+        # Match exact network name, network ID, or holyclauder-preview suffix.
         for net_name, (net_id, ip_str) in nets.items():
             if (
                 net_name == preview_net_name
@@ -1200,7 +1200,7 @@ class PreviewService:
           1. In-container loopback (``127.0.0.1`` / ``[::1]``)
           2. Shared bridge IP (``<sibling_ip>:<PrivatePort>``)
           3. ``host.docker.internal:<PublicPort>`` (500 ms connect timeout)
-          4. Native-Linux lazy attach of sibling container to ``holygravity-preview``
+          4. Native-Linux lazy attach of sibling container to ``holyclauder-preview``
         """
         # Step 1: In-container listener
         if app.source == "container":
@@ -1254,7 +1254,7 @@ class PreviewService:
             self._sibling_cache[cache_key] = (target, self._clock())
             return target
 
-        # Step 4: Native-Linux lazy attach to holygravity-preview
+        # Step 4: Native-Linux lazy attach to holyclauder-preview
         lock = self._get_container_lock(app.container_id or f"port:{public_port}")
         async with lock:
             # Re-check cache in case a sibling request just finished attaching.
@@ -1601,7 +1601,7 @@ async def handle_preview_fallback_request(
     expected_credentials: bytes | None = None,
     logger: logging.Logger | None = None,
 ) -> web.StreamResponse | None:
-    """Handle SPA / HMR fallback for non-HolyGravity paths (and root ``vite-hmr`` WS).
+    """Handle SPA / HMR fallback for non-HolyClauder paths (and root ``vite-hmr`` WS).
 
     Returns ``None`` when the route is router-owned (unless it is a root HMR
     WebSocket upgrade) or when no preview context (``Referer`` /

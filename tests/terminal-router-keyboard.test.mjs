@@ -97,9 +97,9 @@ test('every injected script body parses as JavaScript', () => {
 test('the injected control hides the keyboard on fine pointers and persists the choice', () => {
   const html = inject(page);
   assert.match(html, /\(hover: hover\) and \(pointer: fine\)/);
-  assert.match(html, /holygravity\.keyboard/);
-  assert.match(html, /hg-kb-hidden/);
-  assert.match(html, /hg-kb-toggle/);
+  assert.match(html, /holyclauder\.keyboard/);
+  assert.match(html, /hc-kb-hidden/);
+  assert.match(html, /hc-kb-toggle/);
   assert.match(html, /dispatchEvent\(new Event\("resize"\)\)/);
   assert.match(html, /try \{ stored = localStorage\.getItem\(KEY\); \} catch \(e\) \{\}/);
   assert.match(html, /try \{ localStorage\.setItem\(KEY, hidden \? "hidden" : "shown"\); \} catch \(e\) \{\}/);
@@ -109,7 +109,7 @@ test('style lands in head and the control lands before body close', () => {
   const html = inject(page);
   const style = html.indexOf('<style>');
   const head = html.indexOf('</head>');
-  const control = html.indexOf('class="hg-kb-toggle"');
+  const control = html.indexOf('class="hc-kb-toggle"');
   const body = html.indexOf('</body>');
   assert.ok(style >= 0 && style < head, 'style must be inside head');
   assert.ok(control > head && control < body, 'control must be inside body');
@@ -120,13 +120,13 @@ test('injection is idempotent', () => {
   const once = inject(page);
   const twice = inject(once);
   assert.equal(twice, once);
-  assert.equal(twice.match(/class="hg-kb-toggle"/g).length, 1);
-  assert.equal(twice.match(/class="keyboard hg-th-keyboard"/g).length, 1);
+  assert.equal(twice.match(/class="hc-kb-toggle"/g).length, 1);
+  assert.equal(twice.match(/class="keyboard hc-th-keyboard"/g).length, 1);
 });
 
 test('documents without head or body anchors still get one control', () => {
   const html = inject('<div>only</div>');
-  assert.equal(html.match(/class="hg-kb-toggle"/g).length, 1);
+  assert.equal(html.match(/class="hc-kb-toggle"/g).length, 1);
   assert.ok(html.startsWith('<script>'));
   assert.ok(html.includes('<style>'));
   assert.ok(html.includes('<div>only</div>'));
@@ -147,7 +147,7 @@ test('gzip-encoded html is decoded, injected, and flagged for header removal', (
   );
   const result = rewrite(gzipped, 'text/html; charset=utf-8', 'gzip');
   assert.equal(result.removed, true);
-  assert.match(result.body.toString('utf8'), /hg-kb-toggle/);
+  assert.match(result.body.toString('utf8'), /hc-kb-toggle/);
 });
 
 test('unknown content encodings pass through untouched', () => {
@@ -156,7 +156,7 @@ test('unknown content encodings pass through untouched', () => {
 });
 
 test('the index response is rewritten for both endpoints and query strings', () => {
-  for (const target of ['/shell/', '/agy/', '/shell/?arg=x']) {
+  for (const target of ['/shell/', '/claude/', '/shell/?arg=x']) {
     const result = rewriteResponse(
       'GET',
       target,
@@ -164,7 +164,7 @@ test('the index response is rewritten for both endpoints and query strings', () 
       'text/html; charset=utf-8',
       '',
     );
-    assert.match(result.body.toString('utf8'), /class="hg-kb-toggle"/);
+    assert.match(result.body.toString('utf8'), /class="hc-kb-toggle"/);
     assert.equal(result.removed, false);
   }
 });
@@ -185,14 +185,14 @@ test('gzip-encoded index responses drop the encoding header', () => {
     'gzip',
   );
   assert.equal(result.removed, true);
-  assert.match(result.body.toString('utf8'), /hg-kb-toggle/);
+  assert.match(result.body.toString('utf8'), /hc-kb-toggle/);
 });
 
 test('non-index html (ttyd 404) and HEAD responses pass through untouched', () => {
   const notFound = '<html><body>404 not found</body></html>';
   for (const [method, target] of [
     ['GET', '/shell/nope'],
-    ['GET', '/agy/nope'],
+    ['GET', '/claude/nope'],
     ['HEAD', '/shell/'],
   ]) {
     const result = rewriteResponse(
@@ -238,7 +238,7 @@ test('the image ships the helper next to the router', () => {
 
 test('the Thai keyboard ships the full Kedmanee layout', () => {
   const html = inject(page);
-  const start = html.indexOf('class="keyboard hg-th-keyboard"');
+  const start = html.indexOf('class="keyboard hc-th-keyboard"');
   assert.ok(start >= 0, 'Thai keyboard container missing');
   const block = html.slice(start, html.indexOf('</script>', start));
   assert.equal((block.match(/<div class="kb-row">/g) || []).length, 5);
@@ -303,10 +303,10 @@ test('the Thai keyboard ships the full Kedmanee layout', () => {
 test('the Thai keyboard is hidden until Thai mode is active', () => {
   const html = inject(page);
   for (const rule of [
-    '.hg-th-keyboard{display:none',
-    'html.hg-th-active:not(.hg-kb-hidden) .hg-th-keyboard{display:flex}',
-    'html.hg-th-active .keyboard:not(.hg-th-keyboard){display:none!important}',
-    '.hg-th-keyboard .kb-key{font-size:15px}',
+    '.hc-th-keyboard{display:none',
+    'html.hc-th-active:not(.hc-kb-hidden) .hc-th-keyboard{display:flex}',
+    'html.hc-th-active .keyboard:not(.hc-th-keyboard){display:none!important}',
+    '.hc-th-keyboard .kb-key{font-size:15px}',
   ]) {
     assert.ok(html.includes(rule), `style missing: ${rule}`);
   }
@@ -314,18 +314,18 @@ test('the Thai keyboard is hidden until Thai mode is active', () => {
 
 test('the keyboard layout toggle persists independently of the UI language', () => {
   const html = inject(page);
-  assert.match(html, /class="hg-kb-lang"/);
-  assert.ok(html.includes('holygravity.keyboard.lang'));
+  assert.match(html, /class="hc-kb-lang"/);
+  assert.ok(html.includes('holyclauder.keyboard.lang'));
   assert.ok(html.includes('try { storedLang = localStorage.getItem(LANG_KEY); } catch (e) {}'));
   assert.ok(html.includes('try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}'));
-  assert.ok(html.includes('root.classList.toggle("hg-th-active", lang === "th")'));
+  assert.ok(html.includes('root.classList.toggle("hc-th-active", lang === "th")'));
   assert.ok(html.includes('lang = lang === "th" ? "en" : "th"'));
   // The keyboard no longer rewrites the shared interface language key.
   assert.ok(!html.includes('localStorage.setItem(UI_LANG_KEY'));
   // The three-way language selector and theme selector share the bar.
-  assert.ok(html.includes('data-hg-lang-select'));
-  assert.ok(html.includes('data-hg-theme-select'));
-  assert.ok(html.includes('data-hg-theme-pref'));
+  assert.ok(html.includes('data-hc-lang-select'));
+  assert.ok(html.includes('data-hc-theme-select'));
+  assert.ok(html.includes('data-hc-theme-pref'));
 });
 
 test('Thai keys use the exposed xterm input path and refit', () => {
@@ -355,7 +355,7 @@ test('shift, backspace repeat, and language switch reset correctly', () => {
 test('terminal pages inject the 40px Mission Control Strip with top-bar controls and terminal offset', () => {
   for (const [target, activeTab] of [
     ['/shell/', 'shell'],
-    ['/agy/', 'agy'],
+    ['/claude/', 'claude'],
   ]) {
     const result = rewriteResponse(
       'GET',
@@ -365,31 +365,31 @@ test('terminal pages inject the 40px Mission Control Strip with top-bar controls
       '',
     );
     const html = result.body.toString('utf8');
-    assert.ok(html.includes('class="hg-mc-bar"'), `${target} missing Mission Control Strip`);
+    assert.ok(html.includes('class="hc-mc-bar"'), `${target} missing Mission Control Strip`);
     assert.ok(
-      html.includes(`data-hg-active="${activeTab}"`),
+      html.includes(`data-hc-active="${activeTab}"`),
       `${target} missing active tab marker ${activeTab}`,
     );
     assert.ok(
-      html.includes(`class="hg-mc-tab active" href="/${activeTab}" data-hg-nav="${activeTab}" aria-current="page"`),
+      html.includes(`class="hc-mc-tab active" href="/${activeTab}" data-hc-nav="${activeTab}" aria-current="page"`),
       `${target} active tab link missing aria-current`,
     );
     // All 6 navigation routes present, Database opens in a new tab.
-    for (const href of ['href="/"', 'href="/agy"', 'href="/studio"', 'href="/files"', 'href="/shell"']) {
+    for (const href of ['href="/"', 'href="/claude"', 'href="/studio"', 'href="/files"', 'href="/shell"']) {
       assert.ok(html.includes(href), `${target} missing nav link ${href}`);
     }
     assert.match(html, /href="\/database"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/);
-    // Controls live inside the top bar (.hg-mc-right) rather than floating over terminal text.
-    const barStart = html.indexOf('<header class="hg-mc-bar"');
+    // Controls live inside the top bar (.hc-mc-right) rather than floating over terminal text.
+    const barStart = html.indexOf('<header class="hc-mc-bar"');
     const barEnd = html.indexOf('</header>', barStart);
     const barHtml = html.slice(barStart, barEnd);
-    assert.ok(barHtml.includes('class="hg-kb-toggle"'), 'keyboard toggle must sit inside top bar');
-    assert.ok(barHtml.includes('class="hg-kb-lang"'), 'keyboard layout toggle must sit inside top bar');
-    assert.ok(barHtml.includes('data-hg-lang-select'), 'language select must sit inside top bar');
-    assert.ok(barHtml.includes('data-hg-theme-select'), 'theme select must sit inside top bar');
-    assert.ok(barHtml.includes('data-hg-settings-toggle'), 'settings toggle must sit inside top bar');
-    assert.ok(barHtml.includes('data-hg-settings-panel'), 'settings panel must sit inside top bar');
-    assert.ok(barHtml.includes('data-hg-slot="bar-actions"'), 'bar action slot missing');
+    assert.ok(barHtml.includes('class="hc-kb-toggle"'), 'keyboard toggle must sit inside top bar');
+    assert.ok(barHtml.includes('class="hc-kb-lang"'), 'keyboard layout toggle must sit inside top bar');
+    assert.ok(barHtml.includes('data-hc-lang-select'), 'language select must sit inside top bar');
+    assert.ok(barHtml.includes('data-hc-theme-select'), 'theme select must sit inside top bar');
+    assert.ok(barHtml.includes('data-hc-settings-toggle'), 'settings toggle must sit inside top bar');
+    assert.ok(barHtml.includes('data-hc-settings-panel'), 'settings panel must sit inside top bar');
+    assert.ok(barHtml.includes('data-hc-slot="bar-actions"'), 'bar action slot missing');
     // Terminal container is offset by 40px below the Mission Control Strip.
     assert.ok(html.includes('#terminal-container{'), 'terminal container offset CSS missing');
     assert.ok(html.includes('top:calc(40px + env(safe-area-inset-top,0px))!important'));

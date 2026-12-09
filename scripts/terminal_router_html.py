@@ -1,8 +1,8 @@
-"""HTML rewriting for the HolyGravity terminal frontend.
+"""HTML rewriting for the HolyClauder terminal frontend.
 
 Injects the shared 40px Mission Control Strip, unified EN/TH language toggle,
 on-screen keyboard toggle, and Thai Kedmanee keyboard panel into ttyd-mobile's
-/shell/ and /agy/ HTML responses. Intentionally dependency-free (stdlib only)
+/shell/ and /claude/ HTML responses. Intentionally dependency-free (stdlib only)
 so it can be unit tested without aiohttp.
 """
 from __future__ import annotations
@@ -10,105 +10,105 @@ from __future__ import annotations
 import gzip
 from html import escape
 
-from holygravity_router.chrome import (
+from holyclauder_router.chrome import (
     MISSION_CONTROL_MARKER,
     mission_control_css,
     render_i18n_script,
     render_mission_control_bar,
     render_theme_bootstrap_script,
 )
-from holygravity_router.i18n import UI_LANG_STORAGE_KEY, translate
+from holyclauder_router.i18n import UI_LANG_STORAGE_KEY, translate
 
-KEYBOARD_TOGGLE_MARKER = "hg-kb-toggle"
+KEYBOARD_TOGGLE_MARKER = "hc-kb-toggle"
 
-THAI_KEYBOARD_MARKER = "hg-th-keyboard"
+THAI_KEYBOARD_MARKER = "hc-th-keyboard"
 
-UPLOAD_MARKER = "hg-upload-trigger"
+UPLOAD_MARKER = "hc-upload-trigger"
 
 _KEYBOARD_STYLE_RULES = (
-    "html.hg-kb-hidden .keyboard{display:none!important}"
-    ".hg-th-keyboard{display:none;gap:4px;padding:4px;padding-bottom:calc(4px + env(safe-area-inset-bottom,0px))}"
-    "html.hg-th-active:not(.hg-kb-hidden) .hg-th-keyboard{display:flex}"
-    "html.hg-th-active .keyboard:not(.hg-th-keyboard){display:none!important}"
-    ".hg-th-keyboard .kb-row{gap:4px}"
-    ".hg-th-keyboard .kb-key{font-size:15px}"
+    "html.hc-kb-hidden .keyboard{display:none!important}"
+    ".hc-th-keyboard{display:none;gap:4px;padding:4px;padding-bottom:calc(4px + env(safe-area-inset-bottom,0px))}"
+    "html.hc-th-active:not(.hc-kb-hidden) .hc-th-keyboard{display:flex}"
+    "html.hc-th-active .keyboard:not(.hc-th-keyboard){display:none!important}"
+    ".hc-th-keyboard .kb-row{gap:4px}"
+    ".hc-th-keyboard .kb-key{font-size:15px}"
 )
 
 # Theme overrides for ttyd's own frontend (page background, xterm viewport,
 # and the on-screen keyboard), which is styled outside the router's CSS.
 _TERMINAL_THEME_STYLE_RULES = (
-    "html[data-hg-theme='light']{background:var(--term-bg);color:var(--term-fg)}"
-    "html[data-hg-theme='light'] body{background:var(--term-bg);color:var(--term-fg)}"
-    "html[data-hg-theme='light'] #terminal-container{background:var(--term-bg)}"
-    "html[data-hg-theme='light'] .xterm .xterm-viewport{background-color:var(--term-bg)!important}"
-    "html[data-hg-theme='light'] .xterm .composition-view{background:var(--term-bg);color:var(--term-fg)}"
-    "html[data-hg-theme='light'] .keyboard{background:var(--kb-bg)}"
-    "html[data-hg-theme='light'] .keyboard .kb-key{background:var(--kb-key-bg);color:var(--kb-key-text)}"
-    "html[data-hg-theme='light'] .keyboard .kb-key:active{background:var(--kb-key-active)}"
-    "html[data-hg-theme='light'] .keyboard .kb-key.active{background:var(--kb-accent);color:#fff}"
-    "html[data-hg-theme='light'] .keyboard .kb-key.kb-enter{background:var(--kb-enter);color:#fff}"
+    "html[data-hc-theme='light']{background:var(--term-bg);color:var(--term-fg)}"
+    "html[data-hc-theme='light'] body{background:var(--term-bg);color:var(--term-fg)}"
+    "html[data-hc-theme='light'] #terminal-container{background:var(--term-bg)}"
+    "html[data-hc-theme='light'] .xterm .xterm-viewport{background-color:var(--term-bg)!important}"
+    "html[data-hc-theme='light'] .xterm .composition-view{background:var(--term-bg);color:var(--term-fg)}"
+    "html[data-hc-theme='light'] .keyboard{background:var(--kb-bg)}"
+    "html[data-hc-theme='light'] .keyboard .kb-key{background:var(--kb-key-bg);color:var(--kb-key-text)}"
+    "html[data-hc-theme='light'] .keyboard .kb-key:active{background:var(--kb-key-active)}"
+    "html[data-hc-theme='light'] .keyboard .kb-key.active{background:var(--kb-accent);color:#fff}"
+    "html[data-hc-theme='light'] .keyboard .kb-key.kb-enter{background:var(--kb-enter);color:#fff}"
 )
 
 _UPLOAD_STYLE_RULES = (
-    ".hg-upload-trigger{width:34px;padding:0;font-size:15px;font-weight:400}"
-    ".hg-upload-input{"
+    ".hc-upload-trigger{width:34px;padding:0;font-size:15px;font-weight:400}"
+    ".hc-upload-input{"
     "position:fixed;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;"
     "clip:rect(0,0,0,0);white-space:nowrap;border:0;opacity:0;pointer-events:none"
     "}"
-    ".hg-drop-overlay{"
+    ".hc-drop-overlay{"
     "position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;"
     "background:var(--overlay-bg);border:2px dashed var(--accent);pointer-events:none;"
     "color:var(--text);font-family:var(--font)"
     "}"
-    ".hg-drop-overlay.is-visible{display:flex}"
-    ".hg-drop-card{"
+    ".hc-drop-overlay.is-visible{display:flex}"
+    ".hc-drop-card{"
     "pointer-events:none;background:var(--overlay-card);border:1px solid var(--overlay-card-border);border-radius:12px;"
     "padding:20px 26px;text-align:center;max-width:min(90vw,420px);box-shadow:var(--shadow)"
     "}"
-    ".hg-drop-icon{font-size:28px;margin-bottom:8px}"
-    ".hg-drop-title{font-size:16px;font-weight:600;margin-bottom:4px;color:var(--text-strong)}"
-    ".hg-drop-hint{font-size:12px;color:var(--muted);line-height:1.4}"
-    ".hg-toast-region{"
+    ".hc-drop-icon{font-size:28px;margin-bottom:8px}"
+    ".hc-drop-title{font-size:16px;font-weight:600;margin-bottom:4px;color:var(--text-strong)}"
+    ".hc-drop-hint{font-size:12px;color:var(--muted);line-height:1.4}"
+    ".hc-toast-region{"
     "position:fixed;top:calc(48px + env(safe-area-inset-top,0px));right:10px;z-index:90;"
     "display:flex;flex-direction:column;gap:8px;max-width:min(92vw,360px);pointer-events:none;"
     "font-family:var(--font)"
     "}"
-    ".hg-toast{"
+    ".hc-toast{"
     "pointer-events:auto;background:var(--toast-bg);border:1px solid var(--toast-border);border-radius:10px;"
     "padding:10px 12px;color:var(--text);box-shadow:var(--shadow);"
     "display:flex;flex-direction:column;gap:6px"
     "}"
-    ".hg-toast.is-error{border-color:var(--toast-err-border);background:var(--toast-err-bg)}"
-    ".hg-toast-head{display:flex;align-items:center;justify-content:space-between;gap:8px}"
-    ".hg-toast-status{font-size:12px;font-weight:600;color:var(--toast-status)}"
-    ".hg-toast.is-error .hg-toast-status{color:var(--toast-err-status)}"
-    ".hg-toast-close{"
+    ".hc-toast.is-error{border-color:var(--toast-err-border);background:var(--toast-err-bg)}"
+    ".hc-toast-head{display:flex;align-items:center;justify-content:space-between;gap:8px}"
+    ".hc-toast-status{font-size:12px;font-weight:600;color:var(--toast-status)}"
+    ".hc-toast.is-error .hc-toast-status{color:var(--toast-err-status)}"
+    ".hc-toast-close{"
     "background:transparent;border:0;color:var(--muted);cursor:pointer;font-size:16px;line-height:1;"
     "padding:0 4px;border-radius:4px"
     "}"
-    ".hg-toast-close:hover{color:var(--text-strong);background:var(--active)}"
-    ".hg-toast-name{font-size:13px;font-weight:600;color:var(--text-strong);word-break:break-word}"
-    ".hg-toast-path{"
+    ".hc-toast-close:hover{color:var(--text-strong);background:var(--active)}"
+    ".hc-toast-name{font-size:13px;font-weight:600;color:var(--text-strong);word-break:break-word}"
+    ".hc-toast-path{"
     "font-family:var(--mono);font-size:11px;"
     "color:var(--muted);background:var(--toast-path-bg);border:1px solid var(--toast-path-border);border-radius:6px;"
     "padding:4px 6px;word-break:break-all;user-select:text;-webkit-user-select:text"
     "}"
-    ".hg-toast-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}"
-    ".hg-toast-btn{"
+    ".hc-toast-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}"
+    ".hc-toast-btn{"
     "height:26px;padding:0 9px;border-radius:6px;border:1px solid var(--border);background:var(--surface-2);"
     "color:var(--text);font:inherit;font-size:12px;font-weight:600;cursor:pointer;"
     "touch-action:manipulation;-webkit-tap-highlight-color:transparent"
     "}"
-    ".hg-toast-btn:hover{border-color:var(--accent);background:var(--active)}"
-    ".hg-toast-btn-primary{border-color:var(--accent);background:var(--accent-2);color:#fff}"
-    ".hg-toast-btn-primary:hover{background:var(--accent)}"
+    ".hc-toast-btn:hover{border-color:var(--accent);background:var(--active)}"
+    ".hc-toast-btn-primary{border-color:var(--accent);background:var(--accent-2);color:#fff}"
+    ".hc-toast-btn-primary:hover{background:var(--accent)}"
 )
 
 _KEYBOARD_SCRIPT = (
     "<script>\n"
     "(function () {\n"
-    '  var KEY = "holygravity.keyboard";\n'
-    '  var LANG_KEY = "holygravity.keyboard.lang";\n'
+    '  var KEY = "holyclauder.keyboard";\n'
+    '  var LANG_KEY = "holyclauder.keyboard.lang";\n'
     '  var UI_LANG_KEY = "' + UI_LANG_STORAGE_KEY + '";\n'
     "  var root = document.documentElement;\n"
     "  var isEmbedded = false;\n"
@@ -118,7 +118,7 @@ _KEYBOARD_SCRIPT = (
     "      isEmbedded = true;\n"
     "    }\n"
     "  } catch (e) {}\n"
-    '  if (isEmbedded && root && root.classList) root.classList.add("hg-embed-mode");\n'
+    '  if (isEmbedded && root && root.classList) root.classList.add("hc-embed-mode");\n'
     "  var stored = null;\n"
     "  try { stored = localStorage.getItem(KEY); } catch (e) {}\n"
     '  var fine = !!(window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches);\n'
@@ -133,9 +133,9 @@ _KEYBOARD_SCRIPT = (
     "  }\n"
     '  var lang = storedLang === "th" ? "th" : "en";\n'
     "  var shift = false;\n"
-    '  var button = document.querySelector(".hg-kb-toggle");\n'
-    '  var langButton = document.querySelector(".hg-kb-lang");\n'
-    '  var thai = document.querySelector(".hg-th-keyboard");\n'
+    '  var button = document.querySelector(".hc-kb-toggle");\n'
+    '  var langButton = document.querySelector(".hc-kb-lang");\n'
+    '  var thai = document.querySelector(".hc-th-keyboard");\n'
     '  var container = document.getElementById("terminal-container");\n'
     "  if (thai && container && thai.parentNode !== container) container.appendChild(thai);\n"
     "\n"
@@ -149,8 +149,8 @@ _KEYBOARD_SCRIPT = (
     "    term.input(text);\n"
     "  }\n"
     "  function i18nText(key, fallback) {\n"
-    '    if (window.HolyGravityI18n && typeof window.HolyGravityI18n.t === "function") {\n'
-    "      return window.HolyGravityI18n.t(key);\n"
+    '    if (window.HolyClauderI18n && typeof window.HolyClauderI18n.t === "function") {\n'
+    "      return window.HolyClauderI18n.t(key);\n"
     "    }\n"
     "    return fallback;\n"
     "  }\n"
@@ -170,7 +170,7 @@ _KEYBOARD_SCRIPT = (
     '    if (shiftKey) shiftKey.classList.toggle("active", shift);\n'
     "  }\n"
     "  function applyLang(skipPersist) {\n"
-    '    root.classList.toggle("hg-th-active", lang === "th");\n'
+    '    root.classList.toggle("hc-th-active", lang === "th");\n'
     '    if (thai) thai.setAttribute("aria-hidden", lang === "th" ? "false" : "true");\n'
     "    if (langButton) {\n"
     '      var target = lang === "th" ? "en" : "th";\n'
@@ -187,7 +187,7 @@ _KEYBOARD_SCRIPT = (
     "    refit();\n"
     "  }\n"
     "  function apply() {\n"
-    '    root.classList.toggle("hg-kb-hidden", hidden);\n'
+    '    root.classList.toggle("hc-kb-hidden", hidden);\n'
     "    if (button) {\n"
     '      button.setAttribute("aria-pressed", String(!hidden));\n'
     "      updateToggleTitle();\n"
@@ -275,25 +275,25 @@ _UPLOAD_SCRIPT = (
     '    "image/svg+xml": 1, "video/mp4": 1, "video/quicktime": 1,\n'
     '    "video/webm": 1, "video/x-msvideo": 1\n'
     "  };\n"
-    '  var input = document.getElementById("hg-upload-input");\n'
-    '  var trigger = document.querySelector(".hg-upload-trigger");\n'
-    '  var overlay = document.getElementById("hg-drop-overlay");\n'
-    '  var toastRegion = document.getElementById("hg-toast-region");\n'
+    '  var input = document.getElementById("hc-upload-input");\n'
+    '  var trigger = document.querySelector(".hc-upload-trigger");\n'
+    '  var overlay = document.getElementById("hc-drop-overlay");\n'
+    '  var toastRegion = document.getElementById("hc-toast-region");\n'
     "  var dragDepth = 0;\n"
     "\n"
     "  function i18nText(key, fallback) {\n"
-    '    if (window.HolyGravityI18n && typeof window.HolyGravityI18n.t === "function") {\n'
-    "      return window.HolyGravityI18n.t(key);\n"
+    '    if (window.HolyClauderI18n && typeof window.HolyClauderI18n.t === "function") {\n'
+    "      return window.HolyClauderI18n.t(key);\n"
     "    }\n"
     "    return fallback;\n"
     "  }\n"
     "  function detectMode() {\n"
-    '    var bar = document.querySelector(".hg-mc-bar");\n'
-    '    var active = bar ? bar.getAttribute("data-hg-active") : "";\n'
-    '    if (active === "shell" || active === "agy") return active;\n'
+    '    var bar = document.querySelector(".hc-mc-bar");\n'
+    '    var active = bar ? bar.getAttribute("data-hc-active") : "";\n'
+    '    if (active === "shell" || active === "claude") return active;\n'
     '    var p = (window.location && window.location.pathname) || "";\n'
     '    if (/^\\/shell(\\/|$)/.test(p)) return "shell";\n'
-    '    return "agy";\n'
+    '    return "claude";\n'
     "  }\n"
     "  function isMediaFile(item) {\n"
     '    if (item && typeof item.is_media === "boolean") return item.is_media;\n'
@@ -404,17 +404,17 @@ _UPLOAD_SCRIPT = (
     "  function createToastShell(statusKey, statusFallback, isError) {\n"
     "    if (!toastRegion) return null;\n"
     '    var toast = document.createElement("div");\n'
-    '    toast.className = isError ? "hg-toast is-error" : "hg-toast";\n'
+    '    toast.className = isError ? "hc-toast is-error" : "hc-toast";\n'
     '    var head = document.createElement("div");\n'
-    '    head.className = "hg-toast-head";\n'
+    '    head.className = "hc-toast-head";\n'
     '    var statusEl = document.createElement("span");\n'
-    '    statusEl.className = "hg-toast-status";\n'
+    '    statusEl.className = "hc-toast-status";\n'
     '    statusEl.setAttribute("data-i18n", statusKey);\n'
     "    statusEl.textContent = i18nText(statusKey, statusFallback);\n"
     '    var closeBtn = document.createElement("button");\n'
     '    closeBtn.setAttribute("type", "button");\n'
-    '    closeBtn.className = "hg-toast-close";\n'
-    '    closeBtn.setAttribute("data-hg-toast-action", "close");\n'
+    '    closeBtn.className = "hc-toast-close";\n'
+    '    closeBtn.setAttribute("data-hc-toast-action", "close");\n'
     '    closeBtn.setAttribute("data-i18n-aria-label", "upload.dismiss");\n'
     '    closeBtn.setAttribute("aria-label", i18nText("upload.dismiss", "Dismiss"));\n'
     '    closeBtn.textContent = "×";\n'
@@ -443,7 +443,7 @@ _UPLOAD_SCRIPT = (
     "    if (!shell) return null;\n"
     "    if (count > 1) {\n"
     '      var detail = document.createElement("div");\n'
-    '      detail.className = "hg-toast-name";\n'
+    '      detail.className = "hc-toast-name";\n'
     '      detail.textContent = count + " files";\n'
     "      shell.el.appendChild(detail);\n"
     "    }\n"
@@ -454,7 +454,7 @@ _UPLOAD_SCRIPT = (
     "    if (!shell) return;\n"
     "    if (detailText) {\n"
     '      var detail = document.createElement("div");\n'
-    '      detail.className = "hg-toast-name";\n'
+    '      detail.className = "hc-toast-name";\n'
     "      detail.textContent = detailText;\n"
     "      shell.el.appendChild(detail);\n"
     "    }\n"
@@ -462,25 +462,25 @@ _UPLOAD_SCRIPT = (
     "  }\n"
     "  function showFileToast(item, mode) {\n"
     '    var statusKey = mode === "shell" ? "upload.uploadedShell" : (isMediaFile(item) ? "upload.uploadedMedia" : "upload.uploadedFile");\n'
-    '    var statusFallback = mode === "shell" ? "Saved to /workspace/.uploads/" : (isMediaFile(item) ? "Attached to agy" : "Inserted path");\n'
+    '    var statusFallback = mode === "shell" ? "Saved to /workspace/.uploads/" : (isMediaFile(item) ? "Attached to claude" : "Inserted path");\n'
     "    var shell = createToastShell(statusKey, statusFallback, false);\n"
     "    if (!shell) return;\n"
     '    var displayName = String((item && (item.original_name || item.name)) || "");\n'
     '    var absPath = String((item && item.path) || "");\n'
-    '    shell.el.setAttribute("data-hg-toast-path", absPath);\n'
-    '    shell.el.setAttribute("data-hg-toast-name", displayName);\n'
+    '    shell.el.setAttribute("data-hc-toast-path", absPath);\n'
+    '    shell.el.setAttribute("data-hc-toast-name", displayName);\n'
     '    var nameEl = document.createElement("div");\n'
-    '    nameEl.className = "hg-toast-name";\n'
+    '    nameEl.className = "hc-toast-name";\n'
     "    nameEl.textContent = displayName || absPath;\n"
     '    var pathEl = document.createElement("div");\n'
-    '    pathEl.className = "hg-toast-path";\n'
+    '    pathEl.className = "hc-toast-path";\n'
     "    pathEl.textContent = absPath;\n"
     '    var actions = document.createElement("div");\n'
-    '    actions.className = "hg-toast-actions";\n'
+    '    actions.className = "hc-toast-actions";\n'
     '    var copyBtn = document.createElement("button");\n'
     '    copyBtn.setAttribute("type", "button");\n'
-    '    copyBtn.className = "hg-toast-btn";\n'
-    '    copyBtn.setAttribute("data-hg-toast-action", "copy");\n'
+    '    copyBtn.className = "hc-toast-btn";\n'
+    '    copyBtn.setAttribute("data-hc-toast-action", "copy");\n'
     '    copyBtn.setAttribute("data-i18n", "upload.copyPath");\n'
     '    copyBtn.textContent = i18nText("upload.copyPath", "Copy path");\n'
     '    copyBtn.addEventListener("click", function () {\n'
@@ -492,8 +492,8 @@ _UPLOAD_SCRIPT = (
     "    });\n"
     '    var reinsertBtn = document.createElement("button");\n'
     '    reinsertBtn.setAttribute("type", "button");\n'
-    '    reinsertBtn.className = "hg-toast-btn hg-toast-btn-primary";\n'
-    '    reinsertBtn.setAttribute("data-hg-toast-action", "reinsert");\n'
+    '    reinsertBtn.className = "hc-toast-btn hc-toast-btn-primary";\n'
+    '    reinsertBtn.setAttribute("data-hc-toast-action", "reinsert");\n'
     '    reinsertBtn.setAttribute("data-i18n", "upload.reinsert");\n'
     '    reinsertBtn.textContent = i18nText("upload.reinsert", "Re-insert");\n'
     '    reinsertBtn.addEventListener("click", function () {\n'
@@ -576,7 +576,7 @@ _UPLOAD_SCRIPT = (
     "      return;\n"
     "    }\n"
     "    var mode = detectMode();\n"
-    '    var endpoint = mode === "shell" ? "/shell/upload" : "/agy/upload";\n'
+    '    var endpoint = mode === "shell" ? "/shell/upload" : "/claude/upload";\n'
     "    var formData = new window.FormData();\n"
     "    for (var k = 0; k < files.length; k++) {\n"
     "      if (files[k].name) {\n"
@@ -589,7 +589,7 @@ _UPLOAD_SCRIPT = (
     "    window.fetch(endpoint, {\n"
     '      method: "POST",\n'
     '      credentials: "same-origin",\n'
-    '      headers: { "X-Requested-With": "holygravity" },\n'
+    '      headers: { "X-Requested-With": "holyclauder" },\n'
     "      body: formData\n"
     "    }).then(function (resp) {\n"
     "      if (progress) progress.dismiss();\n"
@@ -732,7 +732,7 @@ def thai_keyboard_html() -> str:
         _THAI_CONTROL_ROW,
     ]
     return (
-        '<div class="keyboard hg-th-keyboard" aria-label="Thai keyboard" '
+        '<div class="keyboard hc-th-keyboard" aria-label="Thai keyboard" '
         'aria-hidden="true">' + "".join(rows) + "</div>"
     )
 
@@ -740,11 +740,11 @@ def thai_keyboard_html() -> str:
 def _upload_bar_action_html() -> str:
     upload_title = escape(translate("nav.uploadTitle"), quote=True)
     return (
-        f'<label class="hg-mc-tool {UPLOAD_MARKER}" for="hg-upload-input" '
+        f'<label class="hc-mc-tool {UPLOAD_MARKER}" for="hc-upload-input" '
         f'title="{upload_title}" data-i18n-title="nav.uploadTitle" '
         f'aria-label="{upload_title}" data-i18n-aria-label="nav.uploadTitle" '
         f'tabindex="0" role="button"><span aria-hidden="true">📎</span></label>'
-        f'<input id="hg-upload-input" class="hg-upload-input" type="file" '
+        f'<input id="hc-upload-input" class="hc-upload-input" type="file" '
         f'multiple tabindex="-1" aria-hidden="true">'
     )
 
@@ -756,14 +756,14 @@ def _upload_overlay_and_toast_html(active_tab: str = "") -> str:
     )
     drop_hint = escape(translate(hint_key))
     return (
-        '<div class="hg-drop-overlay" id="hg-drop-overlay" aria-hidden="true">'
-        '<div class="hg-drop-card">'
-        '<div class="hg-drop-icon" aria-hidden="true">📎</div>'
-        f'<div class="hg-drop-title" data-i18n="upload.dropTitle">{drop_title}</div>'
-        f'<div class="hg-drop-hint" data-i18n="{hint_key}">{drop_hint}</div>'
+        '<div class="hc-drop-overlay" id="hc-drop-overlay" aria-hidden="true">'
+        '<div class="hc-drop-card">'
+        '<div class="hc-drop-icon" aria-hidden="true">📎</div>'
+        f'<div class="hc-drop-title" data-i18n="upload.dropTitle">{drop_title}</div>'
+        f'<div class="hc-drop-hint" data-i18n="{hint_key}">{drop_hint}</div>'
         "</div>"
         "</div>"
-        '<div class="hg-toast-region" id="hg-toast-region" '
+        '<div class="hc-toast-region" id="hc-toast-region" '
         'role="status" aria-live="polite"></div>'
     )
 
@@ -868,7 +868,7 @@ def rewrite_index_html(
 
 INDEX_PATH_TABS: dict[str, str] = {
     "/shell/": "shell",
-    "/agy/": "agy",
+    "/claude/": "claude",
 }
 
 INDEX_PATHS = frozenset(INDEX_PATH_TABS)

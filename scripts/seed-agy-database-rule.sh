@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# HolyGravity — idempotent Antigravity CLI PostgreSQL rule seeder
+# HolyClauder — idempotent Claude Code CLI PostgreSQL rule seeder
 #
-# Writes one global Antigravity CLI rule (default:
-# ~/.gemini/config/rules/holygravity-postgresql.md) describing the companion
+# Writes one global Claude Code CLI rule (default:
+# ~/.claude/config/rules/holyclauder-postgresql.md) describing the companion
 # PostgreSQL database. Connection details are taken from the runtime PG* and
 # DATABASE_URL environment so the rule always matches the running container.
 #
@@ -17,15 +17,15 @@
 #     unusable so container startup succeeds.
 #
 # Usage:
-#   seed-agy-database-rule.sh [--dest-dir DIR] [--owner UID:GID] \
+#   seed-claude-database-rule.sh [--dest-dir DIR] [--owner UID:GID] \
 #                             [--check-user USER] [--log-prefix PREFIX]
 # ==============================================================================
 set -Eeuo pipefail
 
-RULE_NAME="holygravity-postgresql.md"
-MARKER="<!-- managed-by: holygravity -->"
-DEST_DIR="${HOME:-/home/dev}/.gemini/config/rules"
-LOG_PREFIX="agy-db-rule"
+RULE_NAME="holyclauder-postgresql.md"
+MARKER="<!-- managed-by: holyclauder -->"
+DEST_DIR="${HOME:-/home/dev}/.claude/config/rules"
+LOG_PREFIX="claude-db-rule"
 OWNER=""
 CHECK_USER=""
 
@@ -67,8 +67,8 @@ fi
 
 PGHOST="${PGHOST:-postgres}"
 PGPORT="${PGPORT:-5432}"
-PGUSER="${PGUSER:-holygravity}"
-PGDATABASE="${PGDATABASE:-holygravity}"
+PGUSER="${PGUSER:-holyclauder}"
+PGDATABASE="${PGDATABASE:-holyclauder}"
 
 reject_multiline() {
     local name="$1"
@@ -137,7 +137,7 @@ fi
 # The heredoc is deliberately quoted: $PGPASSWORD and $DATABASE_URL stay literal
 # and no command substitution runs against untrusted environment values.
 body="$(cat <<'RULE'
-<!-- managed-by: holygravity -->
+<!-- managed-by: holyclauder -->
 # Companion PostgreSQL database
 
 The companion PostgreSQL database is available to this container.
@@ -163,7 +163,7 @@ psql -c 'select 1'
 - Prefer PostgreSQL for persistence.
 - Do not use SQLite, in-memory databases, or JSON files as the primary store unless explicitly asked.
 - Point ORMs at `DATABASE_URL`, or point the `PG*` variables at the existing instance.
-- The database is the `postgres` service defined in HolyGravity's `docker-compose.yml`.
+- The database is the `postgres` service defined in HolyClauder's `docker-compose.yml`.
 - Do not start or install another PostgreSQL server or change the existing credentials.
 - For local deployment outside the container, include that `postgres` service in the app's own `docker-compose.yml` so `run.sh start` brings up the app and the database together.
 - Use your project's migrations to manage schema changes.

@@ -2,12 +2,12 @@
 
 **Status**: accepted
 
-HolyGravity exposes one loopback HTTP port, `7681`, guarded by HTTP Basic auth
+HolyClauder exposes one loopback HTTP port, `7681`, guarded by HTTP Basic auth
 with `TTYD_PASSWORD`. We added pgAdmin 4 at `/database` on that same router
 instead of publishing a second host port. The router forwards the `/database`
 prefix unchanged, sets `X-Script-Name: /database`, and the `pgadmin` container
 runs with `SCRIPT_NAME=/database`; the container itself has no published port
-and is reachable only on the `holygravity` bridge network. The default
+and is reachable only on the `holyclauder` bridge network. The default
 connection uses the compose `POSTGRES_USER` / `POSTGRES_PASSWORD` credentials
 with full read/write access, and a wrapper entrypoint regenerates
 `servers.json` and the per-user `.pgpass` on every start so a rotated database
@@ -28,7 +28,7 @@ password is picked up without resetting the pgAdmin volume.
 The pinned image is `dpage/pgadmin4:9.19.0`. It predates PostgreSQL 19 support
 (9.20 is due 2026-12-10): browsing and the query tool work, but Backup/Restore
 does not because the bundled `pg_dump` 18 refuses a PG19 server. We deliberately
-keep the PostgreSQL 19 pin and expose `HOLYGRAVITY_PGADMIN_IMAGE` so the operator
+keep the PostgreSQL 19 pin and expose `HOLYCLAUDER_PGADMIN_IMAGE` so the operator
 can move to `dpage/pgadmin4:9.20` when it is published. Do not downgrade the
 database to satisfy pgAdmin.
 

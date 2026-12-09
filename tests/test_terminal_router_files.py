@@ -20,8 +20,8 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from holygravity_router.config import RouterConfig  # noqa: E402
-from holygravity_router.files import (  # noqa: E402
+from holyclauder_router.config import RouterConfig  # noqa: E402
+from holyclauder_router.files import (  # noqa: E402
     ENV_FILE_MODE,
     MAX_TEXT_FILE_BYTES,
     MAX_ZIP_BYTES,
@@ -47,18 +47,18 @@ from holygravity_router.files import (  # noqa: E402
     should_exclude_from_zip,
     write_text_file,
 )
-from holygravity_router.files_ui import (  # noqa: E402
+from holyclauder_router.files_ui import (  # noqa: E402
     FILES_PAGE_MARKER,
     render_files_html,
 )
-from holygravity_router.i18n import UI_STRINGS  # noqa: E402
-from holygravity_router.routing import (  # noqa: E402
+from holyclauder_router.i18n import UI_STRINGS  # noqa: E402
+from holyclauder_router.routing import (  # noqa: E402
     is_files_api_path,
     is_files_page_path,
     resolve_proxy_route,
 )
-from holygravity_router.security import WorkspacePathError  # noqa: E402
-from holygravity_router.uploads import (  # noqa: E402
+from holyclauder_router.security import WorkspacePathError  # noqa: E402
+from holyclauder_router.uploads import (  # noqa: E402
     MAX_UPLOAD_FILE_BYTES,
     MAX_UPLOAD_REQUEST_BYTES,
 )
@@ -135,30 +135,30 @@ class TestFilesRoutingAndHtml(unittest.TestCase):
     def test_files_html_uses_mission_control_strip_and_complete_en_th_keys(self) -> None:
         html = render_files_html()
         self.assertIn("<!doctype html>", html.lower())
-        self.assertIn(f'class="{FILES_PAGE_MARKER} hg-files-main"', html)
-        self.assertIn('data-hg-active="files"', html)
+        self.assertIn(f'class="{FILES_PAGE_MARKER} hc-files-main"', html)
+        self.assertIn('data-hc-active="files"', html)
         self.assertIn(
-            'class="hg-mc-tab active" href="/files" data-hg-nav="files" aria-current="page"',
+            'class="hc-mc-tab active" href="/files" data-hc-nav="files" aria-current="page"',
             html,
         )
         # Extensibility slot for Issue #46 ZIP button + unchecked Include .env toggle
-        self.assertIn('data-hg-slot="files-dir-actions"', html)
-        self.assertIn('id="hg-files-zip-btn"', html)
-        self.assertIn('id="hg-files-zip-include-env"', html)
+        self.assertIn('data-hc-slot="files-dir-actions"', html)
+        self.assertIn('id="hc-files-zip-btn"', html)
+        self.assertIn('id="hc-files-zip-include-env"', html)
         self.assertIn('/api/files/zip?path=', html)
-        zip_input_match = re.search(r'<input[^>]*id="hg-files-zip-include-env"[^>]*>', html)
+        zip_input_match = re.search(r'<input[^>]*id="hc-files-zip-include-env"[^>]*>', html)
         self.assertIsNotNone(zip_input_match)
         assert zip_input_match is not None
         self.assertNotIn("checked", zip_input_match.group(0))
         # Quick .uploads shortcut and masked .env editor controls
-        self.assertIn('id="hg-files-uploads-btn"', html)
-        self.assertIn('id="hg-files-hidden-toggle"', html)
-        self.assertIn('id="hg-env-gitignore-banner"', html)
-        self.assertIn('id="hg-env-gitignore-fix"', html)
-        self.assertIn('id="hg-env-tab-masked"', html)
-        self.assertIn('id="hg-env-tab-raw"', html)
-        self.assertIn('id="hg-env-reveal-all"', html)
-        self.assertIn('id="hg-files-modal"', html)
+        self.assertIn('id="hc-files-uploads-btn"', html)
+        self.assertIn('id="hc-files-hidden-toggle"', html)
+        self.assertIn('id="hc-env-gitignore-banner"', html)
+        self.assertIn('id="hc-env-gitignore-fix"', html)
+        self.assertIn('id="hc-env-tab-masked"', html)
+        self.assertIn('id="hc-env-tab-raw"', html)
+        self.assertIn('id="hc-env-reveal-all"', html)
+        self.assertIn('id="hc-files-modal"', html)
 
         keys = set(
             re.findall(
@@ -272,7 +272,7 @@ class TestFilesCoreOperations(unittest.TestCase):
         # Write new plain-text UTF-8 file (Thai + emoji)
         written = asyncio.run(
             write_text_file(
-                "AppDir/notes.md", "สวัสดี HolyGravity\nLine 2\n", self.workspace
+                "AppDir/notes.md", "สวัสดี HolyClauder\nLine 2\n", self.workspace
             )
         )
         self.assertTrue(written["created"])
@@ -281,7 +281,7 @@ class TestFilesCoreOperations(unittest.TestCase):
         self.assertEqual(list((self.workspace / "AppDir").glob(".tmp-*")), [])
 
         read_back = asyncio.run(read_text_file("AppDir/notes.md", self.workspace))
-        self.assertEqual(read_back["content"], "สวัสดี HolyGravity\nLine 2\n")
+        self.assertEqual(read_back["content"], "สวัสดี HolyClauder\nLine 2\n")
         self.assertEqual(read_back["lines"], 2)
 
         # Newly created .env* files MUST get mode 0600
@@ -739,7 +739,7 @@ class TestFilesHttpIntegration(unittest.TestCase):
                     cfg = RouterConfig(
                         password=b"files-pass",
                         shell_backend=backend_url,
-                        agy_backend=backend_url,
+                        claude_backend=backend_url,
                         pgadmin_backend=backend_url,
                         workspace_root=str(workspace),
                     )
@@ -752,7 +752,7 @@ class TestFilesHttpIntegration(unittest.TestCase):
                     auth = {"Authorization": _basic_header("files-pass")}
                     csrf = {
                         **auth,
-                        "X-Requested-With": "holygravity",
+                        "X-Requested-With": "holyclauder",
                         "Origin": router_url,
                         "Sec-Fetch-Site": "same-origin",
                     }
@@ -777,7 +777,7 @@ class TestFilesHttpIntegration(unittest.TestCase):
                                 self.assertEqual(resp.status, 401, f"{method} {ep}")
                                 self.assertEqual(
                                     resp.headers.get("WWW-Authenticate"),
-                                    'Basic realm="holygravity"',
+                                    'Basic realm="holyclauder"',
                                 )
 
                         # 2. Authenticated GET/HEAD/POST /files
@@ -786,7 +786,7 @@ class TestFilesHttpIntegration(unittest.TestCase):
                             self.assertEqual(resp.headers.get("Cache-Control"), "no-store")
                             body = await resp.text()
                             self.assertIn(FILES_PAGE_MARKER, body)
-                            self.assertIn('data-hg-active="files"', body)
+                            self.assertIn('data-hc-active="files"', body)
                         async with client.head(router_url + "/files", headers=auth) as resp:
                             self.assertEqual(resp.status, 200)
                             self.assertEqual(await resp.read(), b"")
@@ -1166,7 +1166,7 @@ class TestFilesHttpIntegration(unittest.TestCase):
                         async with client.get(router_url + "/", headers=auth) as resp:
                             self.assertEqual(resp.status, 200)
                             dash_html = await resp.text()
-                            self.assertIn('id="hg-projects-slot"', dash_html)
+                            self.assertIn('id="hc-projects-slot"', dash_html)
                             self.assertIn("/api/files/zip?path=", dash_html)
                             self.assertIn("projects.downloadZip", dash_html)
                             self.assertIn("projects.includeEnv", dash_html)
@@ -1177,8 +1177,8 @@ class TestFilesHttpIntegration(unittest.TestCase):
                         ) as resp:
                             self.assertEqual(resp.status, 200)
                             files_html = await resp.text()
-                            self.assertIn('id="hg-files-zip-btn"', files_html)
-                            self.assertIn('id="hg-files-zip-include-env"', files_html)
+                            self.assertIn('id="hc-files-zip-btn"', files_html)
+                            self.assertIn('id="hc-files-zip-include-env"', files_html)
                             self.assertIn("Download ZIP", files_html)
                             self.assertIn("ดาวน์โหลด ZIP", files_html)
                             self.assertIn("Include .env", files_html)

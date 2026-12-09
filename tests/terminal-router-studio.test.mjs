@@ -28,7 +28,7 @@ function getStudioHtml() {
   const code = [
     'import json, sys',
     'sys.path.insert(0, "scripts")',
-    'from holygravity_router.studio import render_studio_html',
+    'from holyclauder_router.studio import render_studio_html',
     'json.dump({"html": render_studio_html()}, sys.stdout)',
   ].join('\n');
   const res = spawnSync('python3', ['-I', '-c', code], { cwd: repoRoot, encoding: 'utf8' });
@@ -338,7 +338,7 @@ function mountStudio(opts = {}) {
   const previewReloads = [];
 
   attachFrameMocks(doc, agyRefits, agyLangCalls, previewReloads);
-  doc.getElementById('hg-studio-workspace').getBoundingClientRect = () => ({
+  doc.getElementById('hc-studio-workspace').getBoundingClientRect = () => ({
     left: 0,
     width: 1000,
     top: 0,
@@ -353,12 +353,12 @@ function mountStudio(opts = {}) {
 }
 
 function attachFrameMocks(doc, agyRefits, agyLangCalls, previewReloads) {
-  const agyFrame = doc.getElementById('hg-studio-agy-frame');
+  const agyFrame = doc.getElementById('hc-studio-claude-frame');
   let agyLang = 'en';
   agyFrame.contentWindow = {
     dispatchEvent: (ev) => agyRefits.push(ev.type),
     term: { fit: () => agyRefits.push('term.fit') },
-    HolyGravityI18n: {
+    HolyClauderI18n: {
       getLang: () => agyLang,
       setLang: (next) => {
         agyLang = next;
@@ -366,7 +366,7 @@ function attachFrameMocks(doc, agyRefits, agyLangCalls, previewReloads) {
       },
     },
   };
-  const previewFrame = doc.getElementById('hg-studio-preview-frame');
+  const previewFrame = doc.getElementById('hc-studio-preview-frame');
   previewFrame.contentWindow = {
     location: {
       pathname: '/preview/5173/',
@@ -390,19 +390,19 @@ test('loads /api/apps, populates selector safely, updates preview/direct links a
   await flushMicrotasks();
 
   assert.deepEqual(env.fetchUrls, ['/api/apps']);
-  const select = env.doc.getElementById('hg-studio-app-select');
+  const select = env.doc.getElementById('hc-studio-app-select');
   assert.equal(select.disabled, false);
   assert.equal(select.children.length, 2);
   assert.equal(select.value, '5173');
   assert.ok(select.children[0].textContent.includes('<script>vite</script> (:5173'));
   assert.ok(select.children[1].textContent.includes('api-ui (:9000'));
 
-  const previewFrame = env.doc.getElementById('hg-studio-preview-frame');
+  const previewFrame = env.doc.getElementById('hc-studio-preview-frame');
   assert.equal(previewFrame.getAttribute('src'), '/preview/5173/');
-  assert.equal(env.doc.getElementById('hg-studio-open-preview').getAttribute('href'), '/preview/5173/');
-  assert.equal(env.doc.getElementById('hg-studio-open-direct').getAttribute('href'), 'http://127.0.0.1:5173');
-  assert.equal(env.doc.getElementById('hg-studio-empty').hidden, true);
-  assert.equal(env.doc.getElementById('hg-studio-frame-wrap').hidden, false);
+  assert.equal(env.doc.getElementById('hc-studio-open-preview').getAttribute('href'), '/preview/5173/');
+  assert.equal(env.doc.getElementById('hc-studio-open-direct').getAttribute('href'), 'http://127.0.0.1:5173');
+  assert.equal(env.doc.getElementById('hc-studio-empty').hidden, true);
+  assert.equal(env.doc.getElementById('hc-studio-frame-wrap').hidden, false);
   assert.deepEqual(env.historyCalls, ['/studio?port=5173']);
 });
 
@@ -410,42 +410,42 @@ test('supports ?port= deep-link (known and starting), ignores invalid ports, and
   const env = mountStudio({ search: '?port=9000' });
   await flushMicrotasks();
 
-  const select = env.doc.getElementById('hg-studio-app-select');
+  const select = env.doc.getElementById('hc-studio-app-select');
   assert.equal(select.value, '9000');
-  assert.equal(env.doc.getElementById('hg-studio-preview-frame').getAttribute('src'), '/preview/9000/');
-  assert.equal(env.doc.getElementById('hg-studio-open-direct').getAttribute('href'), 'http://127.0.0.1:9000');
+  assert.equal(env.doc.getElementById('hc-studio-preview-frame').getAttribute('src'), '/preview/9000/');
+  assert.equal(env.doc.getElementById('hc-studio-open-direct').getAttribute('href'), 'http://127.0.0.1:9000');
 
   select.value = '5173';
   select.dispatch('change');
-  assert.equal(env.doc.getElementById('hg-studio-preview-frame').getAttribute('src'), '/preview/5173/');
-  assert.equal(env.doc.getElementById('hg-studio-open-direct').getAttribute('href'), 'http://127.0.0.1:5173');
+  assert.equal(env.doc.getElementById('hc-studio-preview-frame').getAttribute('src'), '/preview/5173/');
+  assert.equal(env.doc.getElementById('hc-studio-open-direct').getAttribute('href'), 'http://127.0.0.1:5173');
   assert.equal(env.win.location.search, '?port=5173');
 
   const starting = mountStudio({ search: '?port=3000', fetchImpl: () => jsonResponse({ ok: true, apps: [] }) });
   await flushMicrotasks();
-  assert.equal(starting.doc.getElementById('hg-studio-app-select').value, '3000');
-  assert.equal(starting.doc.getElementById('hg-studio-preview-frame').getAttribute('src'), '/preview/3000/');
+  assert.equal(starting.doc.getElementById('hc-studio-app-select').value, '3000');
+  assert.equal(starting.doc.getElementById('hc-studio-preview-frame').getAttribute('src'), '/preview/3000/');
 
   const reserved = mountStudio({ search: '?port=5432', fetchImpl: () => jsonResponse({ ok: true, apps: [] }) });
   await flushMicrotasks();
-  assert.equal(reserved.doc.getElementById('hg-studio-empty').hidden, false);
-  assert.equal(reserved.doc.getElementById('hg-studio-preview-frame').getAttribute('src'), null);
+  assert.equal(reserved.doc.getElementById('hc-studio-empty').hidden, false);
+  assert.equal(reserved.doc.getElementById('hc-studio-preview-frame').getAttribute('src'), null);
 });
 
 test('normalizes path bar, blocks escapes, and reloads preview safely', async () => {
   const env = mountStudio();
   await flushMicrotasks();
 
-  const pathForm = env.doc.getElementById('hg-studio-path-form');
-  const pathInput = env.doc.getElementById('hg-studio-path-input');
-  const previewFrame = env.doc.getElementById('hg-studio-preview-frame');
+  const pathForm = env.doc.getElementById('hc-studio-path-form');
+  const pathInput = env.doc.getElementById('hc-studio-path-input');
+  const previewFrame = env.doc.getElementById('hc-studio-preview-frame');
 
   pathInput.value = 'dashboard/users?tab=2#top';
   pathForm.dispatch('submit');
   assert.equal(pathInput.value, '/dashboard/users?tab=2#top');
   assert.equal(previewFrame.getAttribute('src'), '/preview/5173/dashboard/users?tab=2#top');
   assert.equal(
-    env.doc.getElementById('hg-studio-open-direct').getAttribute('href'),
+    env.doc.getElementById('hc-studio-open-direct').getAttribute('href'),
     'http://127.0.0.1:5173/dashboard/users?tab=2#top',
   );
 
@@ -462,7 +462,7 @@ test('normalizes path bar, blocks escapes, and reloads preview safely', async ()
   assert.equal(previewFrame.getAttribute('src'), '/preview/5173/files/secret');
 
   env.previewReloads.length = 0;
-  env.doc.getElementById('hg-studio-reload').dispatch('click');
+  env.doc.getElementById('hc-studio-reload').dispatch('click');
   assert.deepEqual(env.previewReloads, ['reload']);
 
   // Submitting the already-loaded path also triggers a real reload.
@@ -474,31 +474,31 @@ test('toggles Desktop and Mobile (390x844) viewport without reloading iframes', 
   const env = mountStudio();
   await flushMicrotasks();
 
-  const shell = env.doc.getElementById('hg-studio-shell');
-  const agyFrame = env.doc.getElementById('hg-studio-agy-frame');
-  const previewFrame = env.doc.getElementById('hg-studio-preview-frame');
+  const shell = env.doc.getElementById('hc-studio-shell');
+  const agyFrame = env.doc.getElementById('hc-studio-claude-frame');
+  const previewFrame = env.doc.getElementById('hc-studio-preview-frame');
   const agyCountBefore = agyFrame.srcHistory.length;
   const previewCountBefore = previewFrame.srcHistory.length;
 
-  env.doc.getElementById('hg-studio-vp-mobile').dispatch('click');
-  assert.equal(shell.getAttribute('data-hg-viewport'), 'mobile');
-  assert.equal(env.doc.getElementById('hg-studio-vp-mobile').getAttribute('aria-pressed'), 'true');
-  assert.equal(env.doc.getElementById('hg-studio-vp-desktop').getAttribute('aria-pressed'), 'false');
+  env.doc.getElementById('hc-studio-vp-mobile').dispatch('click');
+  assert.equal(shell.getAttribute('data-hc-viewport'), 'mobile');
+  assert.equal(env.doc.getElementById('hc-studio-vp-mobile').getAttribute('aria-pressed'), 'true');
+  assert.equal(env.doc.getElementById('hc-studio-vp-desktop').getAttribute('aria-pressed'), 'false');
 
-  env.doc.getElementById('hg-studio-vp-desktop').dispatch('click');
-  assert.equal(shell.getAttribute('data-hg-viewport'), 'desktop');
+  env.doc.getElementById('hc-studio-vp-desktop').dispatch('click');
+  assert.equal(shell.getAttribute('data-hc-viewport'), 'desktop');
   assert.equal(agyFrame.srcHistory.length, agyCountBefore);
   assert.equal(previewFrame.srcHistory.length, previewCountBefore);
 });
 
-test('drags and keyboard-resizes splitter, clamps ratio, persists in localStorage, and refits agy', async () => {
-  const env = mountStudio({ storage: { 'holygravity.studio.splitRatio': '0.35' } });
+test('drags and keyboard-resizes splitter, clamps ratio, persists in localStorage, and refits claude', async () => {
+  const env = mountStudio({ storage: { 'holyclauder.studio.splitRatio': '0.35' } });
   await flushMicrotasks();
 
-  const workspace = env.doc.getElementById('hg-studio-workspace');
-  const splitter = env.doc.getElementById('hg-studio-splitter');
+  const workspace = env.doc.getElementById('hc-studio-workspace');
+  const splitter = env.doc.getElementById('hc-studio-splitter');
   assert.equal(splitter.getAttribute('aria-valuenow'), '35');
-  assert.equal(workspace.style.getPropertyValue('--hg-split-pct'), '35.00%');
+  assert.equal(workspace.style.getPropertyValue('--hc-split-pct'), '35.00%');
 
   splitter.dispatch('pointerdown', { button: 0, clientX: 350, pointerId: 1 });
   assert.equal(workspace.classList.contains('is-resizing'), true);
@@ -506,44 +506,44 @@ test('drags and keyboard-resizes splitter, clamps ratio, persists in localStorag
   assert.equal(splitter.getAttribute('aria-valuenow'), '62');
   env.win.dispatchEvent({ type: 'pointerup' });
   assert.equal(workspace.classList.contains('is-resizing'), false);
-  assert.equal(env.storage.getItem('holygravity.studio.splitRatio'), '0.62');
+  assert.equal(env.storage.getItem('holyclauder.studio.splitRatio'), '0.62');
   assert.ok(env.agyRefits.includes('term.fit'));
 
   splitter.dispatch('keydown', { key: 'End' });
   assert.equal(splitter.getAttribute('aria-valuenow'), '80');
-  assert.equal(env.storage.getItem('holygravity.studio.splitRatio'), '0.8');
+  assert.equal(env.storage.getItem('holyclauder.studio.splitRatio'), '0.8');
 
   splitter.dispatch('keydown', { key: 'Home' });
   assert.equal(splitter.getAttribute('aria-valuenow'), '20');
-  assert.equal(env.storage.getItem('holygravity.studio.splitRatio'), '0.2');
+  assert.equal(env.storage.getItem('holyclauder.studio.splitRatio'), '0.2');
 });
 
 test('mobile <900px switches Agent and Preview tabs while keeping both iframes mounted and alive', async () => {
   const env = mountStudio({ innerWidth: 390 });
   await flushMicrotasks();
 
-  const shell = env.doc.getElementById('hg-studio-shell');
-  const agentPane = env.doc.getElementById('hg-studio-agent-pane');
-  const previewPane = env.doc.getElementById('hg-studio-preview-pane');
-  const agyFrame = env.doc.getElementById('hg-studio-agy-frame');
-  const previewFrame = env.doc.getElementById('hg-studio-preview-frame');
+  const shell = env.doc.getElementById('hc-studio-shell');
+  const agentPane = env.doc.getElementById('hc-studio-agent-pane');
+  const previewPane = env.doc.getElementById('hc-studio-preview-pane');
+  const agyFrame = env.doc.getElementById('hc-studio-claude-frame');
+  const previewFrame = env.doc.getElementById('hc-studio-preview-frame');
   const agyWrites = agyFrame.srcHistory.length;
   const previewWrites = previewFrame.srcHistory.length;
 
-  assert.equal(shell.getAttribute('data-hg-studio-tab'), 'agent');
+  assert.equal(shell.getAttribute('data-hc-studio-tab'), 'agent');
   assert.equal(agentPane.getAttribute('aria-hidden'), 'false');
   assert.equal(previewPane.getAttribute('aria-hidden'), 'true');
-  assert.equal(env.doc.getElementById('hg-studio-tab-port').textContent, ':5173');
+  assert.equal(env.doc.getElementById('hc-studio-tab-port').textContent, ':5173');
 
-  env.doc.getElementById('hg-studio-tab-preview').dispatch('click');
-  assert.equal(shell.getAttribute('data-hg-studio-tab'), 'preview');
+  env.doc.getElementById('hc-studio-tab-preview').dispatch('click');
+  assert.equal(shell.getAttribute('data-hc-studio-tab'), 'preview');
   assert.equal(agentPane.getAttribute('aria-hidden'), 'true');
   assert.equal(previewPane.getAttribute('aria-hidden'), 'false');
-  assert.equal(env.doc.getElementById('hg-studio-agy-frame'), agyFrame);
-  assert.equal(env.doc.getElementById('hg-studio-preview-frame'), previewFrame);
+  assert.equal(env.doc.getElementById('hc-studio-claude-frame'), agyFrame);
+  assert.equal(env.doc.getElementById('hc-studio-preview-frame'), previewFrame);
 
-  env.doc.getElementById('hg-studio-tab-agent').dispatch('click');
-  assert.equal(shell.getAttribute('data-hg-studio-tab'), 'agent');
+  env.doc.getElementById('hc-studio-tab-agent').dispatch('click');
+  assert.equal(shell.getAttribute('data-hc-studio-tab'), 'agent');
   assert.equal(agyFrame.srcHistory.length, agyWrites);
   assert.equal(previewFrame.srcHistory.length, previewWrites);
   assert.ok(env.agyRefits.includes('resize'));
@@ -561,32 +561,32 @@ test('shows bilingual empty state, refreshes /api/apps?refresh=1, and switches E
   });
   await flushMicrotasks();
 
-  assert.equal(env.doc.getElementById('hg-studio-empty').hidden, false);
-  assert.equal(env.doc.getElementById('hg-studio-reload').disabled, true);
-  assert.equal(env.doc.getElementById('hg-studio-open-direct').getAttribute('aria-disabled'), 'true');
+  assert.equal(env.doc.getElementById('hc-studio-empty').hidden, false);
+  assert.equal(env.doc.getElementById('hc-studio-reload').disabled, true);
+  assert.equal(env.doc.getElementById('hc-studio-open-direct').getAttribute('aria-disabled'), 'true');
 
-  env.doc.getElementById('hg-studio-refresh-apps').dispatch('click');
+  env.doc.getElementById('hc-studio-refresh-apps').dispatch('click');
   await flushMicrotasks();
   assert.deepEqual(env.fetchUrls, ['/api/apps', '/api/apps?refresh=1']);
-  assert.equal(env.doc.getElementById('hg-studio-error-banner').hidden, false);
+  assert.equal(env.doc.getElementById('hc-studio-error-banner').hidden, false);
 
-  env.doc.getElementById('hg-studio-empty-refresh').dispatch('click');
+  env.doc.getElementById('hc-studio-empty-refresh').dispatch('click');
   await flushMicrotasks();
-  assert.equal(env.doc.getElementById('hg-studio-error-banner').hidden, true);
-  assert.equal(env.doc.getElementById('hg-studio-empty').hidden, true);
+  assert.equal(env.doc.getElementById('hc-studio-error-banner').hidden, true);
+  assert.equal(env.doc.getElementById('hc-studio-empty').hidden, true);
 
-  const agyWrites = env.doc.getElementById('hg-studio-agy-frame').srcHistory.length;
-  const previewWrites = env.doc.getElementById('hg-studio-preview-frame').srcHistory.length;
-  const studioLangSelect = env.doc.querySelector('[data-hg-lang-select]');
+  const agyWrites = env.doc.getElementById('hc-studio-claude-frame').srcHistory.length;
+  const previewWrites = env.doc.getElementById('hc-studio-preview-frame').srcHistory.length;
+  const studioLangSelect = env.doc.querySelector('[data-hc-lang-select]');
   studioLangSelect.value = 'th';
   studioLangSelect.dispatch('change');
 
   assert.equal(env.doc.documentElement.lang, 'th');
-  assert.equal(env.storage.getItem('holygravity.lang'), 'th');
-  assert.equal(env.doc.getElementById('hg-studio-tab-preview').querySelector('[data-i18n]').textContent, 'ดูตัวอย่าง');
-  assert.equal(env.doc.getElementById('hg-studio-path-input').getAttribute('placeholder'), '/พาธ?พารามิเตอร์');
-  assert.ok(env.doc.getElementById('hg-studio-app-select').children[0].textContent.includes('ในคอนเทนเนอร์'));
+  assert.equal(env.storage.getItem('holyclauder.lang'), 'th');
+  assert.equal(env.doc.getElementById('hc-studio-tab-preview').querySelector('[data-i18n]').textContent, 'ดูตัวอย่าง');
+  assert.equal(env.doc.getElementById('hc-studio-path-input').getAttribute('placeholder'), '/พาธ?พารามิเตอร์');
+  assert.ok(env.doc.getElementById('hc-studio-app-select').children[0].textContent.includes('ในคอนเทนเนอร์'));
   assert.deepEqual(env.agyLangCalls, ['th']);
-  assert.equal(env.doc.getElementById('hg-studio-agy-frame').srcHistory.length, agyWrites);
-  assert.equal(env.doc.getElementById('hg-studio-preview-frame').srcHistory.length, previewWrites);
+  assert.equal(env.doc.getElementById('hc-studio-claude-frame').srcHistory.length, agyWrites);
+  assert.equal(env.doc.getElementById('hc-studio-preview-frame').srcHistory.length, previewWrites);
 });

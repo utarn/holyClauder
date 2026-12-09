@@ -1,4 +1,4 @@
-"""Authenticated ``/api/projects`` and ``/api/checkpoints/*`` backend for HolyGravity.
+"""Authenticated ``/api/projects`` and ``/api/checkpoints/*`` backend for HolyClauder.
 
 Exposes canonical ``/workspace``-contained project listing and Git-backed Time
 Machine checkpoint operations (ADR-0003) for the terminal router.

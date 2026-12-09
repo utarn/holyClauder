@@ -22,13 +22,13 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from holygravity_router.config import RouterConfig  # noqa: E402
-from holygravity_router.routing import is_status_api_path  # noqa: E402
-from holygravity_router.status import (  # noqa: E402
+from holyclauder_router.config import RouterConfig  # noqa: E402
+from holyclauder_router.routing import is_status_api_path  # noqa: E402
+from holyclauder_router.status import (  # noqa: E402
     PG_SSL_REQUEST,
     STATUS_CACHE_TTL_SECONDS,
     StatusService,
-    probe_agy,
+    probe_claude,
     probe_docker,
     probe_gh,
     probe_git,
@@ -56,217 +56,98 @@ def _write_file(path: Path, content: str, mode: int | None = None) -> None:
         os.chmod(path, mode)
 
 
-class TestProbeAgy(unittest.TestCase):
-    def test_never_spawns_subprocess_and_handles_missing_token(self) -> None:
+class TestProbeClaude(unittest.TestCase):
+    def test_never_spawns_subprocess_and_reports_missing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with mock.patch("asyncio.create_subprocess_exec") as spawn_mock:
-                result = asyncio.run(probe_agy(env={"HOME": tmp}, home=tmp))
+                result = asyncio.run(probe_claude(env={"HOME": tmp}, home=tmp))
             spawn_mock.assert_not_called()
             self.assertEqual(result["status"], "unconfigured")
+            self.assertEqual(result["mode"], "none")
+            self.assertEqual(result["detail_code"], "missing")
+
+    def test_reads_anthropic_auth_token_from_settings(self) -> None:
+        secret = "cpk_SUPERSECRETTOKEN123456"
+        with tempfile.TemporaryDirectory() as tmp:
+            settings_path = Path(tmp) / ".claude" / "settings.json"
+            _write_file(
+                settings_path,
+                json.dumps({"env": {"ANTHROPIC_AUTH_TOKEN": secret}}),
+                mode=0o600,
+            )
+            result = asyncio.run(probe_claude(env={"HOME": tmp}, home=tmp))
+            self.assertEqual(result["status"], "ok")
+            self.assertEqual(result["mode"], "auth_token")
+            self.assertEqual(result["detail_code"], "configured")
+            self.assertNotIn(secret, json.dumps(result))
+
+    def test_reads_settings_from_claude_config_dir(self) -> None:
+        secret = "cpk_CUSTOMCONFIGTOKEN987654"
+        with tempfile.TemporaryDirectory() as tmp:
+            config_dir = Path(tmp) / "custom-claude"
+            _write_file(
+                config_dir / "settings.json",
+                json.dumps({"env": {"ANTHROPIC_AUTH_TOKEN": secret}}),
+                mode=0o600,
+            )
+            result = asyncio.run(
+                probe_claude(
+                    env={"HOME": tmp, "CLAUDE_CONFIG_DIR": str(config_dir)}, home=tmp
+                )
+            )
+            self.assertEqual(result["status"], "ok")
+            self.assertEqual(result["mode"], "auth_token")
+            self.assertNotIn(secret, json.dumps(result))
+
+    def test_reads_anthropic_api_key_alternative(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            _write_file(
+                Path(tmp) / ".claude" / "settings.json",
+                json.dumps({"env": {"ANTHROPIC_API_KEY": "sk-ant-api-key-value"}}),
+                mode=0o600,
+            )
+            result = asyncio.run(probe_claude(env={"HOME": tmp}, home=tmp))
+            self.assertEqual(result["status"], "ok")
+            self.assertEqual(result["mode"], "api_key")
+
+    def test_placeholder_or_empty_token_is_unconfigured(self) -> None:
+        for value in ("[PLACEHOLDER]", "   "):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as tmp:
+                _write_file(
+                    Path(tmp) / ".claude" / "settings.json",
+                    json.dumps({"env": {"ANTHROPIC_AUTH_TOKEN": value}}),
+                    mode=0o600,
+                )
+                result = asyncio.run(probe_claude(env={"HOME": tmp}, home=tmp))
+                self.assertEqual(result["status"], "unconfigured")
+                self.assertEqual(result["mode"], "none")
+                self.assertEqual(result["detail_code"], "placeholder")
+
+    def test_invalid_settings_are_unreadable(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            _write_file(Path(tmp) / ".claude" / "settings.json", "{not json", mode=0o600)
+            result = asyncio.run(probe_claude(env={"HOME": tmp}, home=tmp))
+            self.assertEqual(result["status"], "corrupted")
+            self.assertEqual(result["mode"], "none")
+            self.assertEqual(result["detail_code"], "unreadable")
+
+    def test_oauth_credentials_file_counts_as_configured(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            _write_file(Path(tmp) / ".claude" / ".credentials.json", "{}", mode=0o600)
+            result = asyncio.run(probe_claude(env={"HOME": tmp}, home=tmp))
+            self.assertEqual(result["status"], "ok")
             self.assertEqual(result["mode"], "oauth")
-            self.assertEqual(result["detail_code"], "token_missing")
 
-    def test_gemini_api_key_paired_and_mismatches(self) -> None:
-        secret_key = "AIza-SUPER-SECRET-GEMINI-KEY-12345"
+    def test_oauth_env_token_counts_as_configured(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            settings_path = Path(tmp) / ".gemini" / "antigravity-cli" / "settings.json"
-            _write_file(settings_path, json.dumps({"modelProvider": "gemini"}))
-
-            # Paired: modelProvider == "gemini" + GEMINI_API_KEY
-            ok_res = asyncio.run(
-                probe_agy(env={"HOME": tmp, "GEMINI_API_KEY": secret_key}, home=tmp)
-            )
-            self.assertEqual(ok_res["status"], "ok")
-            self.assertEqual(ok_res["mode"], "gemini_api_key")
-            self.assertNotIn(secret_key, json.dumps(ok_res))
-
-            # Mismatch 1: modelProvider == "gemini" WITHOUT GEMINI_API_KEY
-            missing_key = asyncio.run(probe_agy(env={"HOME": tmp}, home=tmp))
-            self.assertEqual(missing_key["status"], "misconfigured")
-            self.assertEqual(missing_key["mode"], "gemini_api_key")
-            self.assertEqual(missing_key["detail_code"], "missing_gemini_api_key")
-
-            # Mismatch 2: GEMINI_API_KEY set WITHOUT modelProvider == "gemini" (and no OAuth)
-            settings_path.unlink()
-            ignored = asyncio.run(
-                probe_agy(env={"HOME": tmp, "GEMINI_API_KEY": secret_key}, home=tmp)
-            )
-            self.assertEqual(ignored["status"], "misconfigured")
-            self.assertEqual(
-                ignored["detail_code"], "gemini_api_key_ignored_without_provider"
-            )
-            self.assertNotIn(secret_key, json.dumps(ignored))
-
-            # Mismatch 3: GEMINI_API_KEY set WITHOUT provider, WITH valid OAuth token
-            token_path = (
-                Path(tmp) / ".gemini" / "antigravity-cli" / "antigravity-oauth-token"
-            )
-            _write_file(
-                token_path,
-                json.dumps({"token": {"refresh_token": "rt_secret_val"}}),
-                mode=0o600,
-            )
-            oauth_with_warn = asyncio.run(
-                probe_agy(env={"HOME": tmp, "GEMINI_API_KEY": secret_key}, home=tmp)
-            )
-            self.assertEqual(oauth_with_warn["status"], "ok")
-            self.assertEqual(oauth_with_warn["mode"], "oauth")
-            self.assertEqual(
-                oauth_with_warn["warning_code"],
-                "gemini_api_key_ignored_without_provider",
-            )
-            serialized = json.dumps(oauth_with_warn)
-            self.assertNotIn(secret_key, serialized)
-            self.assertNotIn("rt_secret_val", serialized)
-
-    def test_adc_mode_valid_and_missing(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            adc_file = Path(tmp) / "sa.json"
-            _write_file(
-                adc_file,
-                json.dumps(
-                    {
-                        "type": "service_account",
-                        "private_key": "-----BEGIN PRIVATE KEY-----SECRET",
-                    }
-                ),
-            )
-            ok_res = asyncio.run(
-                probe_agy(
-                    env={
-                        "HOME": tmp,
-                        "AGY_ADC_AUTH": "true",
-                        "GOOGLE_APPLICATION_CREDENTIALS": str(adc_file),
-                    },
+            result = asyncio.run(
+                probe_claude(
+                    env={"HOME": tmp, "CLAUDE_CODE_OAUTH_TOKEN": "oauth-token-value"},
                     home=tmp,
                 )
             )
-            self.assertEqual(ok_res["status"], "ok")
-            self.assertEqual(ok_res["mode"], "adc")
-            self.assertEqual(ok_res["credential_type"], "service_account")
-            self.assertNotIn("PRIVATE KEY", json.dumps(ok_res))
-
-            # Missing ADC file when AGY_ADC_AUTH=true
-            bad_res = asyncio.run(
-                probe_agy(
-                    env={
-                        "HOME": tmp,
-                        "AGY_ADC_AUTH": "true",
-                        "GOOGLE_APPLICATION_CREDENTIALS": str(Path(tmp) / "nope.json"),
-                    },
-                    home=tmp,
-                )
-            )
-            self.assertEqual(bad_res["status"], "misconfigured")
-            self.assertEqual(bad_res["mode"], "adc")
-            self.assertEqual(bad_res["detail_code"], "adc_credentials_missing_or_invalid")
-
-            # Default user ADC location under ~/.config/gcloud/
-            gcloud_adc = (
-                Path(tmp) / ".config" / "gcloud" / "application_default_credentials.json"
-            )
-            _write_file(
-                gcloud_adc,
-                json.dumps({"type": "authorized_user", "refresh_token": "adc-secret"}),
-            )
-            default_adc = asyncio.run(
-                probe_agy(env={"HOME": tmp, "AGY_ADC_AUTH": "TRUE"}, home=tmp)
-            )
-            self.assertEqual(default_adc["status"], "ok")
-            self.assertEqual(default_adc["mode"], "adc")
-            self.assertNotIn("adc-secret", json.dumps(default_adc))
-
-    def test_oauth_token_race_corruption_refresh_expiry_and_permissions(self) -> None:
-        fixed_now = datetime(2026, 12, 7, 12, 0, 0, tzinfo=timezone.utc)
-        with tempfile.TemporaryDirectory() as tmp:
-            token_path = (
-                Path(tmp) / ".gemini" / "antigravity-cli" / "antigravity-oauth-token"
-            )
-
-            # 1. Upstream concurrent-token race: {"token": null}
-            _write_file(token_path, '{"token": null}', mode=0o600)
-            race_res = asyncio.run(probe_agy(env={"HOME": tmp}, home=tmp, now=fixed_now))
-            self.assertEqual(race_res["status"], "corrupted")
-            self.assertEqual(race_res["detail_code"], "token_null_race")
-
-            # 2. Expired access token WITH non-empty refresh_token -> still OK!
-            _write_file(
-                token_path,
-                json.dumps(
-                    {
-                        "token": {
-                            "access_token": "ya29.EXPIRED_ACCESS_SECRET",
-                            "refresh_token": "1//VALID_REFRESH_SECRET",
-                            "expiry": "2025-01-01T00:00:00.123456789Z",
-                        },
-                        "auth_method": "google_oauth",
-                        "id_token_email": "private-user@example.com",
-                    }
-                ),
-                mode=0o600,
-            )
-            refresh_res = asyncio.run(
-                probe_agy(env={"HOME": tmp}, home=tmp, now=fixed_now)
-            )
-            self.assertEqual(refresh_res["status"], "ok")
-            self.assertEqual(refresh_res["mode"], "oauth")
-            self.assertTrue(refresh_res["permissions_ok"])
-            self.assertEqual(refresh_res["auth_method"], "google_oauth")
-            serialized = json.dumps(refresh_res)
-            self.assertNotIn("EXPIRED_ACCESS_SECRET", serialized)
-            self.assertNotIn("VALID_REFRESH_SECRET", serialized)
-            self.assertNotIn("private-user@example.com", serialized)
-
-            # 3. Permissions too open (0644) -> advisory warning without breaking ok
-            os.chmod(token_path, 0o644)
-            perm_res = asyncio.run(probe_agy(env={"HOME": tmp}, home=tmp, now=fixed_now))
-            self.assertEqual(perm_res["status"], "ok")
-            self.assertFalse(perm_res["permissions_ok"])
-            self.assertEqual(perm_res["permissions_warning"], "permissions_too_open")
-
-            # 4. Expired access token WITHOUT refresh_token -> expired
-            _write_file(
-                token_path,
-                json.dumps(
-                    {
-                        "token": {
-                            "access_token": "ya29.ONLY_ACCESS_SECRET",
-                            "expiry": "2026-12-07T11:00:00Z",
-                        }
-                    }
-                ),
-                mode=0o600,
-            )
-            exp_res = asyncio.run(probe_agy(env={"HOME": tmp}, home=tmp, now=fixed_now))
-            self.assertEqual(exp_res["status"], "expired")
-            self.assertEqual(exp_res["detail_code"], "access_token_expired_no_refresh")
-            self.assertNotIn("ONLY_ACCESS_SECRET", json.dumps(exp_res))
-
-            # 5. Future access token WITHOUT refresh_token -> ok
-            _write_file(
-                token_path,
-                json.dumps(
-                    {
-                        "token": {
-                            "access_token": "ya29.FRESH_ACCESS_SECRET",
-                            "expiry": "2026-12-07T13:00:00Z",
-                        }
-                    }
-                ),
-                mode=0o600,
-            )
-            fresh_res = asyncio.run(
-                probe_agy(env={"HOME": tmp}, home=tmp, now=fixed_now)
-            )
-            self.assertEqual(fresh_res["status"], "ok")
-            self.assertNotIn("FRESH_ACCESS_SECRET", json.dumps(fresh_res))
-
-            # 6. Invalid JSON -> corrupted
-            _write_file(token_path, "{broken json", mode=0o600)
-            bad_json = asyncio.run(probe_agy(env={"HOME": tmp}, home=tmp, now=fixed_now))
-            self.assertEqual(bad_json["status"], "corrupted")
-            self.assertEqual(bad_json["detail_code"], "token_unreadable_or_invalid")
-
+            self.assertEqual(result["status"], "ok")
+            self.assertEqual(result["mode"], "oauth")
 
 class TestProbeGh(unittest.TestCase):
     def test_env_tokens_standard_and_enterprise_never_leak(self) -> None:
@@ -477,7 +358,7 @@ class TestProbePostgres(unittest.TestCase):
                     env={
                         "PGHOST": "127.0.0.1",
                         "PGPORT": str(port),
-                        "PGDATABASE": "holygravity",
+                        "PGDATABASE": "holyclauder",
                     },
                     pg_isready_bin="",
                 )
@@ -514,7 +395,7 @@ class TestProbeGit(unittest.TestCase):
             xdg_cfg = Path(tmp) / ".config" / "git" / "config"
             _write_file(
                 xdg_cfg,
-                "[user]\n\tname = HolyGravity User\n\temail = mdmt@scigrad.com\n",
+                "[user]\n\tname = HolyClauder User\n\temail = mdmt@scigrad.com\n",
             )
             placeholder = asyncio.run(probe_git(env=base_env, home=tmp))
             self.assertEqual(placeholder["status"], "placeholder")
@@ -607,7 +488,7 @@ class TestProbeDocker(unittest.TestCase):
     def test_unix_socket_ping_ok_and_refused(self) -> None:
         async def scenario() -> None:
             # Keep Unix socket path short (< 104 bytes on Linux)
-            with tempfile.TemporaryDirectory(prefix="hg-dkr-") as tmp:
+            with tempfile.TemporaryDirectory(prefix="hc-dkr-") as tmp:
                 sock_path = os.path.join(tmp, "docker.sock")
                 ping_hits: list[str] = []
 
@@ -652,7 +533,7 @@ class TestStatusServiceAndHttpApi(unittest.TestCase):
     def test_concurrent_fault_isolation_ttl_cache_single_flight_and_refresh(self) -> None:
         async def scenario() -> None:
             now_mono = [100.0]
-            call_counts = {"agy": 0, "postgres": 0, "gh": 0, "git": 0, "docker": 0}
+            call_counts = {"claude": 0, "postgres": 0, "gh": 0, "git": 0, "docker": 0}
 
             async def slow_ok(name: str, extra: dict[str, object]) -> dict[str, object]:
                 call_counts[name] += 1
@@ -666,7 +547,7 @@ class TestStatusServiceAndHttpApi(unittest.TestCase):
 
             service = StatusService(
                 probes={
-                    "agy": lambda: slow_ok("agy", {"mode": "oauth"}),
+                    "claude": lambda: slow_ok("claude", {"mode": "oauth"}),
                     "postgres": lambda: slow_ok("postgres", {"host": "postgres"}),
                     "gh": lambda: slow_ok("gh", {"source": "hosts.yml"}),
                     "git": lambda: slow_ok("git", {"persisted": True}),
@@ -692,16 +573,16 @@ class TestStatusServiceAndHttpApi(unittest.TestCase):
             # Within 5s TTL -> cached
             now_mono[0] = 104.9
             await service.get_status()
-            self.assertEqual(call_counts["agy"], 1)
+            self.assertEqual(call_counts["claude"], 1)
 
             # ?refresh=1 bypasses TTL cache immediately
             await service.get_status(refresh=True)
-            self.assertEqual(call_counts["agy"], 2)
+            self.assertEqual(call_counts["claude"], 2)
 
             # After 5s TTL expires -> re-probes
             now_mono[0] = 110.0
             await service.get_status()
-            self.assertEqual(call_counts["agy"], 3)
+            self.assertEqual(call_counts["claude"], 3)
 
         asyncio.run(scenario())
 
@@ -737,7 +618,7 @@ class TestStatusServiceAndHttpApi(unittest.TestCase):
 
             service = StatusService(
                 probes={
-                    "agy": lambda: ok_probe(
+                    "claude": lambda: ok_probe(
                         {"status": "ok", "mode": "oauth", "detail_code": "oauth_configured"}
                     ),
                     "postgres": lambda: ok_probe(
@@ -745,7 +626,7 @@ class TestStatusServiceAndHttpApi(unittest.TestCase):
                             "status": "ok",
                             "host": "postgres",
                             "port": 5432,
-                            "database": "holygravity",
+                            "database": "holyclauder",
                             "detail_code": "pg_accepting",
                         }
                     ),
@@ -761,7 +642,7 @@ class TestStatusServiceAndHttpApi(unittest.TestCase):
                     "git": lambda: ok_probe(
                         {
                             "status": "placeholder",
-                            "name": "HolyGravity User",
+                            "name": "HolyClauder User",
                             "email": "mdmt@scigrad.com",
                             "persisted": True,
                             "detail_code": "git_identity_placeholder",
@@ -795,7 +676,7 @@ class TestStatusServiceAndHttpApi(unittest.TestCase):
                         self.assertEqual(resp.status, 401)
                         self.assertEqual(
                             resp.headers.get("WWW-Authenticate"),
-                            'Basic realm="holygravity"',
+                            'Basic realm="holyclauder"',
                         )
 
                     # Authenticated GET -> 200 JSON, cached
@@ -806,7 +687,7 @@ class TestStatusServiceAndHttpApi(unittest.TestCase):
                         self.assertTrue(data["required_ready"])
                         self.assertEqual(
                             set(data["checks"].keys()),
-                            {"agy", "postgres", "gh", "git", "docker"},
+                            {"claude", "postgres", "gh", "git", "docker"},
                         )
                     self.assertEqual(hits, 5)
 

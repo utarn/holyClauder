@@ -1,12 +1,12 @@
-# Antigravity App-Deployment Rule and Default Dev Ports — Implementation Plan
+# Claude Code App-Deployment Rule and Default Dev Ports — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Publish the standard dev-server ports by default and add an always-present Antigravity global rule requiring every app to deploy via Docker Compose, ship `run.sh`/`run.ps1`, and use PostgreSQL.
+**Goal:** Publish the standard dev-server ports by default and add an always-present Claude Code global rule requiring every app to deploy via Docker Compose, ship `run.sh`/`run.ps1`, and use PostgreSQL.
 
-**Architecture:** Both Compose files publish thirteen loopback dev ports and default `HOLYGRAVITY_PUBLISHED_PORTS` to the same list so the existing ports rule is generated. A new static seeder writes `~/.gemini/config/rules/holygravity-app-deployment.md` at container start. Two reference scripts ship in the image at `/usr/local/share/holygravity/templates/` for `agy` to copy into each app.
+**Architecture:** Both Compose files publish thirteen loopback dev ports and default `HOLYCLAUDER_PUBLISHED_PORTS` to the same list so the existing ports rule is generated. A new static seeder writes `~/.claude/config/rules/holyclauder-app-deployment.md` at container start. Two reference scripts ship in the image at `/usr/local/share/holyclauder/templates/` for `claude` to copy into each app.
 
-**Tech Stack:** Bash (`set -Eeuo pipefail`), PowerShell, Markdown rules for Antigravity CLI, Docker Compose, Node.js `node:test`.
+**Tech Stack:** Bash (`set -Eeuo pipefail`), PowerShell, Markdown rules for Claude Code CLI, Docker Compose, Node.js `node:test`.
 
 **Spec:** `docs/superpowers/specs/2026-12-05-app-deployment-rule-design.md`
 
@@ -14,7 +14,7 @@
 
 - Every published port binds `127.0.0.1` only.
 - The quick and full Compose files must agree on ports, environment, and the thirteen-port default.
-- Generated rules: first line `<!-- managed-by: holygravity -->`, mode `0644`, atomic replace, idempotent, preserve user-authored files/symlinks/directories, and exit 0 with a warning when the destination is unusable.
+- Generated rules: first line `<!-- managed-by: holyclauder -->`, mode `0644`, atomic replace, idempotent, preserve user-authored files/symlinks/directories, and exit 0 with a warning when the destination is unusable.
 - `run.sh` and `run.ps1` default to `docker-compose.yml`, accept an override, support exactly `start`, `stop`, `restart`, `list`, and print every published host port as an access URL after `start`/`list`.
 - The app's database is a self-contained `postgres` service copied from `docker-compose.full.yaml`; never SQLite, in-memory, or JSON.
 - Do not commit or push; the user has not requested it.
@@ -25,7 +25,7 @@
 - **Port collision on the host:** `run.sh start` must surface Docker Compose's bind error and exit non-zero rather than claiming success.
 - **Docker Compose missing:** both scripts must fail with a clear message, not a raw command-not-found trace.
 - **Custom compose filename:** an override (`-f other.yml` / `-ComposeFile other.yml`) must be used for every command, not just `start`.
-- **User-authored rule:** a hand-written `holygravity-app-deployment.md` without the marker, or a symlink at that path, must never be overwritten.
+- **User-authored rule:** a hand-written `holyclauder-app-deployment.md` without the marker, or a symlink at that path, must never be overwritten.
 - **Windows PowerShell:** `run.ps1` must parse and run the same four commands under `pwsh` on Linux and Windows PowerShell.
 
 ---
@@ -43,7 +43,7 @@
 
 **Interfaces:**
 - Produces: active loopback mappings `127.0.0.1:{3000,5173,5174,5175,4321,4322,4323,4173,4174,4175,8000,8001,8002}:{same}`
-- Produces: `HOLYGRAVITY_PUBLISHED_PORTS` default `3000,5173,5174,5175,4321,4322,4323,4173,4174,4175,8000,8001,8002`
+- Produces: `HOLYCLAUDER_PUBLISHED_PORTS` default `3000,5173,5174,5175,4321,4322,4323,4173,4174,4175,8000,8001,8002`
 
 - [ ] **Step 1: Update the contract test to expect the live ports (it must fail first)**
 
@@ -61,10 +61,10 @@ for pattern in "${active[@]}"; do
     grep -Eq "^[[:space:]]*-[[:space:]]*\"${pattern}\"" "$file" \
         || fail "$label is missing the active '${pattern}' mapping"
 done
-grep -Eq '^[[:space:]]*#.*HOLYGRAVITY_WEB_PORT' "$file" \
-    || fail "$label must keep HOLYGRAVITY_WEB_PORT commented"
-grep -Eq '^[[:space:]]*#.*HOLYGRAVITY_POSTGRES_PORT' "$file" \
-    || fail "$label must keep HOLYGRAVITY_POSTGRES_PORT commented"
+grep -Eq '^[[:space:]]*#.*HOLYCLAUDER_WEB_PORT' "$file" \
+    || fail "$label must keep HOLYCLAUDER_WEB_PORT commented"
+grep -Eq '^[[:space:]]*#.*HOLYCLAUDER_POSTGRES_PORT' "$file" \
+    || fail "$label must keep HOLYCLAUDER_POSTGRES_PORT commented"
 ```
 
 Update the file header comment (lines 15-20) and rename the function to `check_dev_ports`. In the reachability block (around line 622), delete the `sed` that uncomments `8000` and replace it with a check that the mapping is already active:
@@ -89,7 +89,7 @@ In `docker-compose.yaml`, replace the commented template with:
       # --- Dev-server ports (loopback-only) ---
       # Published by default so a dev server running in the container is
       # reachable from the host at the same port. Keep
-      # HOLYGRAVITY_PUBLISHED_PORTS in sync so agy prefers these ports.
+      # HOLYCLAUDER_PUBLISHED_PORTS in sync so claude prefers these ports.
       - "127.0.0.1:3000:3000"  # Next.js / Express / generic Node dev server
       - "127.0.0.1:5173:5173"  # Vite dev server
       - "127.0.0.1:5174:5174"  # Vite dev server (second instance)
@@ -103,7 +103,7 @@ In `docker-compose.yaml`, replace the commented template with:
       - "127.0.0.1:8000:8000"  # Django / Flask / python3 -m http.server / http-server
       - "127.0.0.1:8001:8001"  # Generic HTTP server (second instance)
       - "127.0.0.1:8002:8002"  # Generic HTTP server (third instance)
-      # - "127.0.0.1:${HOLYGRAVITY_WEB_PORT:-8080}:${HOLYGRAVITY_WEB_PORT:-8080}"  # App web port
+      # - "127.0.0.1:${HOLYCLAUDER_WEB_PORT:-8080}:${HOLYCLAUDER_WEB_PORT:-8080}"  # App web port
 ```
 
 Apply the same list in `docker-compose.full.yaml`, replacing its `Dev-app port template` block (keep that file's long explanatory comment above it).
@@ -111,14 +111,14 @@ Apply the same list in `docker-compose.full.yaml`, replacing its `Dev-app port t
 In both files, change the environment default to:
 
 ```yaml
-      - HOLYGRAVITY_PUBLISHED_PORTS=${HOLYGRAVITY_PUBLISHED_PORTS:-3000,5173,5174,5175,4321,4322,4323,4173,4174,4175,8000,8001,8002}
+      - HOLYCLAUDER_PUBLISHED_PORTS=${HOLYCLAUDER_PUBLISHED_PORTS:-3000,5173,5174,5175,4321,4322,4323,4173,4174,4175,8000,8001,8002}
 ```
 
 - [ ] **Step 4: Update `.env.example` and docs**
 
-Set `HOLYGRAVITY_PUBLISHED_PORTS=3000,5173,5174,5175,4321,4322,4323,4173,4174,4175,8000,8001,8002` and rewrite its comment to say the ports are published by default and the variable only changes the generated rule/preference order.
+Set `HOLYCLAUDER_PUBLISHED_PORTS=3000,5173,5174,5175,4321,4322,4323,4173,4174,4175,8000,8001,8002` and rewrite its comment to say the ports are published by default and the variable only changes the generated rule/preference order.
 
-In `docs/configuration.md`, also rewrite the `## Published ports` table (around lines 102-115): change "The only default published mapping is the terminal" to say the terminal and the thirteen dev ports are published by default; list each active mapping and keep the two commented templates (web and Postgres). In `README.md` line 158, change "only `127.0.0.1:${HOLYGRAVITY_TERMINAL_PORT:-7681}:7681`" to include the thirteen dev ports.
+In `docs/configuration.md`, also rewrite the `## Published ports` table (around lines 102-115): change "The only default published mapping is the terminal" to say the terminal and the thirteen dev ports are published by default; list each active mapping and keep the two commented templates (web and Postgres). In `README.md` line 158, change "only `127.0.0.1:${HOLYCLAUDER_TERMINAL_PORT:-7681}:7681`" to include the thirteen dev ports.
 
 In `README.md`, replace the port table with one row per group, using the full literal mappings so the docs test finds them:
 
@@ -130,12 +130,12 @@ In `README.md`, replace the port table with one row per group, using the full li
 | `127.0.0.1:4321:4321`, `127.0.0.1:4322:4322`, `127.0.0.1:4323:4323` | Astro dev servers |
 | `127.0.0.1:4173:4173`, `127.0.0.1:4174:4174`, `127.0.0.1:4175:4175` | Vite preview servers |
 | `127.0.0.1:8000:8000`, `127.0.0.1:8001:8001`, `127.0.0.1:8002:8002` | Django, Flask, `python3 -m http.server`, `http-server` |
-| `127.0.0.1:${HOLYGRAVITY_WEB_PORT:-8080}:${HOLYGRAVITY_WEB_PORT:-8080}` | Optional arbitrary web app (commented out) |
+| `127.0.0.1:${HOLYCLAUDER_WEB_PORT:-8080}:${HOLYCLAUDER_WEB_PORT:-8080}` | Optional arbitrary web app (commented out) |
 ```
 
-Follow it with: these are published by default on loopback; the container app must listen on the same port; `HOLYGRAVITY_PUBLISHED_PORTS` defaults to the same thirteen ports and only needs changing if you alter the mappings.
+Follow it with: these are published by default on loopback; the container app must listen on the same port; `HOLYCLAUDER_PUBLISHED_PORTS` defaults to the same thirteen ports and only needs changing if you alter the mappings.
 
-In `docs/configuration.md`, change the `HOLYGRAVITY_PUBLISHED_PORTS` default to the thirteen-port list and state the ports are published by default.
+In `docs/configuration.md`, change the `HOLYCLAUDER_PUBLISHED_PORTS` default to the thirteen-port list and state the ports are published by default.
 
 - [ ] **Step 5: Verify**
 
@@ -149,26 +149,26 @@ Expected: exit 0. Then rerun the smoke test if the daemon is available.
 ### Task 2: Add the app-deployment rule seeder
 
 **Files:**
-- Create: `scripts/seed-agy-deployment-rule.sh`
-- Test: `tests/agy-deployment-rule.test.mjs`
+- Create: `scripts/seed-claude-deployment-rule.sh`
+- Test: `tests/claude-deployment-rule.test.mjs`
 
 **Interfaces:**
-- Produces: `seed-agy-deployment-rule.sh [--dest-dir DIR] [--owner UID:GID] [--check-user USER] [--log-prefix PREFIX]`
-- Produces: `DIR/holygravity-app-deployment.md`
+- Produces: `seed-claude-deployment-rule.sh [--dest-dir DIR] [--owner UID:GID] [--check-user USER] [--log-prefix PREFIX]`
+- Produces: `DIR/holyclauder-app-deployment.md`
 - Behavior: static output; exit 0 on success/skip/warning, exit 2 on an unknown argument.
 
 - [ ] **Step 1: Write the failing tests**
 
-Create `tests/agy-deployment-rule.test.mjs` modelled on `tests/agy-postgres-rule.test.mjs`, with `runRule(args, env)` and a temp root per test. Assert:
+Create `tests/claude-deployment-rule.test.mjs` modelled on `tests/claude-postgres-rule.test.mjs`, with `runRule(args, env)` and a temp root per test. Assert:
 
 ```js
 test('writes a managed app-deployment rule', () => {
-  // first line is '<!-- managed-by: holygravity -->'
+  // first line is '<!-- managed-by: holyclauder -->'
   // content includes '# App deployment conventions'
   // content includes 'docker-compose.yml'
   // content includes 'run.sh' and 'run.ps1'
   // content includes 'start', 'stop', 'restart', 'list'
-  // content includes '/usr/local/share/holygravity/templates/run.sh'
+  // content includes '/usr/local/share/holyclauder/templates/run.sh'
   // content includes 'postgres:19.0-trixie'
   // content includes 'docker-compose.full.yaml'
   // content includes 'SQLite'
@@ -183,21 +183,21 @@ test('warns and exits 0 when the destination is a regular file or unwritable');
 test('exits 2 on an unknown argument');
 ```
 
-Use `cleanEnv()` that removes `HOLYGRAVITY_*` variables so the test proves the seeder is static.
+Use `cleanEnv()` that removes `HOLYCLAUDER_*` variables so the test proves the seeder is static.
 
 - [ ] **Step 2: Run the tests to confirm they fail**
 
-Run: `taskset -c 0-3 node --test tests/agy-deployment-rule.test.mjs`
-Expected: FAIL with `No such file or directory` for `scripts/seed-agy-deployment-rule.sh`.
+Run: `taskset -c 0-3 node --test tests/claude-deployment-rule.test.mjs`
+Expected: FAIL with `No such file or directory` for `scripts/seed-claude-deployment-rule.sh`.
 
 - [ ] **Step 3: Implement the seeder**
 
-Copy the structure of `scripts/seed-agy-database-rule.sh` (argument parsing, destination creation, writability check, target-preservation checks, temp-file + `mv`, mode `0644`, conditional `chown`). Remove all environment inputs. Set `RULE_NAME="holygravity-app-deployment.md"`, `MARKER`, `LOG_PREFIX="agy-deployment-rule"`, and default `DEST_DIR="${HOME:-/home/dev}/.gemini/config/rules"`.
+Copy the structure of `scripts/seed-claude-database-rule.sh` (argument parsing, destination creation, writability check, target-preservation checks, temp-file + `mv`, mode `0644`, conditional `chown`). Remove all environment inputs. Set `RULE_NAME="holyclauder-app-deployment.md"`, `MARKER`, `LOG_PREFIX="claude-deployment-rule"`, and default `DEST_DIR="${HOME:-/home/dev}/.claude/config/rules"`.
 
 The heredoc body (quoted, with no `%s` substitution) must be exactly:
 
 ```markdown
-<!-- managed-by: holygravity -->
+<!-- managed-by: holyclauder -->
 # App deployment conventions
 
 Every application you create in this container must follow these conventions.
@@ -206,14 +206,14 @@ Every application you create in this container must follow these conventions.
 
 - Package and deploy every app with Docker Compose. The app root must contain a `docker-compose.yml`.
 - Do not present bare `npm run dev`, `python app.py`, or ad-hoc background processes as the deployment path.
-- Bind the app to `0.0.0.0` inside the container and use one of the published ports from the HolyGravity ports rule so it is reachable from the host.
+- Bind the app to `0.0.0.0` inside the container and use one of the published ports from the HolyClauder ports rule so it is reachable from the host.
 
 ## Ship run.sh and run.ps1
 
 Every app must include both scripts at its repository root. Copy and adapt the reference implementations:
 
-- `/usr/local/share/holygravity/templates/run.sh`
-- `/usr/local/share/holygravity/templates/run.ps1`
+- `/usr/local/share/holyclauder/templates/run.sh`
+- `/usr/local/share/holyclauder/templates/run.ps1`
 
 They must support:
 
@@ -227,16 +227,16 @@ Keep `run.sh` executable (`chmod +x run.sh`). The default compose file is `docke
 ## Use PostgreSQL
 
 - Prefer PostgreSQL for persistence. Do not use SQLite, an in-memory database, or JSON files as the primary store.
-- Use the `postgres` service from HolyGravity's `docker-compose.full.yaml`: image `postgres:19.0-trixie`, standard `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` variables, and a named volume at `/var/lib/postgresql`.
-- For local deployment outside the HolyGravity container, include that `postgres` service in the app's own `docker-compose.yml` so `run.sh start` brings up the app and database together. Do not require the HolyGravity stack to be running.
+- Use the `postgres` service from HolyClauder's `docker-compose.full.yaml`: image `postgres:19.0-trixie`, standard `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` variables, and a named volume at `/var/lib/postgresql`.
+- For local deployment outside the HolyClauder container, include that `postgres` service in the app's own `docker-compose.yml` so `run.sh start` brings up the app and database together. Do not require the HolyClauder stack to be running.
 - Read the password from the environment; never hardcode or commit it.
 ```
 
 - [ ] **Step 4: Run the tests to confirm they pass**
 
-Run: `taskset -c 0-3 node --test tests/agy-deployment-rule.test.mjs`
+Run: `taskset -c 0-3 node --test tests/claude-deployment-rule.test.mjs`
 Expected: PASS.
-Run: `taskset -c 0-3 shellcheck scripts/seed-agy-deployment-rule.sh`
+Run: `taskset -c 0-3 shellcheck scripts/seed-claude-deployment-rule.sh`
 Expected: no findings.
 
 ---
@@ -249,12 +249,12 @@ Expected: no findings.
 - Modify: `Dockerfile:284-295`
 - Modify: `scripts/entrypoint.sh:31-32,233-245`
 - Test: `tests/run-scripts.test.mjs`
-- Test: `tests/agy-deployment-rule.test.mjs` (add wiring test)
+- Test: `tests/claude-deployment-rule.test.mjs` (add wiring test)
 
 **Interfaces:**
 - Produces: `run.sh [-f FILE] start|stop|restart|list|help`
 - Produces: `run.ps1 [-ComposeFile FILE] start|stop|restart|list|help` (alias `-File`)
-- Produces: image paths `/usr/local/share/holygravity/templates/run.sh` and `/usr/local/share/holygravity/templates/run.ps1`
+- Produces: image paths `/usr/local/share/holyclauder/templates/run.sh` and `/usr/local/share/holyclauder/templates/run.ps1`
 - Consumes: the rule text from Task 2 (paths must match exactly)
 
 - [ ] **Step 1: Write the failing script tests**
@@ -296,22 +296,22 @@ Mirror the behavior: `[CmdletBinding()] param([Parameter(Position=0)][ValidateSe
 In `Dockerfile`, after the existing seeder COPYs add:
 
 ```dockerfile
-COPY scripts/seed-agy-deployment-rule.sh /usr/local/bin/seed-agy-deployment-rule.sh
-COPY templates/run.sh /usr/local/share/holygravity/templates/run.sh
-COPY templates/run.ps1 /usr/local/share/holygravity/templates/run.ps1
+COPY scripts/seed-claude-deployment-rule.sh /usr/local/bin/seed-claude-deployment-rule.sh
+COPY templates/run.sh /usr/local/share/holyclauder/templates/run.sh
+COPY templates/run.ps1 /usr/local/share/holyclauder/templates/run.ps1
 ```
 
-Extend the existing `chmod 0755` RUN segment with `/usr/local/bin/seed-agy-deployment-rule.sh` and `/usr/local/share/holygravity/templates/run.sh`, and add `&& chmod 0644 /usr/local/share/holygravity/templates/run.ps1` before the skills install.
+Extend the existing `chmod 0755` RUN segment with `/usr/local/bin/seed-claude-deployment-rule.sh` and `/usr/local/share/holyclauder/templates/run.sh`, and add `&& chmod 0644 /usr/local/share/holyclauder/templates/run.ps1` before the skills install.
 
-In `scripts/entrypoint.sh`, add `SEED_DEPLOY_RULE_SCRIPT="/usr/local/bin/seed-agy-deployment-rule.sh"` beside the other seeders, then add a block after the published-ports block that builds `--dest-dir "$AGENT_RULES_DIR" --log-prefix "entrypoint"` (plus `--owner`/`--check-user` when root) and runs the seeder guarded by `|| warn "App-deployment rule seeding encountered an error; continuing startup"`.
+In `scripts/entrypoint.sh`, add `SEED_DEPLOY_RULE_SCRIPT="/usr/local/bin/seed-claude-deployment-rule.sh"` beside the other seeders, then add a block after the published-ports block that builds `--dest-dir "$AGENT_RULES_DIR" --log-prefix "entrypoint"` (plus `--owner`/`--check-user` when root) and runs the seeder guarded by `|| warn "App-deployment rule seeding encountered an error; continuing startup"`.
 
 - [ ] **Step 6: Add the wiring assertions**
 
-In `tests/agy-deployment-rule.test.mjs` add a test mirroring the ports-rule wiring test: the Dockerfile copies the seeder and both templates; the same `chmod 0755` RUN segment includes the seeder and `run.sh`; `entrypoint.sh` contains the seeder path and invokes it after `"$SEED_PORTS_RULE_SCRIPT"`.
+In `tests/claude-deployment-rule.test.mjs` add a test mirroring the ports-rule wiring test: the Dockerfile copies the seeder and both templates; the same `chmod 0755` RUN segment includes the seeder and `run.sh`; `entrypoint.sh` contains the seeder path and invokes it after `"$SEED_PORTS_RULE_SCRIPT"`.
 
 - [ ] **Step 7: Verify**
 
-Run: `taskset -c 0-3 node --test tests/run-scripts.test.mjs tests/agy-deployment-rule.test.mjs`
+Run: `taskset -c 0-3 node --test tests/run-scripts.test.mjs tests/claude-deployment-rule.test.mjs`
 Expected: PASS.
 Run: `taskset -c 0-3 shellcheck templates/run.sh && bash -n scripts/entrypoint.sh`
 Expected: no findings.
@@ -323,8 +323,8 @@ Expected: usage text, exit 0.
 ### Task 4: Name the PostgreSQL service in the existing rule
 
 **Files:**
-- Modify: `scripts/seed-agy-database-rule.sh:155-180`
-- Test: `tests/agy-postgres-rule.test.mjs:40-80`
+- Modify: `scripts/seed-claude-database-rule.sh:155-180`
+- Test: `tests/claude-postgres-rule.test.mjs:40-80`
 
 **Interfaces:**
 - Consumes: existing `PGHOST`/`PGPORT`/`PGUSER`/`PGDATABASE` behavior (unchanged)
@@ -332,7 +332,7 @@ Expected: usage text, exit 0.
 
 - [ ] **Step 1: Add the failing assertions**
 
-In the first test of `tests/agy-postgres-rule.test.mjs`, add:
+In the first test of `tests/claude-postgres-rule.test.mjs`, add:
 
 ```js
 assert.ok(content.includes('`postgres` service'));
@@ -343,16 +343,16 @@ assert.ok(content.includes('Do not start or install another PostgreSQL server'))
 
 - [ ] **Step 2: Run to confirm failure**
 
-Run: `taskset -c 0-3 node --test tests/agy-postgres-rule.test.mjs`
+Run: `taskset -c 0-3 node --test tests/claude-postgres-rule.test.mjs`
 Expected: FAIL on the first new assertion.
 
 - [ ] **Step 3: Extend the rule body**
 
-In the `## How to build apps here` section, replace the database bullets with text that states: the database is the `postgres` service defined in HolyGravity's `docker-compose.full.yaml`; do not start or install another PostgreSQL server; for local deployment outside the container, include that service in the app's own `docker-compose.yml` so `run.sh start` brings up app and database together. Keep the existing no-SQLite and `DATABASE_URL`/`PG*` bullets.
+In the `## How to build apps here` section, replace the database bullets with text that states: the database is the `postgres` service defined in HolyClauder's `docker-compose.full.yaml`; do not start or install another PostgreSQL server; for local deployment outside the container, include that service in the app's own `docker-compose.yml` so `run.sh start` brings up app and database together. Keep the existing no-SQLite and `DATABASE_URL`/`PG*` bullets.
 
 - [ ] **Step 4: Verify**
 
-Run: `taskset -c 0-3 node --test tests/agy-postgres-rule.test.mjs`
+Run: `taskset -c 0-3 node --test tests/claude-postgres-rule.test.mjs`
 Expected: PASS.
 
 ---
@@ -363,12 +363,12 @@ Expected: PASS.
 
 - [ ] **Step 1: Run the fast test suites**
 
-Run: `taskset -c 0-3 node --test tests/agy-deployment-rule.test.mjs tests/agy-ports-rule.test.mjs tests/agy-postgres-rule.test.mjs tests/docs_contract.test.mjs tests/run-scripts.test.mjs`
+Run: `taskset -c 0-3 node --test tests/claude-deployment-rule.test.mjs tests/claude-ports-rule.test.mjs tests/claude-postgres-rule.test.mjs tests/docs_contract.test.mjs tests/run-scripts.test.mjs`
 Expected: PASS.
 
 - [ ] **Step 2: Run shell and Markdown checks**
 
-Run: `taskset -c 0-3 shellcheck scripts/seed-agy-deployment-rule.sh scripts/seed-agy-database-rule.sh scripts/entrypoint.sh templates/run.sh`
+Run: `taskset -c 0-3 shellcheck scripts/seed-claude-deployment-rule.sh scripts/seed-claude-database-rule.sh scripts/entrypoint.sh templates/run.sh`
 Expected: no findings.
 Run: `taskset -c 0-3 npx markdownlint-cli2 README.md docs/configuration.md docs/superpowers/specs/2026-12-05-app-deployment-rule-design.md`
 Expected: no findings (MD013 is disabled by the repo config).

@@ -5,7 +5,7 @@ Status: approved
 
 ## Intent
 
-Bumping the HolyGravity image version is a manual, error-prone edit: `VERSION`
+Bumping the HolyClauder image version is a manual, error-prone edit: `VERSION`
 must stay in lockstep with the Dockerfile default and two README mentions.
 `tests/image-tags.test.mjs` enforces the VERSION/Dockerfile pair, but nothing
 updates them. A single script should move the version everywhere it is declared.
@@ -69,7 +69,7 @@ node scripts/bump-version.mjs <patch|minor|major|X.Y.Z> [--dry-run] [--root <dir
   - An explicit `X.Y.Z` (optionally `vX.Y.Z`) is validated and used as-is.
 - Rewrites exactly these four spots with anchored patterns:
   - `VERSION` — the bare version.
-  - `Dockerfile` — `ARG HOLYGRAVITY_VERSION=<version>`.
+  - `Dockerfile` — `ARG HOLYCLAUDER_VERSION=<version>`.
   - `README.md` — the `(currently `<version>`)` sentence.
   - `README.md` — the layout comment `application version (<version>)`.
 - Reads all files, computes every replacement, and only then writes. If any

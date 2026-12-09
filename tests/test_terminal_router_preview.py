@@ -23,10 +23,10 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-import holygravity_router  # noqa: E402
-from holygravity_router.apps import AppsService, DetectedApp  # noqa: E402
-from holygravity_router.config import RouterConfig  # noqa: E402
-from holygravity_router.preview import (  # noqa: E402
+import holyclauder_router  # noqa: E402
+from holyclauder_router.apps import AppsService, DetectedApp  # noqa: E402
+from holyclauder_router.config import RouterConfig  # noqa: E402
+from holyclauder_router.preview import (  # noqa: E402
     HOST_GATEWAY_CONNECT_TIMEOUT,
     PREVIEW_COOKIE_NAME,
     PREVIEW_NETWORK_NAME,
@@ -45,12 +45,12 @@ from holygravity_router.preview import (  # noqa: E402
     sanitize_preview_set_cookie,
     strip_preview_cookie_from_header,
 )
-from holygravity_router.routing import (  # noqa: E402
+from holyclauder_router.routing import (  # noqa: E402
     is_preview_path,
     is_router_owned_path,
     is_studio_path,
 )
-from holygravity_router.security import expected_basic_credentials  # noqa: E402
+from holyclauder_router.security import expected_basic_credentials  # noqa: E402
 
 
 def _load_router_module():
@@ -126,16 +126,16 @@ def _has_ipv6_loopback() -> bool:
 
 class TestPreviewUnitHelpers(unittest.TestCase):
     def test_package_exports_and_dockerfile_smoke_check(self) -> None:
-        self.assertTrue(hasattr(holygravity_router, "PreviewService"))
-        self.assertTrue(hasattr(holygravity_router, "handle_preview_request"))
-        self.assertTrue(hasattr(holygravity_router, "handle_preview_fallback_request"))
-        self.assertTrue(hasattr(holygravity_router, "is_router_owned_path"))
+        self.assertTrue(hasattr(holyclauder_router, "PreviewService"))
+        self.assertTrue(hasattr(holyclauder_router, "handle_preview_request"))
+        self.assertTrue(hasattr(holyclauder_router, "handle_preview_fallback_request"))
+        self.assertTrue(hasattr(holyclauder_router, "is_router_owned_path"))
 
         dockerfile_text = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
-        self.assertIn("holygravity_router.preview", dockerfile_text)
+        self.assertIn("holyclauder_router.preview", dockerfile_text)
 
         compose_text = (REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
-        self.assertIn("holygravity-preview", compose_text)
+        self.assertIn("holyclauder-preview", compose_text)
 
     def test_port_and_path_parsing_blocks_hostnames_and_invalid_ports(self) -> None:
         for valid in ("1", "80", "3000", "5173", "65535"):
@@ -207,8 +207,8 @@ class TestPreviewUnitHelpers(unittest.TestCase):
             "/shell",
             "/shell/",
             "/shell/ws",
-            "/agy",
-            "/agy/upload",
+            "/claude",
+            "/claude/upload",
             "/database",
             "/database/login",
             "/files",
@@ -248,7 +248,7 @@ class TestPreviewUnitHelpers(unittest.TestCase):
     ) -> None:
         creds = expected_basic_credentials("secret-pw")
 
-        # HolyGravity Basic Auth is stripped; spoofed X-Forwarded-* overwritten.
+        # HolyClauder Basic Auth is stripped; spoofed X-Forwarded-* overwritten.
         req_basic = SimpleNamespace(
             scheme="http",
             remote="10.0.0.42",
@@ -816,17 +816,17 @@ class TestPreviewRouterIntegration(unittest.IsolatedAsyncioTestCase):
         async def docker_inspect_container(req: web.Request) -> web.Response:
             cid = req.match_info["cid"]
             docker_calls.append(("GET", f"/containers/{cid}/json", None))
-            if cid in ("holygravity", "hg-self-cid"):
+            if cid in ("holyclauder", "hc-self-cid"):
                 return web.json_response(
                     {
-                        "Id": "hg-self-cid",
+                        "Id": "hc-self-cid",
                         "NetworkSettings": {
                             "Networks": {
-                                "holygravity_holygravity": {
+                                "holyclauder_holyclauder": {
                                     "NetworkID": "net-core-1",
                                     "IPAddress": "172.20.0.2",
                                 },
-                                "holygravity_holygravity-preview": {
+                                "holyclauder_holyclauder-preview": {
                                     "NetworkID": "net-preview-1",
                                     "IPAddress": "172.26.0.2",
                                 },
@@ -839,7 +839,7 @@ class TestPreviewRouterIntegration(unittest.IsolatedAsyncioTestCase):
                     "myapp_default": {"NetworkID": "net-app-1", "IPAddress": "192.0.2.50"}
                 }
                 if cid in attached_containers:
-                    nets["holygravity_holygravity-preview"] = {
+                    nets["holyclauder_holyclauder-preview"] = {
                         "NetworkID": "net-preview-1",
                         "IPAddress": "127.0.0.1",
                     }
@@ -852,7 +852,7 @@ class TestPreviewRouterIntegration(unittest.IsolatedAsyncioTestCase):
                         "Id": already_cid,
                         "NetworkSettings": {
                             "Networks": {
-                                "holygravity_holygravity-preview": {
+                                "holyclauder_holyclauder-preview": {
                                     "NetworkID": "net-preview-1",
                                     "IPAddress": "127.0.0.1",
                                 }
@@ -867,10 +867,10 @@ class TestPreviewRouterIntegration(unittest.IsolatedAsyncioTestCase):
             body = await req.json()
             docker_calls.append(("POST", f"/networks/{net_ref}/connect", body))
             target_cid = body.get("Container")
-            # Must NEVER connect holygravity to any network!
-            self.assertNotEqual(target_cid, "hg-self-cid")
-            self.assertNotEqual(target_cid, "holygravity")
-            self.assertIn(net_ref, ("net-preview-1", "holygravity_holygravity-preview"))
+            # Must NEVER connect holyclauder to any network!
+            self.assertNotEqual(target_cid, "hc-self-cid")
+            self.assertNotEqual(target_cid, "holyclauder")
+            self.assertIn(net_ref, ("net-preview-1", "holyclauder_holyclauder-preview"))
             if target_cid == already_cid:
                 return web.Response(
                     status=409,
@@ -884,7 +884,7 @@ class TestPreviewRouterIntegration(unittest.IsolatedAsyncioTestCase):
         docker_app.router.add_get("/containers/{cid}/json", docker_inspect_container)
         docker_app.router.add_post("/networks/{net}/connect", docker_connect_network)
 
-        tmp_dir = tempfile.TemporaryDirectory(prefix="hg-preview-sock-")
+        tmp_dir = tempfile.TemporaryDirectory(prefix="hc-preview-sock-")
         sock_path = os.path.join(tmp_dir.name, "docker.sock")
         docker_runner = web.AppRunner(docker_app)
         await docker_runner.setup()
@@ -897,12 +897,12 @@ class TestPreviewRouterIntegration(unittest.IsolatedAsyncioTestCase):
         already_pub_port = 19103
 
         sibling_apps = [
-            # Step 2: already shares holygravity_holygravity-preview -> direct bridge IP!
+            # Step 2: already shares holyclauder_holyclauder-preview -> direct bridge IP!
             _make_sibling_app(
                 public_port=shared_pub_port,
                 private_port=shared_priv_port,
                 container_id="aaaa1111",
-                networks={"holygravity_holygravity-preview": "127.0.0.1"},
+                networks={"holyclauder_holyclauder-preview": "127.0.0.1"},
             ),
             # Step 3: NOT on shared network; reachable via host.docker.internal:<gw_pub_port>
             _make_sibling_app(
@@ -951,8 +951,8 @@ class TestPreviewRouterIntegration(unittest.IsolatedAsyncioTestCase):
         )
         preview_service = PreviewService(
             apps_service,
-            env={"DOCKER_HOST": f"unix://{sock_path}", "HOLYGRAVITY_CONTAINER_NAME": "holygravity"},
-            self_container_id="hg-self-cid",
+            env={"DOCKER_HOST": f"unix://{sock_path}", "HOLYCLAUDER_CONTAINER_NAME": "holyclauder"},
+            self_container_id="hc-self-cid",
             host_gateway_host="127.0.0.1",
             host_gateway_timeout=HOST_GATEWAY_CONNECT_TIMEOUT,
             tcp_probe=controlled_tcp_probe,
@@ -1110,7 +1110,7 @@ class TestPreviewRouterIntegration(unittest.IsolatedAsyncioTestCase):
 
         app_b.router.add_route("*", "/{tail:.*}", app_b_http)
 
-        # Fake router-owned backends (/shell, /agy, /database) to prove zero hijacking.
+        # Fake router-owned backends (/shell, /claude, /database) to prove zero hijacking.
         async def _make_backend(prefix: str) -> web.Application:
             backend_app = web.Application()
 
@@ -1121,7 +1121,7 @@ class TestPreviewRouterIntegration(unittest.IsolatedAsyncioTestCase):
             return backend_app
 
         shell_app = await _make_backend("shell-backend")
-        agy_app = await _make_backend("agy-backend")
+        agy_app = await _make_backend("claude-backend")
         db_app = await _make_backend("pgadmin-backend")
 
         a_runner, port_a = await self._start_server(app_a)
@@ -1140,7 +1140,7 @@ class TestPreviewRouterIntegration(unittest.IsolatedAsyncioTestCase):
         config = RouterConfig(
             password=b"ws-fallback-pw",
             shell_backend=f"http://127.0.0.1:{shell_port}",
-            agy_backend=f"http://127.0.0.1:{agy_port}",
+            claude_backend=f"http://127.0.0.1:{agy_port}",
             pgadmin_backend=f"http://127.0.0.1:{db_port}",
         )
         router_app = router_mod.create_app(config=config, apps_service=apps_service)
@@ -1236,15 +1236,15 @@ class TestPreviewRouterIntegration(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(resp.status, 200)
                     text = await resp.text()
                     self.assertNotIn("App A", text)
-                    self.assertIn("HolyGravity", text)
+                    self.assertIn("HolyClauder", text)
 
                 async with client.get(f"{base_http}/shell/", headers=cookie_hdr) as resp:
                     self.assertEqual(resp.status, 200)
                     self.assertEqual(await resp.text(), "shell-backend:/shell/")
 
-                async with client.get(f"{base_http}/agy/", headers=cookie_hdr) as resp:
+                async with client.get(f"{base_http}/claude/", headers=cookie_hdr) as resp:
                     self.assertEqual(resp.status, 200)
-                    self.assertEqual(await resp.text(), "agy-backend:/agy/")
+                    self.assertEqual(await resp.text(), "claude-backend:/claude/")
 
                 async with client.get(f"{base_http}/database/", headers=cookie_hdr) as resp:
                     self.assertEqual(resp.status, 200)

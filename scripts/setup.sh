@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# HolyGravity — automatic setup
+# HolyClauder — automatic setup
 #
 # Locates (or shallow-clones) the repository, writes a .env with the default
 # terminal password and a generated Postgres password, creates the bind-mount
@@ -11,35 +11,35 @@
 #   setup.sh [--dir DIR] [--ref REF] [--no-start] [--build] [--full] [--help]
 #
 # The same settings can be given as environment variables:
-#   HOLYGRAVITY_SETUP_DIR, HOLYGRAVITY_SETUP_REF, HOLYGRAVITY_SETUP_START,
-#   HOLYGRAVITY_SETUP_BUILD, HOLYGRAVITY_SETUP_COMPOSE
+#   HOLYCLAUDER_SETUP_DIR, HOLYCLAUDER_SETUP_REF, HOLYCLAUDER_SETUP_START,
+#   HOLYCLAUDER_SETUP_BUILD, HOLYCLAUDER_SETUP_COMPOSE
 #
 # Typical one-liner:
 #   curl -fsSL \
-#     https://raw.githubusercontent.com/utarn/holygravity/main/scripts/setup.sh \
+#     https://raw.githubusercontent.com/utarn/holyclauder/main/scripts/setup.sh \
 #     | bash
 # ==============================================================================
 set -Eeuo pipefail
 
-REPO_URL="https://github.com/utarn/holygravity.git"
-IMAGE_REPO="registry2.zarimpun.com/ddmt/holygravity"
+REPO_URL="https://github.com/utarn/holyclauder.git"
+IMAGE_REPO="registry2.zarimpun.com/ddmt/holyclauder"
 
-SETUP_DIR="${HOLYGRAVITY_SETUP_DIR:-./holygravity}"
-SETUP_REF="${HOLYGRAVITY_SETUP_REF:-main}"
-SETUP_START="${HOLYGRAVITY_SETUP_START:-1}"
-SETUP_BUILD="${HOLYGRAVITY_SETUP_BUILD:-0}"
-SETUP_COMPOSE="${HOLYGRAVITY_SETUP_COMPOSE:-quick}"
-SETUP_GIT="${HOLYGRAVITY_SETUP_GIT:-1}"
-GIT_NAME="${HOLYGRAVITY_GIT_NAME:-}"
-GIT_EMAIL="${HOLYGRAVITY_GIT_EMAIL:-}"
-GIT_DEFAULT_NAME='HolyGravity User'
+SETUP_DIR="${HOLYCLAUDER_SETUP_DIR:-./holyclauder}"
+SETUP_REF="${HOLYCLAUDER_SETUP_REF:-main}"
+SETUP_START="${HOLYCLAUDER_SETUP_START:-1}"
+SETUP_BUILD="${HOLYCLAUDER_SETUP_BUILD:-0}"
+SETUP_COMPOSE="${HOLYCLAUDER_SETUP_COMPOSE:-quick}"
+SETUP_GIT="${HOLYCLAUDER_SETUP_GIT:-1}"
+GIT_NAME="${HOLYCLAUDER_GIT_NAME:-}"
+GIT_EMAIL="${HOLYCLAUDER_GIT_EMAIL:-}"
+GIT_DEFAULT_NAME='HolyClauder User'
 GIT_DEFAULT_EMAIL='mdmt@scigrad.com'
 GIT_IDENTITY_MISSING=0
 
-info() { printf '[holygravity-setup] %s\n' "$*"; }
-warn() { printf '[holygravity-setup] WARNING: %s\n' "$*" >&2; }
+info() { printf '[holyclauder-setup] %s\n' "$*"; }
+warn() { printf '[holyclauder-setup] WARNING: %s\n' "$*" >&2; }
 die() {
-  printf '[holygravity-setup] ERROR: %s\n' "$*" >&2
+  printf '[holyclauder-setup] ERROR: %s\n' "$*" >&2
   exit 1
 }
 
@@ -48,17 +48,17 @@ usage() {
 usage: setup.sh [options]
 
   --dir DIR    Clone destination when not already in a checkout
-               (default: ./holygravity, env HOLYGRAVITY_SETUP_DIR)
+               (default: ./holyclauder, env HOLYCLAUDER_SETUP_DIR)
   --ref REF    Branch or tag to clone (default: main,
-               env HOLYGRAVITY_SETUP_REF)
+               env HOLYCLAUDER_SETUP_REF)
   --no-start   Configure only; do not pull/build/start
-               (env HOLYGRAVITY_SETUP_START=0)
+               (env HOLYCLAUDER_SETUP_START=0)
   --build      Build locally instead of pulling the published image
-               (env HOLYGRAVITY_SETUP_BUILD=1)
+               (env HOLYCLAUDER_SETUP_BUILD=1)
   --full       Deprecated: docker-compose.yml is the only Compose file
-               (env HOLYGRAVITY_SETUP_COMPOSE=full)
+               (env HOLYCLAUDER_SETUP_COMPOSE=full)
   --skip-git-config  Do not configure the Git identity or copy the host config
-               (env HOLYGRAVITY_SETUP_GIT=0)
+               (env HOLYCLAUDER_SETUP_GIT=0)
   --help       Show this help
 USAGE
 }
@@ -102,12 +102,12 @@ while [ "$#" -gt 0 ]; do
 done
 
 if [ "$SETUP_COMPOSE" = "full" ]; then
-  warn "--full / HOLYGRAVITY_SETUP_COMPOSE=full is deprecated; docker-compose.yml is the only Compose file."
+  warn "--full / HOLYCLAUDER_SETUP_COMPOSE=full is deprecated; docker-compose.yml is the only Compose file."
 fi
 
 if [ "$(id -u 2>/dev/null || echo 1)" = "0" ]; then
-  if [ "${HOLYGRAVITY_SETUP_ALLOW_ROOT:-0}" != "1" ]; then
-    die "Refusing to run as root. Run setup.sh as the user who will own the workspace, or set HOLYGRAVITY_SETUP_ALLOW_ROOT=1 if you accept root-owned files."
+  if [ "${HOLYCLAUDER_SETUP_ALLOW_ROOT:-0}" != "1" ]; then
+    die "Refusing to run as root. Run setup.sh as the user who will own the workspace, or set HOLYCLAUDER_SETUP_ALLOW_ROOT=1 if you accept root-owned files."
   fi
   warn "Running as root; bind-mount roots and .env may be root-owned."
 fi
@@ -206,7 +206,7 @@ env_get() {
 # matching line or appends, preserving the file's line endings.
 env_set() {
   local file="$1" key="$2" value="$3" tmp cr
-  tmp="$(mktemp "${TMPDIR:-/tmp}/holygravity-env.XXXXXX")"
+  tmp="$(mktemp "${TMPDIR:-/tmp}/holyclauder-env.XXXXXX")"
   cr=""
   if grep -q $'\r$' "$file" 2>/dev/null; then
     cr=$'\r'
@@ -260,10 +260,10 @@ explain_git_identity_required() {
   info 'Set them on the host, then re-run setup:'
   info '  git config --global user.name  "Your Name"'
   info '  git config --global user.email "you@example.com"'
-  info "Setup copies ~/.gitconfig into HOLYGRAVITY_GIT_CONFIG_DIR (./data/git by default),"
+  info "Setup copies ~/.gitconfig into HOLYCLAUDER_GIT_CONFIG_DIR (./data/git by default),"
   info 'which the container mounts at /home/dev/.config/git, so the identity also'
-  info 'applies inside HolyGravity. Non-interactive: set HOLYGRAVITY_GIT_NAME and'
-  info 'HOLYGRAVITY_GIT_EMAIL instead.'
+  info 'applies inside HolyClauder. Non-interactive: set HOLYCLAUDER_GIT_NAME and'
+  info 'HOLYCLAUDER_GIT_EMAIL instead.'
 }
 
 resolve_git_identity() {
@@ -309,12 +309,12 @@ resolve_git_identity() {
 
 copy_git_config() {
   local repo_root="$1" git_dir target source
-  git_dir="$(env_get .env HOLYGRAVITY_GIT_CONFIG_DIR ./data/git)"
+  git_dir="$(env_get .env HOLYCLAUDER_GIT_CONFIG_DIR ./data/git)"
   case "$git_dir" in
     /*) target="$git_dir" ;;
     */*) target="$repo_root/${git_dir#./}" ;;
     *)
-      warn "HOLYGRAVITY_GIT_CONFIG_DIR=$git_dir is not a host path; skipping the Git config copy."
+      warn "HOLYCLAUDER_GIT_CONFIG_DIR=$git_dir is not a host path; skipping the Git config copy."
       return 0
       ;;
   esac
@@ -348,12 +348,12 @@ if [ -z "$repo_root" ]; then
   if [ -e "$target/.git" ]; then
     origin="$(git -C "$target" remote get-url origin 2>/dev/null || true)"
     case "$origin" in
-      *holygravity*) ;;
-      *) die "$target is a git checkout but not HolyGravity (origin: ${origin:-none}). Set HOLYGRAVITY_SETUP_DIR." ;;
+      *holyclauder*) ;;
+      *) die "$target is a git checkout but not HolyClauder (origin: ${origin:-none}). Set HOLYCLAUDER_SETUP_DIR." ;;
     esac
     info "Using existing checkout: $target"
   elif [ -e "$target" ] && [ -n "$(ls -A "$target" 2>/dev/null || true)" ]; then
-    die "$target exists and is not a HolyGravity checkout. Set HOLYGRAVITY_SETUP_DIR to an empty or new directory."
+    die "$target exists and is not a HolyClauder checkout. Set HOLYCLAUDER_SETUP_DIR to an empty or new directory."
   else
     info "Cloning $REPO_URL ($SETUP_REF) into $target"
     git clone --depth 1 --branch "$SETUP_REF" "$REPO_URL" "$target" ||
@@ -399,7 +399,7 @@ if [ "$created_env" = "1" ]; then
   env_set .env POSTGRES_PASSWORD "$postgres_password"
   env_set .env PUID "$(resolve_host_uid)"
   env_set .env PGID "$(resolve_host_gid)"
-  env_set .env HOLYGRAVITY_IMAGE "$image"
+  env_set .env HOLYCLAUDER_IMAGE "$image"
   info "Wrote .env with the default TTYD_PASSWORD=mdmt and a generated POSTGRES_PASSWORD"
 else
   existing_password="$(env_get .env TTYD_PASSWORD mdmt)"
@@ -408,19 +408,19 @@ else
       warn "Existing .env uses the public default TTYD_PASSWORD. Change it before exposing the terminal."
       ;;
   esac
-  existing_image="$(env_get .env HOLYGRAVITY_IMAGE holygravity:local)"
+  existing_image="$(env_get .env HOLYCLAUDER_IMAGE holyclauder:local)"
   if [ "$existing_image" != "$image" ]; then
-    env_set .env HOLYGRAVITY_IMAGE "$image"
-    info "Updated HOLYGRAVITY_IMAGE to $image"
+    env_set .env HOLYCLAUDER_IMAGE "$image"
+    info "Updated HOLYCLAUDER_IMAGE to $image"
   fi
   info "Using existing .env (other values left unchanged)"
 fi
 
 info "Creating bind-mount roots:"
-ensure_dir "$repo_root" "$(env_get .env HOLYGRAVITY_WORKSPACE ./workspace)" 755
-# `gemini` (the default) is a Docker named volume declared in both Compose
+ensure_dir "$repo_root" "$(env_get .env HOLYCLAUDER_WORKSPACE ./workspace)" 755
+# `claude` (the default) is a Docker named volume declared in both Compose
 # files. Only create a host directory when the value contains a path separator.
-agent_dir="$(env_get .env HOLYGRAVITY_AGENT_DIR gemini)"
+agent_dir="$(env_get .env HOLYCLAUDER_AGENT_DIR claude)"
 case "$agent_dir" in
   . | .. | /* | ./* | ../* | */*)
     ensure_dir "$repo_root" "$agent_dir" 700
@@ -429,18 +429,18 @@ case "$agent_dir" in
     info "  Docker named volume: $agent_dir"
     ;;
 esac
-ensure_dir "$repo_root" "$(env_get .env HOLYGRAVITY_TERMINAL_STATE ./data/terminal)" 755
-ensure_dir "$repo_root" "$(env_get .env HOLYGRAVITY_GH_CONFIG_DIR ./data/gh)" 700
-ensure_dir "$repo_root" "$(env_get .env HOLYGRAVITY_GLAB_CONFIG_DIR ./data/glab)" 700
-ensure_dir "$repo_root" "$(env_get .env HOLYGRAVITY_BDATA_CONFIG_DIR ./data/bdata)" 700
+ensure_dir "$repo_root" "$(env_get .env HOLYCLAUDER_TERMINAL_STATE ./data/terminal)" 755
+ensure_dir "$repo_root" "$(env_get .env HOLYCLAUDER_GH_CONFIG_DIR ./data/gh)" 700
+ensure_dir "$repo_root" "$(env_get .env HOLYCLAUDER_GLAB_CONFIG_DIR ./data/glab)" 700
+ensure_dir "$repo_root" "$(env_get .env HOLYCLAUDER_BDATA_CONFIG_DIR ./data/bdata)" 700
 
-git_config_dir="$(env_get .env HOLYGRAVITY_GIT_CONFIG_DIR ./data/git)"
+git_config_dir="$(env_get .env HOLYCLAUDER_GIT_CONFIG_DIR ./data/git)"
 case "$git_config_dir" in
   */*)
     ensure_dir "$repo_root" "$git_config_dir" 755
     ;;
   *)
-    warn "HOLYGRAVITY_GIT_CONFIG_DIR=$git_config_dir is not a host path; the container can use a named volume, but setup cannot copy the config into it."
+    warn "HOLYCLAUDER_GIT_CONFIG_DIR=$git_config_dir is not a host path; the container can use a named volume, but setup cannot copy the config into it."
     ;;
 esac
 
@@ -461,7 +461,7 @@ if [ "$SETUP_START" = "1" ]; then
     docker compose -f "$compose_file" up -d --build
   else
     info "Pulling $image"
-    if docker compose -f "$compose_file" pull holygravity; then
+    if docker compose -f "$compose_file" pull holyclauder; then
       docker compose -f "$compose_file" up -d
     else
       warn "Pull failed; building the image locally instead."
@@ -471,16 +471,16 @@ if [ "$SETUP_START" = "1" ]; then
   docker compose -f "$compose_file" ps || true
 fi
 
-port="$(env_get .env HOLYGRAVITY_TERMINAL_PORT 7681)"
+port="$(env_get .env HOLYCLAUDER_TERMINAL_PORT 7681)"
 password="$(env_get .env TTYD_PASSWORD mdmt)"
 
-printf '\n[holygravity-setup] HolyGravity is ready.\n'
+printf '\n[holyclauder-setup] HolyClauder is ready.\n'
 printf '  URL:      http://127.0.0.1:%s\n' "$port"
 printf '  Password: %s\n' "$password"
-printf '\nNext: open http://127.0.0.1:%s/agy and choose "1. Google OAuth".\n' "$port"
+printf '\nNext: open http://127.0.0.1:%s/claude and choose "1. Google OAuth".\n' "$port"
 
 if [ "$GIT_IDENTITY_MISSING" = "1" ]; then
-  printf '\n[holygravity-setup] Git identity is incomplete: commits will fail until\n'
+  printf '\n[holyclauder-setup] Git identity is incomplete: commits will fail until\n'
   printf 'user.name and user.email are set.\n'
   printf '  git config --global user.name  "Your Name"\n'
   printf '  git config --global user.email "you@example.com"\n'

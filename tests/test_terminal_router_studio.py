@@ -15,19 +15,19 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-import holygravity_router  # noqa: E402
-from holygravity_router.apps import AppsService, DetectedApp  # noqa: E402
-from holygravity_router.chrome import MISSION_CONTROL_MARKER  # noqa: E402
-from holygravity_router.config import RouterConfig  # noqa: E402
-from holygravity_router.i18n import UI_STRINGS  # noqa: E402
-from holygravity_router.preview import PREVIEW_COOKIE_NAME, PreviewService  # noqa: E402
-from holygravity_router.routing import (  # noqa: E402
+import holyclauder_router  # noqa: E402
+from holyclauder_router.apps import AppsService, DetectedApp  # noqa: E402
+from holyclauder_router.chrome import MISSION_CONTROL_MARKER  # noqa: E402
+from holyclauder_router.config import RouterConfig  # noqa: E402
+from holyclauder_router.i18n import UI_STRINGS  # noqa: E402
+from holyclauder_router.preview import PREVIEW_COOKIE_NAME, PreviewService  # noqa: E402
+from holyclauder_router.routing import (  # noqa: E402
     is_router_owned_path,
     is_studio_page_path,
     is_studio_path,
     resolve_proxy_route,
 )
-from holygravity_router.studio import (  # noqa: E402
+from holyclauder_router.studio import (  # noqa: E402
     STUDIO_DEFAULT_SPLIT_RATIO,
     STUDIO_MAX_SPLIT_RATIO,
     STUDIO_MIN_SPLIT_RATIO,
@@ -85,54 +85,54 @@ class TestStudioRenderingAndRouting(unittest.TestCase):
     ) -> None:
         html = render_studio_html()
         self.assertIn("<!doctype html>", html.lower())
-        self.assertIn(f'class="{STUDIO_PAGE_MARKER} hg-studio-shell"', html)
+        self.assertIn(f'class="{STUDIO_PAGE_MARKER} hc-studio-shell"', html)
         self.assertIn(f'class="{MISSION_CONTROL_MARKER}"', html)
-        self.assertIn('data-hg-active="studio"', html)
+        self.assertIn('data-hc-active="studio"', html)
         self.assertIn(
-            'class="hg-mc-tab active" href="/studio" data-hg-nav="studio" aria-current="page"',
+            'class="hc-mc-tab active" href="/studio" data-hc-nav="studio" aria-current="page"',
             html,
         )
 
         # Agent iframe & Preview iframe both mounted in initial DOM
-        self.assertIn('id="hg-studio-agy-frame"', html)
-        self.assertIn('src="/agy/"', html)
-        self.assertIn('id="hg-studio-preview-frame"', html)
+        self.assertIn('id="hc-studio-claude-frame"', html)
+        self.assertIn('src="/claude/"', html)
+        self.assertIn('id="hc-studio-preview-frame"', html)
 
         # Draggable splitter with accessibility attributes and localStorage persistence
-        self.assertIn('id="hg-studio-splitter"', html)
+        self.assertIn('id="hc-studio-splitter"', html)
         self.assertIn('role="separator"', html)
         self.assertIn('aria-orientation="vertical"', html)
         self.assertIn('tabindex="0"', html)
         self.assertIn(STUDIO_SPLIT_STORAGE_KEY, html)
-        self.assertIn(".hg-studio-workspace.is-resizing iframe{pointer-events:none}", html)
+        self.assertIn(".hc-studio-workspace.is-resizing iframe{pointer-events:none}", html)
 
         # Preview toolbar controls
-        self.assertIn('id="hg-studio-app-select"', html)
-        self.assertIn('id="hg-studio-refresh-apps"', html)
-        self.assertIn('id="hg-studio-path-form"', html)
-        self.assertIn('id="hg-studio-path-input"', html)
-        self.assertIn('id="hg-studio-reload"', html)
-        self.assertIn('id="hg-studio-vp-desktop"', html)
-        self.assertIn('id="hg-studio-vp-mobile"', html)
+        self.assertIn('id="hc-studio-app-select"', html)
+        self.assertIn('id="hc-studio-refresh-apps"', html)
+        self.assertIn('id="hc-studio-path-form"', html)
+        self.assertIn('id="hc-studio-path-input"', html)
+        self.assertIn('id="hc-studio-reload"', html)
+        self.assertIn('id="hc-studio-vp-desktop"', html)
+        self.assertIn('id="hc-studio-vp-mobile"', html)
         self.assertIn(
             f"{STUDIO_MOBILE_FRAME_WIDTH_PX}×{STUDIO_MOBILE_FRAME_HEIGHT_PX}", html
         )
         self.assertIn(f"width:{STUDIO_MOBILE_FRAME_WIDTH_PX}px", html)
         self.assertIn(f"height:{STUDIO_MOBILE_FRAME_HEIGHT_PX}px", html)
-        self.assertIn('id="hg-studio-open-preview"', html)
-        self.assertIn('id="hg-studio-open-direct"', html)
+        self.assertIn('id="hc-studio-open-preview"', html)
+        self.assertIn('id="hc-studio-open-direct"', html)
         self.assertIn("http://127.0.0.1:", html)
 
         # Narrow viewport (< 900px) Agent / Preview tab switcher keeping panes mounted
         self.assertEqual(STUDIO_MOBILE_BREAKPOINT_PX, 900)
         self.assertIn("@media (max-width:899px)", html)
-        self.assertIn('id="hg-studio-tab-agent"', html)
-        self.assertIn('id="hg-studio-tab-preview"', html)
+        self.assertIn('id="hc-studio-tab-agent"', html)
+        self.assertIn('id="hc-studio-tab-preview"', html)
         self.assertIn("visibility:hidden;opacity:0;pointer-events:none", html)
 
         # Empty state guidance
-        self.assertIn('id="hg-studio-empty"', html)
-        self.assertIn('id="hg-studio-empty-refresh"', html)
+        self.assertIn('id="hc-studio-empty"', html)
+        self.assertIn('id="hc-studio-empty-refresh"', html)
         self.assertIn('href="/"', html)
 
     def test_studio_i18n_keys_complete_in_en_th_and_zh(self) -> None:
@@ -178,28 +178,28 @@ class TestStudioRenderingAndRouting(unittest.TestCase):
         self.assertEqual(STUDIO_MIN_SPLIT_RATIO, 0.2)
         self.assertEqual(STUDIO_MAX_SPLIT_RATIO, 0.8)
         self.assertEqual(STUDIO_DEFAULT_SPLIT_RATIO, 0.5)
-        self.assertIs(holygravity_router.render_studio_html, render_studio_html)
-        self.assertIs(holygravity_router.is_studio_page_path, is_studio_page_path)
+        self.assertIs(holyclauder_router.render_studio_html, render_studio_html)
+        self.assertIs(holyclauder_router.is_studio_page_path, is_studio_page_path)
         self.assertEqual(
-            holygravity_router.STUDIO_SPLIT_STORAGE_KEY, STUDIO_SPLIT_STORAGE_KEY
+            holyclauder_router.STUDIO_SPLIT_STORAGE_KEY, STUDIO_SPLIT_STORAGE_KEY
         )
 
     def test_terminal_embed_mode_chrome_present_for_agy(self) -> None:
-        sample = b"<html><head><title>agy</title></head><body><div id='terminal-container'></div></body></html>"
+        sample = b"<html><head><title>claude</title></head><body><div id='terminal-container'></div></body></html>"
         rewritten, removed = terminal_router_html.rewrite_response(
-            "GET", "/agy/", sample, "text/html; charset=utf-8", ""
+            "GET", "/claude/", sample, "text/html; charset=utf-8", ""
         )
         self.assertFalse(removed)
         text = rewritten.decode("utf-8")
-        self.assertIn("html.hg-embed-mode .hg-mc-tabs{display:none}", text)
-        self.assertIn('class="hg-embed-title"', text)
+        self.assertIn("html.hc-embed-mode .hc-mc-tabs{display:none}", text)
+        self.assertIn('class="hc-embed-title"', text)
         self.assertIn("window.self !== window.top", text)
-        self.assertIn('class="hg-mc-bar"', text)
-        self.assertIn('class="hg-kb-toggle"', text)
+        self.assertIn('class="hc-mc-bar"', text)
+        self.assertIn('class="hc-kb-toggle"', text)
 
     def test_dockerfile_imports_studio_module(self) -> None:
         dockerfile = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
-        self.assertIn("holygravity_router.studio", dockerfile)
+        self.assertIn("holyclauder_router.studio", dockerfile)
 
 
 @unittest.skipUnless(HAS_AIOHTTP, "aiohttp not installed in this Python interpreter")
@@ -251,7 +251,7 @@ class TestStudioHttpIntegration(unittest.TestCase):
                 cfg = RouterConfig(
                     password="studio-secret",
                     shell_backend="http://127.0.0.1:1",
-                    agy_backend="http://127.0.0.1:1",
+                    claude_backend="http://127.0.0.1:1",
                     pgadmin_backend="http://127.0.0.1:1",
                 )
                 router_app = router_mod.create_app(
@@ -278,12 +278,12 @@ class TestStudioHttpIntegration(unittest.TestCase):
                             self.assertEqual(resp.headers.get("Cache-Control"), "no-store")
                             body = await resp.text()
                             self.assertIn(STUDIO_PAGE_MARKER, body)
-                            self.assertIn('data-hg-active="studio"', body)
-                            self.assertIn('id="hg-studio-agy-frame"', body)
-                            self.assertIn('id="hg-studio-preview-frame"', body)
-                            self.assertIn('id="hg-studio-splitter"', body)
-                            self.assertIn('id="hg-studio-open-direct"', body)
-                            self.assertIn('id="hg-studio-tab-preview"', body)
+                            self.assertIn('data-hc-active="studio"', body)
+                            self.assertIn('id="hc-studio-claude-frame"', body)
+                            self.assertIn('id="hc-studio-preview-frame"', body)
+                            self.assertIn('id="hc-studio-splitter"', body)
+                            self.assertIn('id="hc-studio-open-direct"', body)
+                            self.assertIn('id="hc-studio-tab-preview"', body)
 
                     # 3. Authenticated HEAD /studio returns 200 with empty body
                     async with client.head(f"{base_url}/studio", headers=auth) as resp:

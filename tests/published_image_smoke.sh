@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# HolyGravity — published image verification
+# HolyClauder — published image verification
 #
 # Pulls a published image reference fresh from its registry and runs the full
 # release gate against exactly that artifact.
@@ -8,8 +8,8 @@
 #   tests/published_image_smoke.sh <image-ref>
 #
 # <image-ref> is either a tag or a digest:
-#   registry2.zarimpun.com/ddmt/holygravity:sha-<commit>
-#   registry2.zarimpun.com/ddmt/holygravity@sha256:<digest>
+#   registry2.zarimpun.com/ddmt/holyclauder:sha-<commit>
+#   registry2.zarimpun.com/ddmt/holyclauder@sha256:<digest>
 #
 # What it does:
 #   1. Removes any local copy of the reference so the next pull must contact
@@ -20,12 +20,12 @@
 #      (resolved with `docker buildx imagetools inspect`, falling back to
 #      `docker manifest inspect`). For a digest, asserts it matches the request.
 #   5. Optionally asserts the OCI revision label when
-#      HOLYGRAVITY_EXPECTED_REVISION is set.
-#   6. Runs `scripts/release-verify.sh <ref>` with HOLYGRAVITY_SKIP_BUILD=1 so
+#      HOLYCLAUDER_EXPECTED_REVISION is set.
+#   6. Runs `scripts/release-verify.sh <ref>` with HOLYCLAUDER_SKIP_BUILD=1 so
 #      every suite executes against the pulled artifact, not a local build.
 #
 # The whole script re-execs under `taskset -c 0-3` (override with
-# HOLYGRAVITY_CPU_MASK), so pulls and every gate child inherit the four-vCPU
+# HOLYCLAUDER_CPU_MASK), so pulls and every gate child inherit the four-vCPU
 # cap. The gate tears down its own containers, networks, and temp mounts.
 # The throwaway TTYD password is generated in memory and never printed.
 # No registry credentials are read, printed, or required.
@@ -39,16 +39,16 @@ SCRIPT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SO
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GATE="$REPO_ROOT/scripts/release-verify.sh"
 
-CPU_MASK="${HOLYGRAVITY_CPU_MASK:-0-3}"
+CPU_MASK="${HOLYCLAUDER_CPU_MASK:-0-3}"
 
 # ------------------------------------------------------------------------------
 # Four-vCPU cap: re-exec once under taskset so pulls and gate children inherit
-# it. HOLYGRAVITY_CPU_CAPPED is passed through so release-verify.sh does not
+# it. HOLYCLAUDER_CPU_CAPPED is passed through so release-verify.sh does not
 # re-exec again.
 # ------------------------------------------------------------------------------
-if [ "${HOLYGRAVITY_CPU_CAPPED:-0}" != "1" ]; then
+if [ "${HOLYCLAUDER_CPU_CAPPED:-0}" != "1" ]; then
     if command -v taskset >/dev/null 2>&1; then
-        exec taskset -c "$CPU_MASK" env HOLYGRAVITY_CPU_CAPPED=1 \
+        exec taskset -c "$CPU_MASK" env HOLYCLAUDER_CPU_CAPPED=1 \
             bash "$SCRIPT_PATH" "$@"
     fi
     printf '[published-smoke] WARNING: taskset not found; cannot enforce the %s CPU mask\n' \
@@ -57,23 +57,23 @@ fi
 
 usage() {
     cat <<'EOF'
-HolyGravity published image verification
+HolyClauder published image verification
 
 Usage:
   tests/published_image_smoke.sh <image-ref>
 
 <image-ref> is a tag or a digest reference, for example:
-  registry2.zarimpun.com/ddmt/holygravity:sha-0123456789ab
-  registry2.zarimpun.com/ddmt/holygravity@sha256:<64 hex>
+  registry2.zarimpun.com/ddmt/holyclauder:sha-0123456789ab
+  registry2.zarimpun.com/ddmt/holyclauder@sha256:<64 hex>
 
 The image is pulled fresh, its platform and digest are verified against the
 registry, and the full release gate runs against it with
-HOLYGRAVITY_SKIP_BUILD=1.
+HOLYCLAUDER_SKIP_BUILD=1.
 
 Environment:
-  HOLYGRAVITY_CPU_MASK              taskset mask (default 0-3)
-  HOLYGRAVITY_EXPECTED_REVISION    optional expected OCI revision label
-  HOLYGRAVITY_EVIDENCE_DIR         gate evidence directory (default: repo)
+  HOLYCLAUDER_CPU_MASK              taskset mask (default 0-3)
+  HOLYCLAUDER_EXPECTED_REVISION    optional expected OCI revision label
+  HOLYCLAUDER_EVIDENCE_DIR         gate evidence directory (default: repo)
 
 Exit status is 0 only when every check and the release gate pass.
 EOF
@@ -268,9 +268,9 @@ fi
 
 revision="$(revision_label "$REF")"
 printf '[published-smoke] revision label: %s\n' "${revision:-<none>}"
-if [ -n "${HOLYGRAVITY_EXPECTED_REVISION:-}" ]; then
-    [ "$revision" = "$HOLYGRAVITY_EXPECTED_REVISION" ] \
-        || fail "revision label '$revision' does not match expected '$HOLYGRAVITY_EXPECTED_REVISION'"
+if [ -n "${HOLYCLAUDER_EXPECTED_REVISION:-}" ]; then
+    [ "$revision" = "$HOLYCLAUDER_EXPECTED_REVISION" ] \
+        || fail "revision label '$revision' does not match expected '$HOLYCLAUDER_EXPECTED_REVISION'"
     printf '[published-smoke] revision label matches expected commit\n'
 fi
 
@@ -285,8 +285,8 @@ set +e
 TTYD_PASSWORD="$throwaway_password" \
     PUID="$(id -u)" \
     PGID="$(id -g)" \
-    HOLYGRAVITY_SKIP_BUILD=1 \
-    HOLYGRAVITY_CPU_MASK="$CPU_MASK" \
+    HOLYCLAUDER_SKIP_BUILD=1 \
+    HOLYCLAUDER_CPU_MASK="$CPU_MASK" \
     bash "$GATE" "$REF"
 gate_status=$?
 set -e

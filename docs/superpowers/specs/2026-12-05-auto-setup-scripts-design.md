@@ -5,37 +5,37 @@ Status: approved
 
 ## Intent
 
-Taking HolyGravity from a fresh Docker-capable machine to a logged-in browser
+Taking HolyClauder from a fresh Docker-capable machine to a logged-in browser
 terminal currently takes six manual steps (clone, copy `.env`, generate a
 password, create six bind-mount roots, build, open the URL) and a long first
 build. A user who found the project on GitHub should be able to run one command
 and land on the terminal.
 
-The repository is public at https://github.com/utarn/holygravity, so the command
+The repository is public at https://github.com/utarn/holyclauder, so the command
 can fetch the setup script over HTTPS.
 
 ## Goals
 
 - One copy-paste command per OS:
-  - Linux/macOS: `curl -fsSL https://raw.githubusercontent.com/utarn/holygravity/main/scripts/setup.sh | bash`
-  - Windows: `irm https://raw.githubusercontent.com/utarn/holygravity/main/scripts/setup.ps1 | iex`
+  - Linux/macOS: `curl -fsSL https://raw.githubusercontent.com/utarn/holyclauder/main/scripts/setup.sh | bash`
+  - Windows: `irm https://raw.githubusercontent.com/utarn/holyclauder/main/scripts/setup.ps1 | iex`
 - `scripts/setup.sh` and `scripts/setup.ps1` behave the same and are safe to
   re-run.
 - Configure a fresh `.env` with generated secrets:
   - `TTYD_PASSWORD` — random, URL/header-safe.
   - `POSTGRES_PASSWORD` — random, URL-safe (it is embedded in `DATABASE_URL`).
   - `PUID`/`PGID` — derived from the host on Linux/macOS; left `1000` on Windows.
-- Point `HOLYGRAVITY_IMAGE` at the published
-  `registry2.zarimpun.com/ddmt/holygravity:<VERSION>` tag.
+- Point `HOLYCLAUDER_IMAGE` at the published
+  `registry2.zarimpun.com/ddmt/holyclauder:<VERSION>` tag.
 - Create the six bind-mount roots and restrict the four credential stores
   (`data/agent`, `data/gh`, `data/glab`, `data/bdata`) to `0700`.
 - Start the stack:
-  1. `docker compose pull holygravity`.
+  1. `docker compose pull holyclauder`.
   2. On success: `docker compose up -d`.
   3. On pull failure: warn and run `docker compose up -d --build` (Compose tags
-     the local build with the same `HOLYGRAVITY_IMAGE` name).
+     the local build with the same `HOLYCLAUDER_IMAGE` name).
 - Print the terminal URL, the generated `TTYD_PASSWORD`, and the next step
-  (`/agy` → Google OAuth) at the end.
+  (`/claude` → Google OAuth) at the end.
 
 ## Non-goals
 
@@ -96,28 +96,28 @@ Both scripts follow the same sequence:
 
 1. **Locate the repo.** If the current directory contains `docker-compose.yaml`
    and `.env.example`, treat it as the checkout. Otherwise clone
-   `https://github.com/utarn/holygravity.git` shallowly into
-   `${HOLYGRAVITY_SETUP_DIR:-./holygravity}` at
-   `${HOLYGRAVITY_SETUP_REF:-main}`. If the target exists and is a git checkout,
+   `https://github.com/utarn/holyclauder.git` shallowly into
+   `${HOLYCLAUDER_SETUP_DIR:-./holyclauder}` at
+   `${HOLYCLAUDER_SETUP_REF:-main}`. If the target exists and is a git checkout,
    reuse it; if it exists and is not, fail with a clear message.
 2. **Check prerequisites.** `git` (only when cloning), `docker`, the Compose v2
    plugin (`docker compose version`), and a reachable daemon (`docker info`).
    Fail with the official install URL rather than installing anything.
 3. **Write `.env`.**
    - Missing: copy `.env.example`, then replace `TTYD_PASSWORD`,
-     `POSTGRES_PASSWORD`, `PUID`, `PGID`, and `HOLYGRAVITY_IMAGE` in place.
+     `POSTGRES_PASSWORD`, `PUID`, `PGID`, and `HOLYCLAUDER_IMAGE` in place.
    - Present: leave untouched; read the existing `TTYD_PASSWORD` and ports for
      the final message; warn if `TTYD_PASSWORD=mdmt`.
-4. **Create bind-mount roots.** Read the six `HOLYGRAVITY_*` directory values
+4. **Create bind-mount roots.** Read the six `HOLYCLAUDER_*` directory values
    out of `.env` without executing it, resolve them from the repo root, create
    them, and `chmod 700` the four credential stores. PowerShell uses best-effort
    `icacls` inheritance removal (Docker Desktop maps permissions through its
    Linux VM; failures are not fatal).
 5. **Start.** Default Compose file `docker-compose.yaml`; the full file via
-   `HOLYGRAVITY_SETUP_COMPOSE=full`. Pull the `holygravity` service; on failure
-   rebuild. Skip entirely with `HOLYGRAVITY_SETUP_START=0`.
-6. **Report.** Print the host URL (`127.0.0.1:${HOLYGRAVITY_TERMINAL_PORT}`),
-   the password, `docker compose ps`, and the `/agy` OAuth next step.
+   `HOLYCLAUDER_SETUP_COMPOSE=full`. Pull the `holyclauder` service; on failure
+   rebuild. Skip entirely with `HOLYCLAUDER_SETUP_START=0`.
+6. **Report.** Print the host URL (`127.0.0.1:${HOLYCLAUDER_TERMINAL_PORT}`),
+   the password, `docker compose ps`, and the `/claude` OAuth next step.
 
 ### Configuration
 
@@ -127,11 +127,11 @@ variables for both scripts; those are the documented universal interface.
 
 | Env var | Default | Meaning |
 | --- | --- | --- |
-| `HOLYGRAVITY_SETUP_DIR` | `./holygravity` | Clone destination when not already in a checkout. |
-| `HOLYGRAVITY_SETUP_REF` | `main` | Git branch/tag to clone. |
-| `HOLYGRAVITY_SETUP_START` | `1` | `0` configures only, starts nothing. |
-| `HOLYGRAVITY_SETUP_BUILD` | `0` | `1` skips the pull and always builds locally. |
-| `HOLYGRAVITY_SETUP_COMPOSE` | `quick` | `full` uses `docker-compose.full.yaml`. |
+| `HOLYCLAUDER_SETUP_DIR` | `./holyclauder` | Clone destination when not already in a checkout. |
+| `HOLYCLAUDER_SETUP_REF` | `main` | Git branch/tag to clone. |
+| `HOLYCLAUDER_SETUP_START` | `1` | `0` configures only, starts nothing. |
+| `HOLYCLAUDER_SETUP_BUILD` | `0` | `1` skips the pull and always builds locally. |
+| `HOLYCLAUDER_SETUP_COMPOSE` | `quick` | `full` uses `docker-compose.full.yaml`. |
 
 Bash flags: `--dir`, `--ref`, `--no-start`, `--build`, `--full`, `--help`.
 PowerShell flags: `-Dir`, `-Ref`, `-NoStart`, `-Build`, `-Full`, `-Help`.
@@ -147,7 +147,7 @@ PowerShell flags: `-Dir`, `-Ref`, `-NoStart`, `-Build`, `-Full`, `-Help`.
 
 ### README
 
-Immediately after `# HolyGravity`, before the intro paragraph, add a short
+Immediately after `# HolyClauder`, before the intro paragraph, add a short
 "run it in one line" block with the bash and PowerShell commands, one sentence
 on what the script does, and a link to the existing manual quick start. Rename
 the existing `## Quick start` to `## Manual quick start` and keep it intact as
@@ -167,7 +167,7 @@ the reference path.
 - `shellcheck` runs when available.
 
 A behavioral smoke test copies `.env.example` and `docker-compose.yaml` into a
-temp dir, runs `bash scripts/setup.sh --no-start` with `HOLYGRAVITY_SETUP_DIR`
+temp dir, runs `bash scripts/setup.sh --no-start` with `HOLYCLAUDER_SETUP_DIR`
 pointing at the temp copy, and asserts `.env` exists, has non-placeholder
 `TTYD_PASSWORD`/`POSTGRES_PASSWORD`, and that the six directories were created.
 

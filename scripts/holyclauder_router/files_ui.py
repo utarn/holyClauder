@@ -11,7 +11,7 @@ from .chrome import (
 )
 from .i18n import DEFAULT_LANG, translate
 
-FILES_PAGE_MARKER = "hg-files-page"
+FILES_PAGE_MARKER = "hc-files-page"
 
 
 def _files_css() -> str:
@@ -26,123 +26,123 @@ def _files_css() -> str:
         "*{box-sizing:border-box}"
         "html,body{margin:0;padding:0;min-height:100%;background:var(--bg);color:var(--text);font-family:var(--font)}"
         "a,button,input,textarea{font:inherit;color:inherit}"
-        ".hg-files-main{"
+        ".hc-files-main{"
         "max-width:1360px;width:100%;margin:0 auto;"
         "padding:14px 14px 28px;display:flex;flex-direction:column;gap:12px"
         "}"
-        ".hg-files-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}"
-        ".hg-files-head-copy{min-width:0}"
-        ".hg-files-title{margin:0;font-size:18px;font-weight:600;display:flex;align-items:center;gap:8px}"
-        ".hg-files-sub{margin:2px 0 0;font-size:12px;color:var(--muted)}"
-        ".hg-files-status{min-height:20px;font-size:12px;display:flex;align-items:center;gap:8px}"
-        ".hg-files-status-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px solid var(--border);background:var(--surface-2);font-size:12px}"
-        ".hg-files-status-pill.ok{border-color:var(--ok-soft-border);background:var(--ok-soft-bg);color:var(--ok-soft-text)}"
-        ".hg-files-status-pill.err{border-color:var(--err-soft-border);background:var(--err-soft-bg);color:var(--err-soft-text)}"
-        ".hg-files-status-pill.warn{border-color:var(--warn-soft-border);background:var(--warn-soft-bg);color:var(--warn-soft-text)}"
-        ".hg-files-status-pill[hidden]{display:none}"
-        ".hg-btn{"
+        ".hc-files-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}"
+        ".hc-files-head-copy{min-width:0}"
+        ".hc-files-title{margin:0;font-size:18px;font-weight:600;display:flex;align-items:center;gap:8px}"
+        ".hc-files-sub{margin:2px 0 0;font-size:12px;color:var(--muted)}"
+        ".hc-files-status{min-height:20px;font-size:12px;display:flex;align-items:center;gap:8px}"
+        ".hc-files-status-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px solid var(--border);background:var(--surface-2);font-size:12px}"
+        ".hc-files-status-pill.ok{border-color:var(--ok-soft-border);background:var(--ok-soft-bg);color:var(--ok-soft-text)}"
+        ".hc-files-status-pill.err{border-color:var(--err-soft-border);background:var(--err-soft-bg);color:var(--err-soft-text)}"
+        ".hc-files-status-pill.warn{border-color:var(--warn-soft-border);background:var(--warn-soft-bg);color:var(--warn-soft-text)}"
+        ".hc-files-status-pill[hidden]{display:none}"
+        ".hc-btn{"
         "display:inline-flex;align-items:center;justify-content:center;gap:5px;"
         "padding:7px 12px;border-radius:8px;border:1px solid var(--border);"
         "background:var(--surface-2);color:var(--text);cursor:pointer;"
         "font-size:12px;font-weight:500;text-decoration:none;white-space:nowrap;"
         "touch-action:manipulation;-webkit-tap-highlight-color:transparent"
         "}"
-        ".hg-btn:hover{border-color:var(--accent);background:var(--hover)}"
-        ".hg-btn:disabled{opacity:.5;cursor:not-allowed}"
-        ".hg-btn.primary{background:var(--accent-2);border-color:var(--accent);color:#fff;font-weight:600}"
-        ".hg-btn.primary:hover{background:var(--accent)}"
-        ".hg-btn.warn{background:var(--warn-soft-bg);border-color:var(--warn-soft-border);color:var(--warn-soft-text);font-weight:600}"
-        ".hg-btn.warn:hover{background:var(--warn-soft-bg);border-color:var(--warn)}"
-        ".hg-btn.danger{background:var(--err-soft-bg);border-color:var(--err-soft-border);color:var(--err-soft-text)}"
-        ".hg-btn.danger:hover{background:var(--err-soft-bg);border-color:var(--err)}"
-        ".hg-btn.active{border-color:var(--accent);background:var(--chip-bg);color:var(--text-strong)}"
-        ".hg-btn.sm{padding:4px 9px;font-size:12px}"
-        ".hg-btn.xs{padding:3px 7px;font-size:11px;border-radius:6px}"
-        ".hg-files-layout{display:grid;grid-template-columns:minmax(310px,460px) minmax(0,1fr);gap:14px;align-items:start}"
-        ".hg-panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;position:relative}"
-        ".hg-panel.is-drop-active{border-color:var(--accent);box-shadow:0 0 0 2px var(--chip-border)}"
-        ".hg-pane-head{padding:10px 12px;border-bottom:1px solid var(--border);background:var(--surface-2);display:flex;flex-direction:column;gap:8px}"
-        ".hg-crumbs-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}"
-        ".hg-crumbs{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0;font-family:var(--mono);font-size:12px}"
-        ".hg-crumb-btn{background:transparent;border:1px solid transparent;border-radius:6px;padding:2px 6px;color:var(--muted-strong);cursor:pointer}"
-        ".hg-crumb-btn:hover{background:var(--surface-2);border-color:var(--border);color:var(--text-strong)}"
-        ".hg-crumb-sep{color:var(--muted)}"
-        ".hg-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}"
-        ".hg-upload-input{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}"
-        ".hg-slot-dir-actions{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}"
-        ".hg-slot-dir-actions:empty{display:none}"
-        ".hg-zip-env-toggle{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:8px;border:1px solid var(--border);background:var(--surface-2);color:var(--muted);font-size:11.5px;cursor:pointer;user-select:none;white-space:nowrap}"
-        ".hg-zip-env-toggle:hover{border-color:var(--accent);color:var(--text)}"
-        ".hg-zip-env-toggle input{margin:0;accent-color:var(--accent);cursor:pointer}"
-        ".hg-env-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--border);background:var(--chip-bg);font-size:12px}"
-        ".hg-env-bar[hidden]{display:none}"
-        ".hg-env-bar-copy{color:var(--chip-text);line-height:1.4}"
-        ".hg-file-list{max-height:calc(100vh - 230px);min-height:260px;overflow-y:auto}"
-        ".hg-file-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 12px;border-bottom:1px solid var(--divider);font-size:13px}"
-        ".hg-file-row:hover{background:var(--hover)}"
-        ".hg-file-row.is-selected{background:var(--chip-bg)}"
-        ".hg-file-main{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto;background:transparent;border:0;padding:2px 0;text-align:left;cursor:pointer}"
-        ".hg-file-icon{flex-shrink:0;width:18px;text-align:center}"
-        ".hg-file-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:12.5px}"
-        ".hg-file-row.is-dir .hg-file-name{font-weight:600;color:var(--text-strong)}"
-        ".hg-file-badge{font-size:10px;padding:1px 6px;border-radius:999px;border:1px solid var(--warn-soft-border);background:var(--warn-soft-bg);color:var(--warn-soft-text);flex-shrink:0}"
-        ".hg-file-meta{font-size:11px;color:var(--muted);white-space:nowrap;flex-shrink:0}"
-        ".hg-file-actions{display:flex;align-items:center;gap:4px;flex-shrink:0}"
-        ".hg-list-empty{padding:24px 14px;text-align:center;color:var(--muted);font-size:13px}"
-        ".hg-drop-banner{position:absolute;inset:0;background:var(--overlay-bg);display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;font-size:14px;font-weight:600;color:var(--text);pointer-events:none;opacity:0;transition:opacity .12s;z-index:5}"
-        ".hg-panel.is-drop-active .hg-drop-banner{opacity:1}"
-        ".hg-editor-empty{padding:36px 20px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px}"
-        ".hg-editor-empty[hidden]{display:none}"
-        ".hg-editor-empty-title{font-size:15px;font-weight:600}"
-        ".hg-editor-empty-body{max-width:460px;font-size:13px;line-height:1.5;color:var(--muted)}"
-        ".hg-editor-wrap{display:flex;flex-direction:column}"
-        ".hg-editor-wrap[hidden]{display:none}"
-        ".hg-editor-head{padding:10px 12px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--surface-2)}"
-        ".hg-editor-title-wrap{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}"
-        ".hg-editor-path{font-family:var(--mono);font-size:13px;font-weight:600;word-break:break-all}"
-        ".hg-chip{display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:2px 7px;border-radius:999px;border:1px solid var(--border);background:var(--surface-2);color:var(--muted);font-family:var(--mono)}"
-        ".hg-chip.warn{border-color:var(--warn-soft-border);background:var(--warn-soft-bg);color:var(--warn-soft-text)}"
-        ".hg-chip[hidden]{display:none}"
-        ".hg-editor-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}"
-        ".hg-gitignore-banner{padding:10px 12px;border-bottom:1px solid var(--warn-soft-border);background:var(--warn-soft-bg);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}"
-        ".hg-gitignore-banner[hidden]{display:none}"
-        ".hg-gitignore-copy{min-width:0;flex:1 1 260px}"
-        ".hg-gitignore-title{font-size:13px;font-weight:600;color:var(--warn-soft-text)}"
-        ".hg-gitignore-body{font-size:12px;color:var(--warn-soft-text);margin-top:2px;line-height:1.45}"
-        ".hg-gitignore-tracked{font-size:11.5px;color:var(--warn-soft-text);margin-top:4px;line-height:1.4}"
-        ".hg-gitignore-tracked[hidden]{display:none}"
-        ".hg-env-mode-bar{padding:8px 12px;border-bottom:1px solid var(--border);background:var(--surface-2);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}"
-        ".hg-env-mode-bar[hidden]{display:none}"
-        ".hg-env-tabs{display:inline-flex;align-items:center;gap:4px}"
-        ".hg-env-kv-wrap{padding:12px;display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 300px);overflow-y:auto}"
-        ".hg-env-kv-wrap[hidden]{display:none}"
-        ".hg-env-masked-note{font-size:12px;color:var(--muted)}"
-        ".hg-env-kv-list{display:flex;flex-direction:column;gap:8px}"
-        ".hg-env-kv-row{display:grid;grid-template-columns:minmax(130px,220px) minmax(0,1fr) auto auto;gap:6px;align-items:center}"
-        ".hg-input{width:100%;padding:7px 9px;border-radius:7px;border:1px solid var(--border);background:var(--input-bg);color:var(--text);font-family:var(--mono);font-size:12.5px}"
-        ".hg-input:focus{outline:none;border-color:var(--accent)}"
-        ".hg-editor-textarea{width:100%;min-height:420px;height:calc(100vh - 300px);padding:12px;border:0;background:var(--input-bg);color:var(--text);font-family:var(--mono);font-size:13px;line-height:1.55;resize:vertical;display:block}"
-        ".hg-editor-textarea:focus{outline:none}"
-        ".hg-editor-textarea[hidden]{display:none}"
-        ".hg-fallback{padding:28px 18px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px}"
-        ".hg-fallback[hidden]{display:none}"
-        ".hg-fallback-title{font-size:15px;font-weight:600}"
-        ".hg-fallback-body{max-width:440px;font-size:13px;color:var(--muted);line-height:1.5}"
-        ".hg-modal-backdrop{position:fixed;inset:0;background:var(--backdrop);display:flex;align-items:center;justify-content:center;padding:16px;z-index:120}"
-        ".hg-modal-backdrop[hidden]{display:none}"
-        ".hg-modal{width:100%;max-width:420px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px;box-shadow:var(--shadow)}"
-        ".hg-modal-title{margin:0;font-size:15px;font-weight:600}"
-        ".hg-modal-body{margin:0;font-size:13px;color:var(--muted);line-height:1.5;word-break:break-word}"
-        ".hg-modal-target{font-family:var(--mono);font-size:12px;padding:6px 8px;border-radius:6px;background:var(--surface-2);border:1px solid var(--border);color:var(--code-text);word-break:break-all}"
-        ".hg-modal-target[hidden]{display:none}"
-        ".hg-modal-input[hidden]{display:none}"
-        ".hg-modal-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}"
+        ".hc-btn:hover{border-color:var(--accent);background:var(--hover)}"
+        ".hc-btn:disabled{opacity:.5;cursor:not-allowed}"
+        ".hc-btn.primary{background:var(--accent-2);border-color:var(--accent);color:#fff;font-weight:600}"
+        ".hc-btn.primary:hover{background:var(--accent)}"
+        ".hc-btn.warn{background:var(--warn-soft-bg);border-color:var(--warn-soft-border);color:var(--warn-soft-text);font-weight:600}"
+        ".hc-btn.warn:hover{background:var(--warn-soft-bg);border-color:var(--warn)}"
+        ".hc-btn.danger{background:var(--err-soft-bg);border-color:var(--err-soft-border);color:var(--err-soft-text)}"
+        ".hc-btn.danger:hover{background:var(--err-soft-bg);border-color:var(--err)}"
+        ".hc-btn.active{border-color:var(--accent);background:var(--chip-bg);color:var(--text-strong)}"
+        ".hc-btn.sm{padding:4px 9px;font-size:12px}"
+        ".hc-btn.xs{padding:3px 7px;font-size:11px;border-radius:6px}"
+        ".hc-files-layout{display:grid;grid-template-columns:minmax(310px,460px) minmax(0,1fr);gap:14px;align-items:start}"
+        ".hc-panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;position:relative}"
+        ".hc-panel.is-drop-active{border-color:var(--accent);box-shadow:0 0 0 2px var(--chip-border)}"
+        ".hc-pane-head{padding:10px 12px;border-bottom:1px solid var(--border);background:var(--surface-2);display:flex;flex-direction:column;gap:8px}"
+        ".hc-crumbs-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}"
+        ".hc-crumbs{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0;font-family:var(--mono);font-size:12px}"
+        ".hc-crumb-btn{background:transparent;border:1px solid transparent;border-radius:6px;padding:2px 6px;color:var(--muted-strong);cursor:pointer}"
+        ".hc-crumb-btn:hover{background:var(--surface-2);border-color:var(--border);color:var(--text-strong)}"
+        ".hc-crumb-sep{color:var(--muted)}"
+        ".hc-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}"
+        ".hc-upload-input{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}"
+        ".hc-slot-dir-actions{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}"
+        ".hc-slot-dir-actions:empty{display:none}"
+        ".hc-zip-env-toggle{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:8px;border:1px solid var(--border);background:var(--surface-2);color:var(--muted);font-size:11.5px;cursor:pointer;user-select:none;white-space:nowrap}"
+        ".hc-zip-env-toggle:hover{border-color:var(--accent);color:var(--text)}"
+        ".hc-zip-env-toggle input{margin:0;accent-color:var(--accent);cursor:pointer}"
+        ".hc-env-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--border);background:var(--chip-bg);font-size:12px}"
+        ".hc-env-bar[hidden]{display:none}"
+        ".hc-env-bar-copy{color:var(--chip-text);line-height:1.4}"
+        ".hc-file-list{max-height:calc(100vh - 230px);min-height:260px;overflow-y:auto}"
+        ".hc-file-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 12px;border-bottom:1px solid var(--divider);font-size:13px}"
+        ".hc-file-row:hover{background:var(--hover)}"
+        ".hc-file-row.is-selected{background:var(--chip-bg)}"
+        ".hc-file-main{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto;background:transparent;border:0;padding:2px 0;text-align:left;cursor:pointer}"
+        ".hc-file-icon{flex-shrink:0;width:18px;text-align:center}"
+        ".hc-file-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:12.5px}"
+        ".hc-file-row.is-dir .hc-file-name{font-weight:600;color:var(--text-strong)}"
+        ".hc-file-badge{font-size:10px;padding:1px 6px;border-radius:999px;border:1px solid var(--warn-soft-border);background:var(--warn-soft-bg);color:var(--warn-soft-text);flex-shrink:0}"
+        ".hc-file-meta{font-size:11px;color:var(--muted);white-space:nowrap;flex-shrink:0}"
+        ".hc-file-actions{display:flex;align-items:center;gap:4px;flex-shrink:0}"
+        ".hc-list-empty{padding:24px 14px;text-align:center;color:var(--muted);font-size:13px}"
+        ".hc-drop-banner{position:absolute;inset:0;background:var(--overlay-bg);display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;font-size:14px;font-weight:600;color:var(--text);pointer-events:none;opacity:0;transition:opacity .12s;z-index:5}"
+        ".hc-panel.is-drop-active .hc-drop-banner{opacity:1}"
+        ".hc-editor-empty{padding:36px 20px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px}"
+        ".hc-editor-empty[hidden]{display:none}"
+        ".hc-editor-empty-title{font-size:15px;font-weight:600}"
+        ".hc-editor-empty-body{max-width:460px;font-size:13px;line-height:1.5;color:var(--muted)}"
+        ".hc-editor-wrap{display:flex;flex-direction:column}"
+        ".hc-editor-wrap[hidden]{display:none}"
+        ".hc-editor-head{padding:10px 12px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--surface-2)}"
+        ".hc-editor-title-wrap{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}"
+        ".hc-editor-path{font-family:var(--mono);font-size:13px;font-weight:600;word-break:break-all}"
+        ".hc-chip{display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:2px 7px;border-radius:999px;border:1px solid var(--border);background:var(--surface-2);color:var(--muted);font-family:var(--mono)}"
+        ".hc-chip.warn{border-color:var(--warn-soft-border);background:var(--warn-soft-bg);color:var(--warn-soft-text)}"
+        ".hc-chip[hidden]{display:none}"
+        ".hc-editor-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}"
+        ".hc-gitignore-banner{padding:10px 12px;border-bottom:1px solid var(--warn-soft-border);background:var(--warn-soft-bg);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}"
+        ".hc-gitignore-banner[hidden]{display:none}"
+        ".hc-gitignore-copy{min-width:0;flex:1 1 260px}"
+        ".hc-gitignore-title{font-size:13px;font-weight:600;color:var(--warn-soft-text)}"
+        ".hc-gitignore-body{font-size:12px;color:var(--warn-soft-text);margin-top:2px;line-height:1.45}"
+        ".hc-gitignore-tracked{font-size:11.5px;color:var(--warn-soft-text);margin-top:4px;line-height:1.4}"
+        ".hc-gitignore-tracked[hidden]{display:none}"
+        ".hc-env-mode-bar{padding:8px 12px;border-bottom:1px solid var(--border);background:var(--surface-2);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}"
+        ".hc-env-mode-bar[hidden]{display:none}"
+        ".hc-env-tabs{display:inline-flex;align-items:center;gap:4px}"
+        ".hc-env-kv-wrap{padding:12px;display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 300px);overflow-y:auto}"
+        ".hc-env-kv-wrap[hidden]{display:none}"
+        ".hc-env-masked-note{font-size:12px;color:var(--muted)}"
+        ".hc-env-kv-list{display:flex;flex-direction:column;gap:8px}"
+        ".hc-env-kv-row{display:grid;grid-template-columns:minmax(130px,220px) minmax(0,1fr) auto auto;gap:6px;align-items:center}"
+        ".hc-input{width:100%;padding:7px 9px;border-radius:7px;border:1px solid var(--border);background:var(--input-bg);color:var(--text);font-family:var(--mono);font-size:12.5px}"
+        ".hc-input:focus{outline:none;border-color:var(--accent)}"
+        ".hc-editor-textarea{width:100%;min-height:420px;height:calc(100vh - 300px);padding:12px;border:0;background:var(--input-bg);color:var(--text);font-family:var(--mono);font-size:13px;line-height:1.55;resize:vertical;display:block}"
+        ".hc-editor-textarea:focus{outline:none}"
+        ".hc-editor-textarea[hidden]{display:none}"
+        ".hc-fallback{padding:28px 18px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px}"
+        ".hc-fallback[hidden]{display:none}"
+        ".hc-fallback-title{font-size:15px;font-weight:600}"
+        ".hc-fallback-body{max-width:440px;font-size:13px;color:var(--muted);line-height:1.5}"
+        ".hc-modal-backdrop{position:fixed;inset:0;background:var(--backdrop);display:flex;align-items:center;justify-content:center;padding:16px;z-index:120}"
+        ".hc-modal-backdrop[hidden]{display:none}"
+        ".hc-modal{width:100%;max-width:420px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px;box-shadow:var(--shadow)}"
+        ".hc-modal-title{margin:0;font-size:15px;font-weight:600}"
+        ".hc-modal-body{margin:0;font-size:13px;color:var(--muted);line-height:1.5;word-break:break-word}"
+        ".hc-modal-target{font-family:var(--mono);font-size:12px;padding:6px 8px;border-radius:6px;background:var(--surface-2);border:1px solid var(--border);color:var(--code-text);word-break:break-all}"
+        ".hc-modal-target[hidden]{display:none}"
+        ".hc-modal-input[hidden]{display:none}"
+        ".hc-modal-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}"
         "@media (max-width:860px){"
-        ".hg-files-layout{grid-template-columns:1fr}"
-        ".hg-file-list{max-height:360px;min-height:160px}"
-        ".hg-editor-textarea{min-height:300px;height:360px}"
-        ".hg-env-kv-row{grid-template-columns:1fr auto auto}"
-        ".hg-env-kv-row .hg-env-key{grid-column:1 / -1}"
+        ".hc-files-layout{grid-template-columns:1fr}"
+        ".hc-file-list{max-height:360px;min-height:160px}"
+        ".hc-editor-textarea{min-height:300px;height:360px}"
+        ".hc-env-kv-row{grid-template-columns:1fr auto auto}"
+        ".hc-env-kv-row .hc-env-key{grid-column:1 / -1}"
         "}"
     )
 
@@ -151,55 +151,55 @@ def _files_script() -> str:
     return (
         "<script>\n"
         "(function () {\n"
-        '  var CSRF_HEADERS = { "X-Requested-With": "holygravity" };\n'
-        '  var JSON_HEADERS = { "Content-Type": "application/json", "X-Requested-With": "holygravity" };\n'
-        '  var browserPane = document.getElementById("hg-files-browser");\n'
-        '  var crumbsEl = document.getElementById("hg-files-crumbs");\n'
-        '  var listEl = document.getElementById("hg-files-list");\n'
-        '  var envBarEl = document.getElementById("hg-files-env-bar");\n'
-        '  var envBarCopyEl = document.getElementById("hg-files-env-copy");\n'
-        '  var envBarBtn = document.getElementById("hg-files-env-action");\n'
-        '  var hiddenToggleBtn = document.getElementById("hg-files-hidden-toggle");\n'
-        '  var uploadsShortcutBtn = document.getElementById("hg-files-uploads-btn");\n'
-        '  var newFolderBtn = document.getElementById("hg-files-mkdir-btn");\n'
-        '  var newFileBtn = document.getElementById("hg-files-newfile-btn");\n'
-        '  var refreshBtn = document.getElementById("hg-files-refresh-btn");\n'
-        '  var zipBtn = document.getElementById("hg-files-zip-btn");\n'
-        '  var zipIncludeEnvInput = document.getElementById("hg-files-zip-include-env");\n'
-        '  var uploadInput = document.getElementById("hg-files-upload-input");\n'
-        '  var statusPill = document.getElementById("hg-files-status-pill");\n'
-        '  var editorEmptyEl = document.getElementById("hg-editor-empty");\n'
-        '  var editorWrapEl = document.getElementById("hg-editor-wrap");\n'
-        '  var editorPathEl = document.getElementById("hg-editor-path");\n'
-        '  var editorModeChip = document.getElementById("hg-editor-mode-chip");\n'
-        '  var editorLinesChip = document.getElementById("hg-editor-lines-chip");\n'
-        '  var editorDirtyChip = document.getElementById("hg-editor-dirty-chip");\n'
-        '  var editorSaveBtn = document.getElementById("hg-editor-save");\n'
-        '  var editorRevertBtn = document.getElementById("hg-editor-revert");\n'
-        '  var editorDownloadLink = document.getElementById("hg-editor-download");\n'
-        '  var editorCloseBtn = document.getElementById("hg-editor-close");\n'
-        '  var gitignoreBanner = document.getElementById("hg-env-gitignore-banner");\n'
-        '  var gitignoreTracked = document.getElementById("hg-env-gitignore-tracked");\n'
-        '  var gitignoreFixBtn = document.getElementById("hg-env-gitignore-fix");\n'
-        '  var envModeBar = document.getElementById("hg-env-mode-bar");\n'
-        '  var envTabMasked = document.getElementById("hg-env-tab-masked");\n'
-        '  var envTabRaw = document.getElementById("hg-env-tab-raw");\n'
-        '  var envRevealAllBtn = document.getElementById("hg-env-reveal-all");\n'
-        '  var envAddVarBtn = document.getElementById("hg-env-add-var");\n'
-        '  var envKvWrap = document.getElementById("hg-env-kv-wrap");\n'
-        '  var envKvList = document.getElementById("hg-env-kv-list");\n'
-        '  var editorTextarea = document.getElementById("hg-editor-textarea");\n'
-        '  var fallbackWrap = document.getElementById("hg-editor-fallback");\n'
-        '  var fallbackTitle = document.getElementById("hg-fallback-title");\n'
-        '  var fallbackBody = document.getElementById("hg-fallback-body");\n'
-        '  var fallbackDownload = document.getElementById("hg-fallback-download");\n'
-        '  var modalBackdrop = document.getElementById("hg-files-modal");\n'
-        '  var modalTitle = document.getElementById("hg-modal-title");\n'
-        '  var modalBody = document.getElementById("hg-modal-body");\n'
-        '  var modalTarget = document.getElementById("hg-modal-target");\n'
-        '  var modalInput = document.getElementById("hg-modal-input");\n'
-        '  var modalCancel = document.getElementById("hg-modal-cancel");\n'
-        '  var modalConfirm = document.getElementById("hg-modal-confirm");\n'
+        '  var CSRF_HEADERS = { "X-Requested-With": "holyclauder" };\n'
+        '  var JSON_HEADERS = { "Content-Type": "application/json", "X-Requested-With": "holyclauder" };\n'
+        '  var browserPane = document.getElementById("hc-files-browser");\n'
+        '  var crumbsEl = document.getElementById("hc-files-crumbs");\n'
+        '  var listEl = document.getElementById("hc-files-list");\n'
+        '  var envBarEl = document.getElementById("hc-files-env-bar");\n'
+        '  var envBarCopyEl = document.getElementById("hc-files-env-copy");\n'
+        '  var envBarBtn = document.getElementById("hc-files-env-action");\n'
+        '  var hiddenToggleBtn = document.getElementById("hc-files-hidden-toggle");\n'
+        '  var uploadsShortcutBtn = document.getElementById("hc-files-uploads-btn");\n'
+        '  var newFolderBtn = document.getElementById("hc-files-mkdir-btn");\n'
+        '  var newFileBtn = document.getElementById("hc-files-newfile-btn");\n'
+        '  var refreshBtn = document.getElementById("hc-files-refresh-btn");\n'
+        '  var zipBtn = document.getElementById("hc-files-zip-btn");\n'
+        '  var zipIncludeEnvInput = document.getElementById("hc-files-zip-include-env");\n'
+        '  var uploadInput = document.getElementById("hc-files-upload-input");\n'
+        '  var statusPill = document.getElementById("hc-files-status-pill");\n'
+        '  var editorEmptyEl = document.getElementById("hc-editor-empty");\n'
+        '  var editorWrapEl = document.getElementById("hc-editor-wrap");\n'
+        '  var editorPathEl = document.getElementById("hc-editor-path");\n'
+        '  var editorModeChip = document.getElementById("hc-editor-mode-chip");\n'
+        '  var editorLinesChip = document.getElementById("hc-editor-lines-chip");\n'
+        '  var editorDirtyChip = document.getElementById("hc-editor-dirty-chip");\n'
+        '  var editorSaveBtn = document.getElementById("hc-editor-save");\n'
+        '  var editorRevertBtn = document.getElementById("hc-editor-revert");\n'
+        '  var editorDownloadLink = document.getElementById("hc-editor-download");\n'
+        '  var editorCloseBtn = document.getElementById("hc-editor-close");\n'
+        '  var gitignoreBanner = document.getElementById("hc-env-gitignore-banner");\n'
+        '  var gitignoreTracked = document.getElementById("hc-env-gitignore-tracked");\n'
+        '  var gitignoreFixBtn = document.getElementById("hc-env-gitignore-fix");\n'
+        '  var envModeBar = document.getElementById("hc-env-mode-bar");\n'
+        '  var envTabMasked = document.getElementById("hc-env-tab-masked");\n'
+        '  var envTabRaw = document.getElementById("hc-env-tab-raw");\n'
+        '  var envRevealAllBtn = document.getElementById("hc-env-reveal-all");\n'
+        '  var envAddVarBtn = document.getElementById("hc-env-add-var");\n'
+        '  var envKvWrap = document.getElementById("hc-env-kv-wrap");\n'
+        '  var envKvList = document.getElementById("hc-env-kv-list");\n'
+        '  var editorTextarea = document.getElementById("hc-editor-textarea");\n'
+        '  var fallbackWrap = document.getElementById("hc-editor-fallback");\n'
+        '  var fallbackTitle = document.getElementById("hc-fallback-title");\n'
+        '  var fallbackBody = document.getElementById("hc-fallback-body");\n'
+        '  var fallbackDownload = document.getElementById("hc-fallback-download");\n'
+        '  var modalBackdrop = document.getElementById("hc-files-modal");\n'
+        '  var modalTitle = document.getElementById("hc-modal-title");\n'
+        '  var modalBody = document.getElementById("hc-modal-body");\n'
+        '  var modalTarget = document.getElementById("hc-modal-target");\n'
+        '  var modalInput = document.getElementById("hc-modal-input");\n'
+        '  var modalCancel = document.getElementById("hc-modal-cancel");\n'
+        '  var modalConfirm = document.getElementById("hc-modal-confirm");\n'
         "  if (!listEl || !editorTextarea) return;\n"
         "\n"
         "  var state = {\n"
@@ -226,8 +226,8 @@ def _files_script() -> str:
         "  };\n"
         "\n"
         "  function t(key) {\n"
-        '    if (window.HolyGravityI18n && typeof window.HolyGravityI18n.t === "function") {\n'
-        "      return window.HolyGravityI18n.t(key);\n"
+        '    if (window.HolyClauderI18n && typeof window.HolyClauderI18n.t === "function") {\n'
+        "      return window.HolyClauderI18n.t(key);\n"
         "    }\n"
         "    return key;\n"
         "  }\n"
@@ -257,12 +257,12 @@ def _files_script() -> str:
         "  function syncZipControls() {\n"
         "    if (zipBtn) {\n"
         '      zipBtn.setAttribute("href", zipUrlFor(state.dir, state.zipIncludeEnv));\n'
-        '      zipBtn.setAttribute("data-hg-zip-path", state.dir || "");\n'
+        '      zipBtn.setAttribute("data-hc-zip-path", state.dir || "");\n'
         "    }\n"
         "    if (listEl) {\n"
-        '      var links = listEl.querySelectorAll("[data-hg-zip-path]");\n'
+        '      var links = listEl.querySelectorAll("[data-hc-zip-path]");\n'
         "      for (var i = 0; i < links.length; i++) {\n"
-        '        var targetPath = links[i].getAttribute("data-hg-zip-path") || "";\n'
+        '        var targetPath = links[i].getAttribute("data-hc-zip-path") || "";\n'
         '        links[i].setAttribute("href", zipUrlFor(targetPath, state.zipIncludeEnv));\n'
         "      }\n"
         "    }\n"
@@ -280,7 +280,7 @@ def _files_script() -> str:
         "      return;\n"
         "    }\n"
         "    statusPill.hidden = false;\n"
-        '    statusPill.className = "hg-files-status-pill" + (tone ? " " + tone : "");\n'
+        '    statusPill.className = "hc-files-status-pill" + (tone ? " " + tone : "");\n'
         "    statusPill.textContent = message;\n"
         "    state.statusTimer = setTimeout(function () {\n"
         "      state.statusTimer = null;\n"
@@ -392,7 +392,7 @@ def _files_script() -> str:
         '      modalInput.value = "";\n'
         "    }\n"
         '    modalConfirm.textContent = opts.confirmLabel || t("files.modalConfirm");\n'
-        '    modalConfirm.className = "hg-btn " + (opts.danger ? "danger" : "primary");\n'
+        '    modalConfirm.className = "hc-btn " + (opts.danger ? "danger" : "primary");\n'
         '    modalCancel.textContent = t("files.modalCancel");\n'
         "    modalBackdrop.hidden = false;\n"
         '    if (opts.input && typeof modalInput.focus === "function") {\n'
@@ -469,11 +469,11 @@ def _files_script() -> str:
         '        if (item.type !== "kv") return;\n'
         "        kvCount += 1;\n"
         '        var row = document.createElement("div");\n'
-        '        row.className = "hg-env-kv-row";\n'
-        '        row.setAttribute("data-hg-env-row", String(idx));\n'
+        '        row.className = "hc-env-kv-row";\n'
+        '        row.setAttribute("data-hc-env-row", String(idx));\n'
         "\n"
         '        var keyInput = document.createElement("input");\n'
-        '        keyInput.className = "hg-input hg-env-key";\n'
+        '        keyInput.className = "hc-input hc-env-key";\n'
         '        keyInput.setAttribute("type", "text");\n'
         '        keyInput.setAttribute("placeholder", t("files.keyPlaceholder"));\n'
         '        keyInput.setAttribute("autocomplete", "off");\n'
@@ -489,9 +489,9 @@ def _files_script() -> str:
         "\n"
         "        var isRevealed = Boolean(state.revealAll || state.revealedRows[idx]);\n"
         '        var valInput = document.createElement("input");\n'
-        '        valInput.className = "hg-input hg-env-val";\n'
+        '        valInput.className = "hc-input hc-env-val";\n'
         '        valInput.setAttribute("type", isRevealed ? "text" : "password");\n'
-        '        valInput.setAttribute("data-hg-masked", isRevealed ? "0" : "1");\n'
+        '        valInput.setAttribute("data-hc-masked", isRevealed ? "0" : "1");\n'
         '        valInput.setAttribute("placeholder", t("files.valuePlaceholder"));\n'
         '        valInput.setAttribute("autocomplete", "off");\n'
         '        valInput.setAttribute("spellcheck", "false");\n'
@@ -506,8 +506,8 @@ def _files_script() -> str:
         "\n"
         '        var revealBtn = document.createElement("button");\n'
         '        revealBtn.setAttribute("type", "button");\n'
-        '        revealBtn.className = "hg-btn xs";\n'
-        '        revealBtn.setAttribute("data-hg-action", "toggle-row-reveal");\n'
+        '        revealBtn.className = "hc-btn xs";\n'
+        '        revealBtn.setAttribute("data-hc-action", "toggle-row-reveal");\n'
         '        revealBtn.setAttribute("aria-pressed", String(isRevealed));\n'
         '        revealBtn.textContent = isRevealed ? t("files.hide") : t("files.reveal");\n'
         '        revealBtn.addEventListener("click", function () {\n'
@@ -526,8 +526,8 @@ def _files_script() -> str:
         "\n"
         '        var delBtn = document.createElement("button");\n'
         '        delBtn.setAttribute("type", "button");\n'
-        '        delBtn.className = "hg-btn xs danger";\n'
-        '        delBtn.setAttribute("data-hg-action", "env-remove-row");\n'
+        '        delBtn.className = "hc-btn xs danger";\n'
+        '        delBtn.setAttribute("data-hc-action", "env-remove-row");\n'
         '        delBtn.textContent = t("files.removeVar");\n'
         '        delBtn.addEventListener("click", function () {\n'
         "          state.envLines.splice(idx, 1);\n"
@@ -547,7 +547,7 @@ def _files_script() -> str:
         "    }\n"
         "    if (kvCount === 0) {\n"
         '      var empty = document.createElement("div");\n'
-        '      empty.className = "hg-list-empty";\n'
+        '      empty.className = "hc-list-empty";\n'
         '      empty.textContent = t("files.envEmptyKv");\n'
         "      envKvList.appendChild(empty);\n"
         "    }\n"
@@ -630,14 +630,14 @@ def _files_script() -> str:
         "      (function (crumb, idx) {\n"
         "        if (idx > 0) {\n"
         '          var sep = document.createElement("span");\n'
-        '          sep.className = "hg-crumb-sep";\n'
+        '          sep.className = "hc-crumb-sep";\n'
         '          sep.textContent = "/";\n'
         "          crumbsEl.appendChild(sep);\n"
         "        }\n"
         '        var btn = document.createElement("button");\n'
         '        btn.setAttribute("type", "button");\n'
-        '        btn.className = "hg-crumb-btn";\n'
-        '        btn.setAttribute("data-hg-crumb-path", crumb.path);\n'
+        '        btn.className = "hc-crumb-btn";\n'
+        '        btn.setAttribute("data-hc-crumb-path", crumb.path);\n'
         "        btn.textContent = crumb.name;\n"
         '        btn.addEventListener("click", function () {\n'
         "          loadDirectory(crumb.path);\n"
@@ -657,15 +657,15 @@ def _files_script() -> str:
         "      envBarEl.hidden = false;\n"
         '      envBarCopyEl.textContent = t("files.envQuickHint");\n'
         '      envBarBtn.textContent = t("files.editEnv");\n'
-        '      envBarBtn.setAttribute("data-hg-action", "edit-env");\n'
-        '      envBarBtn.setAttribute("data-hg-env-target", listing.env_path || ".env");\n'
+        '      envBarBtn.setAttribute("data-hc-action", "edit-env");\n'
+        '      envBarBtn.setAttribute("data-hc-env-target", listing.env_path || ".env");\n'
         "    } else if (listing.has_env_example) {\n"
         "      envBarEl.hidden = false;\n"
         '      envBarCopyEl.textContent = t("files.envExampleHint");\n'
         '      envBarBtn.textContent = t("files.createEnvFromExample");\n'
-        '      envBarBtn.setAttribute("data-hg-action", "create-env-from-example");\n'
-        '      envBarBtn.setAttribute("data-hg-env-target", listing.env_path || ".env");\n'
-        '      envBarBtn.setAttribute("data-hg-env-example", listing.env_example_path || ".env.example");\n'
+        '      envBarBtn.setAttribute("data-hc-action", "create-env-from-example");\n'
+        '      envBarBtn.setAttribute("data-hc-env-target", listing.env_path || ".env");\n'
+        '      envBarBtn.setAttribute("data-hc-env-example", listing.env_example_path || ".env.example");\n'
         "    } else {\n"
         "      envBarEl.hidden = true;\n"
         "    }\n"
@@ -688,17 +688,17 @@ def _files_script() -> str:
         "\n"
         "    if (listing && listing.parent !== null && listing.parent !== undefined) {\n"
         '      var upRow = document.createElement("div");\n'
-        '      upRow.className = "hg-file-row is-dir";\n'
-        '      upRow.setAttribute("data-hg-entry-type", "parent");\n'
+        '      upRow.className = "hc-file-row is-dir";\n'
+        '      upRow.setAttribute("data-hc-entry-type", "parent");\n'
         '      var upBtn = document.createElement("button");\n'
         '      upBtn.setAttribute("type", "button");\n'
-        '      upBtn.className = "hg-file-main";\n'
+        '      upBtn.className = "hc-file-main";\n'
         '      var upIcon = document.createElement("span");\n'
-        '      upIcon.className = "hg-file-icon";\n'
+        '      upIcon.className = "hc-file-icon";\n'
         '      upIcon.setAttribute("aria-hidden", "true");\n'
         '      upIcon.textContent = "↩";\n'
         '      var upName = document.createElement("span");\n'
-        '      upName.className = "hg-file-name";\n'
+        '      upName.className = "hc-file-name";\n'
         '      upName.textContent = ".. (" + t("files.upDir") + ")";\n'
         "      upBtn.appendChild(upIcon);\n"
         "      upBtn.appendChild(upName);\n"
@@ -712,7 +712,7 @@ def _files_script() -> str:
         "    var entries = (listing && listing.entries) || [];\n"
         "    if (entries.length === 0) {\n"
         '      var emptyEl = document.createElement("div");\n'
-        '      emptyEl.className = "hg-list-empty";\n'
+        '      emptyEl.className = "hc-list-empty";\n'
         '      emptyEl.textContent = t("files.emptyDir");\n'
         "      listEl.appendChild(emptyEl);\n"
         "      return;\n"
@@ -722,25 +722,25 @@ def _files_script() -> str:
         "      (function (entry) {\n"
         '        var isDir = entry.type === "dir";\n'
         '        var row = document.createElement("div");\n'
-        '        row.className = "hg-file-row" + (isDir ? " is-dir" : "") + (state.activeFile === entry.path ? " is-selected" : "");\n'
-        '        row.setAttribute("data-hg-entry-path", entry.path);\n'
-        '        row.setAttribute("data-hg-entry-type", entry.type);\n'
+        '        row.className = "hc-file-row" + (isDir ? " is-dir" : "") + (state.activeFile === entry.path ? " is-selected" : "");\n'
+        '        row.setAttribute("data-hc-entry-path", entry.path);\n'
+        '        row.setAttribute("data-hc-entry-type", entry.type);\n'
         "\n"
         '        var mainBtn = document.createElement("button");\n'
         '        mainBtn.setAttribute("type", "button");\n'
-        '        mainBtn.className = "hg-file-main";\n'
+        '        mainBtn.className = "hc-file-main";\n'
         '        var icon = document.createElement("span");\n'
-        '        icon.className = "hg-file-icon";\n'
+        '        icon.className = "hc-file-icon";\n'
         '        icon.setAttribute("aria-hidden", "true");\n'
         '        icon.textContent = isDir ? "📁" : (entry.is_env ? "🔐" : "📄");\n'
         '        var nameEl = document.createElement("span");\n'
-        '        nameEl.className = "hg-file-name";\n'
+        '        nameEl.className = "hc-file-name";\n'
         "        nameEl.textContent = entry.name;\n"
         "        mainBtn.appendChild(icon);\n"
         "        mainBtn.appendChild(nameEl);\n"
         "        if (entry.is_env) {\n"
         '          var badge = document.createElement("span");\n'
-        '          badge.className = "hg-file-badge";\n'
+        '          badge.className = "hc-file-badge";\n'
         '          badge.textContent = entry.is_env_example ? "template" : ".env";\n'
         "          mainBtn.appendChild(badge);\n"
         "        }\n"
@@ -755,35 +755,35 @@ def _files_script() -> str:
         "\n"
         "        if (!isDir) {\n"
         '          var meta = document.createElement("span");\n'
-        '          meta.className = "hg-file-meta";\n'
+        '          meta.className = "hc-file-meta";\n'
         "          meta.textContent = formatBytes(entry.size);\n"
         "          row.appendChild(meta);\n"
         "        }\n"
         "\n"
         '        var actions = document.createElement("div");\n'
-        '        actions.className = "hg-file-actions";\n'
+        '        actions.className = "hc-file-actions";\n'
         "        if (isDir) {\n"
         '          var zipLink = document.createElement("a");\n'
-        '          zipLink.className = "hg-btn xs";\n'
+        '          zipLink.className = "hc-btn xs";\n'
         '          zipLink.setAttribute("href", zipUrlFor(entry.path, state.zipIncludeEnv));\n'
-        '          zipLink.setAttribute("data-hg-action", "download-zip");\n'
-        '          zipLink.setAttribute("data-hg-zip-path", entry.path);\n'
+        '          zipLink.setAttribute("data-hc-action", "download-zip");\n'
+        '          zipLink.setAttribute("data-hc-zip-path", entry.path);\n'
         '          zipLink.setAttribute("title", t("files.actionZipTitle"));\n'
         '          zipLink.textContent = t("files.actionZip");\n'
         "          actions.appendChild(zipLink);\n"
         "        } else {\n"
         '          var dl = document.createElement("a");\n'
-        '          dl.className = "hg-btn xs";\n'
+        '          dl.className = "hc-btn xs";\n'
         '          dl.setAttribute("href", downloadUrlFor(entry.path));\n'
-        '          dl.setAttribute("data-hg-action", "download");\n'
+        '          dl.setAttribute("data-hc-action", "download");\n'
         '          dl.setAttribute("title", t("files.actionDownload"));\n'
         '          dl.textContent = "↓";\n'
         "          actions.appendChild(dl);\n"
         "        }\n"
         '        var renameBtn = document.createElement("button");\n'
         '        renameBtn.setAttribute("type", "button");\n'
-        '        renameBtn.className = "hg-btn xs";\n'
-        '        renameBtn.setAttribute("data-hg-action", "rename");\n'
+        '        renameBtn.className = "hc-btn xs";\n'
+        '        renameBtn.setAttribute("data-hc-action", "rename");\n'
         '        renameBtn.textContent = t("files.actionRename");\n'
         '        renameBtn.addEventListener("click", function (ev) {\n'
         '          if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();\n'
@@ -791,8 +791,8 @@ def _files_script() -> str:
         "        });\n"
         '        var deleteBtn = document.createElement("button");\n'
         '        deleteBtn.setAttribute("type", "button");\n'
-        '        deleteBtn.className = "hg-btn xs danger";\n'
-        '        deleteBtn.setAttribute("data-hg-action", "delete");\n'
+        '        deleteBtn.className = "hc-btn xs danger";\n'
+        '        deleteBtn.setAttribute("data-hc-action", "delete");\n'
         '        deleteBtn.textContent = t("files.actionDelete");\n'
         '        deleteBtn.addEventListener("click", function (ev) {\n'
         '          if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();\n'
@@ -1199,12 +1199,12 @@ def _files_script() -> str:
         "  }\n"
         "  if (envBarBtn) {\n"
         '    envBarBtn.addEventListener("click", function () {\n'
-        '      var action = envBarBtn.getAttribute("data-hg-action");\n'
-        '      var target = envBarBtn.getAttribute("data-hg-env-target") || ".env";\n'
+        '      var action = envBarBtn.getAttribute("data-hc-action");\n'
+        '      var target = envBarBtn.getAttribute("data-hc-env-target") || ".env";\n'
         '      if (action === "edit-env") {\n'
         "        guardUnsaved(function () { openFile(target); });\n"
         '      } else if (action === "create-env-from-example") {\n'
-        '        var example = envBarBtn.getAttribute("data-hg-env-example") || ".env.example";\n'
+        '        var example = envBarBtn.getAttribute("data-hc-env-example") || ".env.example";\n'
         "        guardUnsaved(function () { createEnvFromExample(example, target); });\n"
         "      }\n"
         "    });\n"
@@ -1305,14 +1305,14 @@ def _files_script() -> str:
         "    ev.preventDefault();\n"
         '    ev.returnValue = "";\n'
         "  });\n"
-        '  if (window.HolyGravityI18n && typeof window.HolyGravityI18n.subscribe === "function") {\n'
-        "    window.HolyGravityI18n.subscribe(function () {\n"
+        '  if (window.HolyClauderI18n && typeof window.HolyClauderI18n.subscribe === "function") {\n'
+        "    window.HolyClauderI18n.subscribe(function () {\n"
         "      if (state.listing) renderDirectory(state.listing);\n"
         "      renderEditorView();\n"
         "    });\n"
         "  }\n"
         "\n"
-        "  window.HolyGravityFiles = {\n"
+        "  window.HolyClauderFiles = {\n"
         "    getState: function () { return state; },\n"
         "    loadDirectory: loadDirectory,\n"
         "    openFile: openFile,\n"
@@ -1364,106 +1364,106 @@ def render_files_html(lang: str = DEFAULT_LANG) -> str:
         "</head>\n"
         "<body>\n"
         f"{bar}\n"
-        f'<main class="{FILES_PAGE_MARKER} hg-files-main">\n'
-        '  <div class="hg-files-head">\n'
-        '    <div class="hg-files-head-copy">\n'
-        f'      <h1 class="hg-files-title"><span aria-hidden="true">📁</span> <span data-i18n="files.title">{t("files.title")}</span></h1>\n'
-        f'      <p class="hg-files-sub" data-i18n="files.subtitle">{t("files.subtitle")}</p>\n'
+        f'<main class="{FILES_PAGE_MARKER} hc-files-main">\n'
+        '  <div class="hc-files-head">\n'
+        '    <div class="hc-files-head-copy">\n'
+        f'      <h1 class="hc-files-title"><span aria-hidden="true">📁</span> <span data-i18n="files.title">{t("files.title")}</span></h1>\n'
+        f'      <p class="hc-files-sub" data-i18n="files.subtitle">{t("files.subtitle")}</p>\n'
         "    </div>\n"
-        '    <div class="hg-files-status" role="status" aria-live="polite">\n'
-        '      <span id="hg-files-status-pill" class="hg-files-status-pill" hidden></span>\n'
+        '    <div class="hc-files-status" role="status" aria-live="polite">\n'
+        '      <span id="hc-files-status-pill" class="hc-files-status-pill" hidden></span>\n'
         "    </div>\n"
         "  </div>\n"
-        '  <div class="hg-files-layout">\n'
-        '    <section id="hg-files-browser" class="hg-panel" data-hg-slot="files-browser">\n'
-        '      <div class="hg-pane-head">\n'
-        '        <div class="hg-crumbs-row">\n'
-        '          <nav id="hg-files-crumbs" class="hg-crumbs" aria-label="Breadcrumb"></nav>\n'
-        f'          <button type="button" id="hg-files-uploads-btn" class="hg-btn xs" data-hg-action="jump-uploads" title="{t("files.uploadsShortcutTitle")}" data-i18n-title="files.uploadsShortcutTitle"><span aria-hidden="true">📎</span> <span data-i18n="files.uploadsShortcut">{t("files.uploadsShortcut")}</span></button>\n'
+        '  <div class="hc-files-layout">\n'
+        '    <section id="hc-files-browser" class="hc-panel" data-hc-slot="files-browser">\n'
+        '      <div class="hc-pane-head">\n'
+        '        <div class="hc-crumbs-row">\n'
+        '          <nav id="hc-files-crumbs" class="hc-crumbs" aria-label="Breadcrumb"></nav>\n'
+        f'          <button type="button" id="hc-files-uploads-btn" class="hc-btn xs" data-hc-action="jump-uploads" title="{t("files.uploadsShortcutTitle")}" data-i18n-title="files.uploadsShortcutTitle"><span aria-hidden="true">📎</span> <span data-i18n="files.uploadsShortcut">{t("files.uploadsShortcut")}</span></button>\n'
         "        </div>\n"
-        '        <div class="hg-toolbar">\n'
-        f'          <label class="hg-btn primary sm" for="hg-files-upload-input" title="{t("files.uploadTitle")}" data-i18n-title="files.uploadTitle"><span aria-hidden="true">⬆</span> <span data-i18n="files.upload">{t("files.upload")}</span></label>\n'
-        '          <input id="hg-files-upload-input" class="hg-upload-input" type="file" multiple>\n'
-        f'          <button type="button" id="hg-files-mkdir-btn" class="hg-btn sm" data-hg-action="mkdir"><span aria-hidden="true">📁</span> <span data-i18n="files.newFolder">{t("files.newFolder")}</span></button>\n'
-        f'          <button type="button" id="hg-files-newfile-btn" class="hg-btn sm" data-hg-action="new-file"><span aria-hidden="true">＋</span> <span data-i18n="files.newFile">{t("files.newFile")}</span></button>\n'
-        f'          <button type="button" id="hg-files-hidden-toggle" class="hg-btn sm" data-hg-action="toggle-hidden" aria-pressed="false" data-i18n="files.showHidden">{t("files.showHidden")}</button>\n'
-        f'          <button type="button" id="hg-files-refresh-btn" class="hg-btn sm" data-hg-action="refresh" data-i18n="files.refresh">{t("files.refresh")}</button>\n'
-        '          <span class="hg-slot-dir-actions" data-hg-slot="files-dir-actions">\n'
-        f'            <a id="hg-files-zip-btn" class="hg-btn sm" href="/api/files/zip?path=&amp;include_env=0" data-hg-action="download-zip" data-hg-zip-path="" title="{t("files.downloadZipTitle")}" data-i18n-title="files.downloadZipTitle"><span aria-hidden="true">📦</span> <span data-i18n="files.downloadZip">{t("files.downloadZip")}</span></a>\n'
-        f'            <label id="hg-files-zip-env-label" class="hg-zip-env-toggle" title="{t("files.includeEnvTitle")}" data-i18n-title="files.includeEnvTitle"><input id="hg-files-zip-include-env" type="checkbox" data-hg-action="toggle-zip-include-env"> <span data-i18n="files.includeEnv">{t("files.includeEnv")}</span></label>\n'
+        '        <div class="hc-toolbar">\n'
+        f'          <label class="hc-btn primary sm" for="hc-files-upload-input" title="{t("files.uploadTitle")}" data-i18n-title="files.uploadTitle"><span aria-hidden="true">⬆</span> <span data-i18n="files.upload">{t("files.upload")}</span></label>\n'
+        '          <input id="hc-files-upload-input" class="hc-upload-input" type="file" multiple>\n'
+        f'          <button type="button" id="hc-files-mkdir-btn" class="hc-btn sm" data-hc-action="mkdir"><span aria-hidden="true">📁</span> <span data-i18n="files.newFolder">{t("files.newFolder")}</span></button>\n'
+        f'          <button type="button" id="hc-files-newfile-btn" class="hc-btn sm" data-hc-action="new-file"><span aria-hidden="true">＋</span> <span data-i18n="files.newFile">{t("files.newFile")}</span></button>\n'
+        f'          <button type="button" id="hc-files-hidden-toggle" class="hc-btn sm" data-hc-action="toggle-hidden" aria-pressed="false" data-i18n="files.showHidden">{t("files.showHidden")}</button>\n'
+        f'          <button type="button" id="hc-files-refresh-btn" class="hc-btn sm" data-hc-action="refresh" data-i18n="files.refresh">{t("files.refresh")}</button>\n'
+        '          <span class="hc-slot-dir-actions" data-hc-slot="files-dir-actions">\n'
+        f'            <a id="hc-files-zip-btn" class="hc-btn sm" href="/api/files/zip?path=&amp;include_env=0" data-hc-action="download-zip" data-hc-zip-path="" title="{t("files.downloadZipTitle")}" data-i18n-title="files.downloadZipTitle"><span aria-hidden="true">📦</span> <span data-i18n="files.downloadZip">{t("files.downloadZip")}</span></a>\n'
+        f'            <label id="hc-files-zip-env-label" class="hc-zip-env-toggle" title="{t("files.includeEnvTitle")}" data-i18n-title="files.includeEnvTitle"><input id="hc-files-zip-include-env" type="checkbox" data-hc-action="toggle-zip-include-env"> <span data-i18n="files.includeEnv">{t("files.includeEnv")}</span></label>\n'
         "          </span>\n"
         "        </div>\n"
         "      </div>\n"
-        '      <div id="hg-files-env-bar" class="hg-env-bar" hidden>\n'
-        '        <span id="hg-files-env-copy" class="hg-env-bar-copy"></span>\n'
-        f'        <button type="button" id="hg-files-env-action" class="hg-btn primary sm" data-hg-action="edit-env">{t("files.editEnv")}</button>\n'
+        '      <div id="hc-files-env-bar" class="hc-env-bar" hidden>\n'
+        '        <span id="hc-files-env-copy" class="hc-env-bar-copy"></span>\n'
+        f'        <button type="button" id="hc-files-env-action" class="hc-btn primary sm" data-hc-action="edit-env">{t("files.editEnv")}</button>\n'
         "      </div>\n"
-        '      <div id="hg-files-list" class="hg-file-list" data-hg-slot="files-list">\n'
-        f'        <div class="hg-list-empty" data-i18n="files.loading">{t("files.loading")}</div>\n'
+        '      <div id="hc-files-list" class="hc-file-list" data-hc-slot="files-list">\n'
+        f'        <div class="hc-list-empty" data-i18n="files.loading">{t("files.loading")}</div>\n'
         "      </div>\n"
-        f'      <div class="hg-drop-banner" aria-hidden="true" data-i18n="files.dropHint">{t("files.dropHint")}</div>\n'
+        f'      <div class="hc-drop-banner" aria-hidden="true" data-i18n="files.dropHint">{t("files.dropHint")}</div>\n'
         "    </section>\n"
-        '    <section id="hg-files-editor-panel" class="hg-panel" data-hg-slot="files-editor">\n'
-        '      <div id="hg-editor-empty" class="hg-editor-empty">\n'
-        f'        <div class="hg-editor-empty-title" data-i18n="files.editorEmptyTitle">{t("files.editorEmptyTitle")}</div>\n'
-        f'        <div class="hg-editor-empty-body" data-i18n="files.editorEmptyBody">{t("files.editorEmptyBody")}</div>\n'
+        '    <section id="hc-files-editor-panel" class="hc-panel" data-hc-slot="files-editor">\n'
+        '      <div id="hc-editor-empty" class="hc-editor-empty">\n'
+        f'        <div class="hc-editor-empty-title" data-i18n="files.editorEmptyTitle">{t("files.editorEmptyTitle")}</div>\n'
+        f'        <div class="hc-editor-empty-body" data-i18n="files.editorEmptyBody">{t("files.editorEmptyBody")}</div>\n'
         "      </div>\n"
-        '      <div id="hg-editor-wrap" class="hg-editor-wrap" hidden>\n'
-        '        <div class="hg-editor-head">\n'
-        '          <div class="hg-editor-title-wrap">\n'
-        '            <span id="hg-editor-path" class="hg-editor-path"></span>\n'
-        '            <span id="hg-editor-mode-chip" class="hg-chip" hidden></span>\n'
-        '            <span id="hg-editor-lines-chip" class="hg-chip"></span>\n'
-        f'            <span id="hg-editor-dirty-chip" class="hg-chip warn" hidden data-i18n="files.unsaved">{t("files.unsaved")}</span>\n'
+        '      <div id="hc-editor-wrap" class="hc-editor-wrap" hidden>\n'
+        '        <div class="hc-editor-head">\n'
+        '          <div class="hc-editor-title-wrap">\n'
+        '            <span id="hc-editor-path" class="hc-editor-path"></span>\n'
+        '            <span id="hc-editor-mode-chip" class="hc-chip" hidden></span>\n'
+        '            <span id="hc-editor-lines-chip" class="hc-chip"></span>\n'
+        f'            <span id="hc-editor-dirty-chip" class="hc-chip warn" hidden data-i18n="files.unsaved">{t("files.unsaved")}</span>\n'
         "          </div>\n"
-        '          <div class="hg-editor-actions">\n'
-        f'            <button type="button" id="hg-editor-save" class="hg-btn primary sm" disabled data-hg-action="save" data-i18n="files.save">{t("files.save")}</button>\n'
-        f'            <button type="button" id="hg-editor-revert" class="hg-btn sm" disabled data-hg-action="revert" data-i18n="files.revert">{t("files.revert")}</button>\n'
-        f'            <a id="hg-editor-download" class="hg-btn sm" href="#" data-hg-action="editor-download" data-i18n="files.actionDownload">{t("files.actionDownload")}</a>\n'
-        f'            <button type="button" id="hg-editor-close" class="hg-btn sm" data-hg-action="close-editor" data-i18n="files.close">{t("files.close")}</button>\n'
-        "          </div>\n"
-        "        </div>\n"
-        '        <div id="hg-env-gitignore-banner" class="hg-gitignore-banner" role="alert" hidden>\n'
-        '          <div class="hg-gitignore-copy">\n'
-        f'            <div class="hg-gitignore-title" data-i18n="files.gitignoreWarningTitle">{t("files.gitignoreWarningTitle")}</div>\n'
-        f'            <div class="hg-gitignore-body" data-i18n="files.gitignoreWarningBody">{t("files.gitignoreWarningBody")}</div>\n'
-        f'            <div id="hg-env-gitignore-tracked" class="hg-gitignore-tracked" hidden data-i18n="files.gitignoreTrackedNote">{t("files.gitignoreTrackedNote")}</div>\n'
-        "          </div>\n"
-        f'          <button type="button" id="hg-env-gitignore-fix" class="hg-btn warn sm" data-hg-action="fix-gitignore" data-i18n="files.gitignoreFixBtn">{t("files.gitignoreFixBtn")}</button>\n'
-        "        </div>\n"
-        '        <div id="hg-env-mode-bar" class="hg-env-mode-bar" hidden>\n'
-        '          <div class="hg-env-tabs">\n'
-        f'            <button type="button" id="hg-env-tab-masked" class="hg-btn xs active" data-hg-env-mode="masked" aria-pressed="true" data-i18n="files.modeMasked">{t("files.modeMasked")}</button>\n'
-        f'            <button type="button" id="hg-env-tab-raw" class="hg-btn xs" data-hg-env-mode="raw" aria-pressed="false" data-i18n="files.modeRaw">{t("files.modeRaw")}</button>\n'
-        "          </div>\n"
-        '          <div class="hg-env-tabs">\n'
-        f'            <button type="button" id="hg-env-reveal-all" class="hg-btn xs" data-hg-action="toggle-reveal-all" aria-pressed="false" data-i18n="files.revealAll">{t("files.revealAll")}</button>\n'
-        f'            <button type="button" id="hg-env-add-var" class="hg-btn xs" data-hg-action="env-add-row" data-i18n="files.addVar">{t("files.addVar")}</button>\n'
+        '          <div class="hc-editor-actions">\n'
+        f'            <button type="button" id="hc-editor-save" class="hc-btn primary sm" disabled data-hc-action="save" data-i18n="files.save">{t("files.save")}</button>\n'
+        f'            <button type="button" id="hc-editor-revert" class="hc-btn sm" disabled data-hc-action="revert" data-i18n="files.revert">{t("files.revert")}</button>\n'
+        f'            <a id="hc-editor-download" class="hc-btn sm" href="#" data-hc-action="editor-download" data-i18n="files.actionDownload">{t("files.actionDownload")}</a>\n'
+        f'            <button type="button" id="hc-editor-close" class="hc-btn sm" data-hc-action="close-editor" data-i18n="files.close">{t("files.close")}</button>\n'
         "          </div>\n"
         "        </div>\n"
-        '        <div id="hg-env-kv-wrap" class="hg-env-kv-wrap" hidden>\n'
-        f'          <div class="hg-env-masked-note" data-i18n="files.maskedNotice">{t("files.maskedNotice")}</div>\n'
-        '          <div id="hg-env-kv-list" class="hg-env-kv-list"></div>\n'
+        '        <div id="hc-env-gitignore-banner" class="hc-gitignore-banner" role="alert" hidden>\n'
+        '          <div class="hc-gitignore-copy">\n'
+        f'            <div class="hc-gitignore-title" data-i18n="files.gitignoreWarningTitle">{t("files.gitignoreWarningTitle")}</div>\n'
+        f'            <div class="hc-gitignore-body" data-i18n="files.gitignoreWarningBody">{t("files.gitignoreWarningBody")}</div>\n'
+        f'            <div id="hc-env-gitignore-tracked" class="hc-gitignore-tracked" hidden data-i18n="files.gitignoreTrackedNote">{t("files.gitignoreTrackedNote")}</div>\n'
+        "          </div>\n"
+        f'          <button type="button" id="hc-env-gitignore-fix" class="hc-btn warn sm" data-hc-action="fix-gitignore" data-i18n="files.gitignoreFixBtn">{t("files.gitignoreFixBtn")}</button>\n'
         "        </div>\n"
-        '        <textarea id="hg-editor-textarea" class="hg-editor-textarea" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>\n'
-        '        <div id="hg-editor-fallback" class="hg-fallback" hidden>\n'
-        '          <div id="hg-fallback-title" class="hg-fallback-title"></div>\n'
-        '          <div id="hg-fallback-body" class="hg-fallback-body"></div>\n'
-        f'          <a id="hg-fallback-download" class="hg-btn primary" href="#" data-i18n="files.fallbackDownload">{t("files.fallbackDownload")}</a>\n'
+        '        <div id="hc-env-mode-bar" class="hc-env-mode-bar" hidden>\n'
+        '          <div class="hc-env-tabs">\n'
+        f'            <button type="button" id="hc-env-tab-masked" class="hc-btn xs active" data-hc-env-mode="masked" aria-pressed="true" data-i18n="files.modeMasked">{t("files.modeMasked")}</button>\n'
+        f'            <button type="button" id="hc-env-tab-raw" class="hc-btn xs" data-hc-env-mode="raw" aria-pressed="false" data-i18n="files.modeRaw">{t("files.modeRaw")}</button>\n'
+        "          </div>\n"
+        '          <div class="hc-env-tabs">\n'
+        f'            <button type="button" id="hc-env-reveal-all" class="hc-btn xs" data-hc-action="toggle-reveal-all" aria-pressed="false" data-i18n="files.revealAll">{t("files.revealAll")}</button>\n'
+        f'            <button type="button" id="hc-env-add-var" class="hc-btn xs" data-hc-action="env-add-row" data-i18n="files.addVar">{t("files.addVar")}</button>\n'
+        "          </div>\n"
+        "        </div>\n"
+        '        <div id="hc-env-kv-wrap" class="hc-env-kv-wrap" hidden>\n'
+        f'          <div class="hc-env-masked-note" data-i18n="files.maskedNotice">{t("files.maskedNotice")}</div>\n'
+        '          <div id="hc-env-kv-list" class="hc-env-kv-list"></div>\n'
+        "        </div>\n"
+        '        <textarea id="hc-editor-textarea" class="hc-editor-textarea" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>\n'
+        '        <div id="hc-editor-fallback" class="hc-fallback" hidden>\n'
+        '          <div id="hc-fallback-title" class="hc-fallback-title"></div>\n'
+        '          <div id="hc-fallback-body" class="hc-fallback-body"></div>\n'
+        f'          <a id="hc-fallback-download" class="hc-btn primary" href="#" data-i18n="files.fallbackDownload">{t("files.fallbackDownload")}</a>\n'
         "        </div>\n"
         "      </div>\n"
         "    </section>\n"
         "  </div>\n"
         "</main>\n"
-        '<div id="hg-files-modal" class="hg-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="hg-modal-title" hidden>\n'
-        '  <div class="hg-modal">\n'
-        '    <h2 id="hg-modal-title" class="hg-modal-title"></h2>\n'
-        '    <p id="hg-modal-body" class="hg-modal-body"></p>\n'
-        '    <div id="hg-modal-target" class="hg-modal-target" hidden></div>\n'
-        '    <input id="hg-modal-input" class="hg-input hg-modal-input" type="text" autocomplete="off" spellcheck="false" hidden>\n'
-        '    <div class="hg-modal-actions">\n'
-        f'      <button type="button" id="hg-modal-cancel" class="hg-btn" data-hg-modal-action="cancel" data-i18n="files.modalCancel">{t("files.modalCancel")}</button>\n'
-        f'      <button type="button" id="hg-modal-confirm" class="hg-btn primary" data-hg-modal-action="confirm" data-i18n="files.modalConfirm">{t("files.modalConfirm")}</button>\n'
+        '<div id="hc-files-modal" class="hc-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="hc-modal-title" hidden>\n'
+        '  <div class="hc-modal">\n'
+        '    <h2 id="hc-modal-title" class="hc-modal-title"></h2>\n'
+        '    <p id="hc-modal-body" class="hc-modal-body"></p>\n'
+        '    <div id="hc-modal-target" class="hc-modal-target" hidden></div>\n'
+        '    <input id="hc-modal-input" class="hc-input hc-modal-input" type="text" autocomplete="off" spellcheck="false" hidden>\n'
+        '    <div class="hc-modal-actions">\n'
+        f'      <button type="button" id="hc-modal-cancel" class="hc-btn" data-hc-modal-action="cancel" data-i18n="files.modalCancel">{t("files.modalCancel")}</button>\n'
+        f'      <button type="button" id="hc-modal-confirm" class="hc-btn primary" data-hc-modal-action="confirm" data-i18n="files.modalConfirm">{t("files.modalConfirm")}</button>\n'
         "    </div>\n"
         "  </div>\n"
         "</div>\n"

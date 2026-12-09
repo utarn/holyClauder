@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# HolyGravity — reference application run script
+# HolyClauder — reference application run script
 #
 # Deploy an app in this directory with Docker Compose:
 #

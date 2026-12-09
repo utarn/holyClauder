@@ -19,20 +19,20 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
-const ruleScript = join(repoRoot, 'scripts', 'seed-agy-checkpoint-rule.sh');
+const ruleScript = join(repoRoot, 'scripts', 'seed-claude-checkpoint-rule.sh');
 const entrypointScript = join(repoRoot, 'scripts', 'entrypoint.sh');
 const aliasesScript = join(repoRoot, 'scripts', 'profile.d-aliases.sh');
-const ruleName = 'holygravity-checkpoints.md';
-const marker = '<!-- managed-by: holygravity -->';
+const ruleName = 'holyclauder-checkpoints.md';
+const marker = '<!-- managed-by: holyclauder -->';
 
-function makeTempDir(prefix = 'holygravity-checkpoint-rule-test-') {
+function makeTempDir(prefix = 'holyclauder-checkpoint-rule-test-') {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 
 function cleanEnv(overrides = {}) {
   const env = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (/^HOLYGRAVITY_/.test(key)) {
+    if (/^HOLYCLAUDER_/.test(key)) {
       continue;
     }
     env[key] = value;
@@ -61,24 +61,24 @@ test('writes a managed checkpoint rule with safe defaults and non-destructive un
 
     assert.equal(content.split('\n')[0], marker);
     assert.ok(content.includes('# Checkpoints and undo safety'));
-    assert.ok(content.includes('hg-checkpoint init'));
-    assert.ok(content.includes('hg-checkpoint save'));
-    assert.ok(content.includes('hg-checkpoint undo'));
-    assert.ok(content.includes('hg-checkpoint redo'));
-    assert.ok(content.includes('refs/holygravity/undo-backups/*'));
+    assert.ok(content.includes('hc-checkpoint init'));
+    assert.ok(content.includes('hc-checkpoint save'));
+    assert.ok(content.includes('hc-checkpoint undo'));
+    assert.ok(content.includes('hc-checkpoint redo'));
+    assert.ok(content.includes('refs/holyclauder/undo-backups/*'));
     assert.ok(content.includes('.gitignore'));
     assert.ok(content.includes('.env.example'));
     assert.ok(content.includes('*.pem'));
     assert.ok(content.includes('*.key'));
     assert.equal(statSync(target).mode & 0o777, 0o644);
 
-    // Static writer: unrelated HOLYGRAVITY_* variables must not alter output.
+    // Static writer: unrelated HOLYCLAUDER_* variables must not alter output.
     const otherDir = join(root, 'rules-with-env');
     const envRes = runRule(
       ['--dest-dir', otherDir],
       cleanEnv({
-        HOLYGRAVITY_PUBLISHED_PORTS: '9999',
-        HOLYGRAVITY_CHECKPOINT_RULE: 'ignored',
+        HOLYCLAUDER_PUBLISHED_PORTS: '9999',
+        HOLYCLAUDER_CHECKPOINT_RULE: 'ignored',
       }),
     );
     assert.equal(envRes.status, 0, envRes.stderr);
@@ -124,7 +124,7 @@ test('upgrades older managed files that begin with the managed marker', () => {
 
     const content = readFileSync(target, 'utf8');
     assert.ok(!content.includes('Old managed checkpoint rule'));
-    assert.ok(content.includes('hg-checkpoint save'));
+    assert.ok(content.includes('hc-checkpoint save'));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -209,28 +209,28 @@ test('exits 2 on an unknown argument', () => {
   assert.equal(res.status, 2);
 });
 
-test('Dockerfile installs hg-checkpoint, the checkpoint rule seeder, and verifies login-shell aliases', () => {
+test('Dockerfile installs hc-checkpoint, the checkpoint rule seeder, and verifies login-shell aliases', () => {
   const dockerfile = readFileSync(join(repoRoot, 'Dockerfile'), 'utf8');
 
   assert.match(
     dockerfile,
-    /COPY scripts\/seed-agy-checkpoint-rule\.sh \/usr\/local\/bin\/seed-agy-checkpoint-rule\.sh/,
+    /COPY scripts\/seed-claude-checkpoint-rule\.sh \/usr\/local\/bin\/seed-claude-checkpoint-rule\.sh/,
     'Dockerfile must copy the checkpoint rule seeder into /usr/local/bin',
   );
   assert.match(
     dockerfile,
-    /COPY scripts\/hg-checkpoint \/usr\/local\/bin\/hg-checkpoint/,
-    'Dockerfile must copy scripts/hg-checkpoint into /usr/local/bin/hg-checkpoint',
+    /COPY scripts\/hc-checkpoint \/usr\/local\/bin\/hc-checkpoint/,
+    'Dockerfile must copy scripts/hc-checkpoint into /usr/local/bin/hc-checkpoint',
   );
   assert.match(
     dockerfile,
-    /alias agyy >\/dev\/null && alias checkpoint >\/dev\/null && alias undo >\/dev\/null/,
-    'Dockerfile must verify agyy, checkpoint, and undo login-shell aliases',
+    /alias claudey >\/dev\/null && alias checkpoint >\/dev\/null && alias undo >\/dev\/null/,
+    'Dockerfile must verify claudey, checkpoint, and undo login-shell aliases',
   );
   assert.match(
     dockerfile,
-    /\/usr\/local\/bin\/hg-checkpoint --help >\/dev\/null/,
-    'Dockerfile must verify non-root dev can invoke hg-checkpoint',
+    /\/usr\/local\/bin\/hc-checkpoint --help >\/dev\/null/,
+    'Dockerfile must verify non-root dev can invoke hc-checkpoint',
   );
 
   const runSegments = [];
@@ -249,11 +249,11 @@ test('Dockerfile installs hg-checkpoint, the checkpoint rule seeder, and verifie
 
   const skillsChmodRun = runSegments.find(
     (segment) =>
-      segment.includes('chmod 0755') && segment.includes('/usr/local/bin/seed-agy-skills.sh'),
+      segment.includes('chmod 0755') && segment.includes('/usr/local/bin/seed-claude-skills.sh'),
   );
   assert.ok(skillsChmodRun, 'Dockerfile should chmod 0755 the pinned skills seeder');
   assert.ok(
-    skillsChmodRun.includes('/usr/local/bin/seed-agy-checkpoint-rule.sh'),
+    skillsChmodRun.includes('/usr/local/bin/seed-claude-checkpoint-rule.sh'),
     'the same RUN chmod 0755 segment must include the checkpoint rule seeder',
   );
 
@@ -263,8 +263,8 @@ test('Dockerfile installs hg-checkpoint, the checkpoint rule seeder, and verifie
   );
   assert.ok(routerChmodRun, 'Dockerfile should chmod 0755 terminal-router.py');
   assert.ok(
-    routerChmodRun.includes('/usr/local/bin/hg-checkpoint'),
-    'the router RUN chmod 0755 segment must include /usr/local/bin/hg-checkpoint',
+    routerChmodRun.includes('/usr/local/bin/hc-checkpoint'),
+    'the router RUN chmod 0755 segment must include /usr/local/bin/hc-checkpoint',
   );
 });
 
@@ -276,7 +276,7 @@ test('entrypoint invokes the checkpoint rule seeder after the app-deployment rul
 
   const entrypoint = readFileSync(entrypointScript, 'utf8');
   assert.ok(
-    entrypoint.includes('SEED_CHECKPOINT_RULE_SCRIPT="/usr/local/bin/seed-agy-checkpoint-rule.sh"'),
+    entrypoint.includes('SEED_CHECKPOINT_RULE_SCRIPT="/usr/local/bin/seed-claude-checkpoint-rule.sh"'),
     'entrypoint.sh must define SEED_CHECKPOINT_RULE_SCRIPT',
   );
 
@@ -316,19 +316,19 @@ test('entrypoint invokes the checkpoint rule seeder after the app-deployment rul
   );
 });
 
-test('profile.d-aliases.sh exposes agyy, checkpoint, and undo aliases in bash', () => {
+test('profile.d-aliases.sh exposes claudey, checkpoint, and undo aliases in bash', () => {
   const probe = spawnSync(
     'bash',
     [
       '-ec',
-      'shopt -s expand_aliases; source "$1"; alias agyy; alias checkpoint; alias undo',
+      'shopt -s expand_aliases; source "$1"; alias claudey; alias checkpoint; alias undo',
       '--',
       aliasesScript,
     ],
     { encoding: 'utf8' },
   );
   assert.equal(probe.status, 0, probe.stderr);
-  assert.match(probe.stdout, /alias agyy='agy --dangerously-skip-permissions'/);
-  assert.match(probe.stdout, /alias checkpoint='hg-checkpoint save'/);
-  assert.match(probe.stdout, /alias undo='hg-checkpoint undo'/);
+  assert.match(probe.stdout, /alias claudey='claude --dangerously-skip-permissions'/);
+  assert.match(probe.stdout, /alias checkpoint='hc-checkpoint save'/);
+  assert.match(probe.stdout, /alias undo='hc-checkpoint undo'/);
 });

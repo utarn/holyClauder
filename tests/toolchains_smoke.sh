@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# HolyGravity — language/compiler toolchain smoke check
+# HolyClauder — language/compiler toolchain smoke check
 #
 # Starts the already-built image via Compose (plus a throwaway
 # TTYD_PASSWORD) and asserts, as the non-root `dev` user:
@@ -12,7 +12,7 @@
 # Build the image first, then run with a 4-vCPU cap:
 #   taskset -c 0-3 docker buildx build --platform linux/amd64 \
 #     --resource cpu-quota=400000 --resource cpu-period=100000 \
-#     --load -t holygravity:local .
+#     --load -t holyclauder:local .
 #   taskset -c 0-3 tests/toolchains_smoke.sh
 #
 # Every container, network, and temporary directory created here is removed.
@@ -20,16 +20,16 @@
 set -Eeuo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-COMPOSE_FILE="${HOLYGRAVITY_COMPOSE_FILE:-$REPO_ROOT/docker-compose.yml}"
-PROJECT="${HOLYGRAVITY_SMOKE_PROJECT:-holygravity-toolchains-$$}"
-PORT="${HOLYGRAVITY_SMOKE_PORT:-17682}"
-PASSWORD="${HOLYGRAVITY_SMOKE_PASSWORD:-smoke-$(date +%s)-$$-$$}"
-TIMEOUT="${HOLYGRAVITY_SMOKE_TIMEOUT:-300}"
-CPU_MASK="${HOLYGRAVITY_CPU_MASK:-0-3}"
-IMAGE="${HOLYGRAVITY_IMAGE:-holygravity:local}"
-SERVICE="holygravity"
+COMPOSE_FILE="${HOLYCLAUDER_COMPOSE_FILE:-$REPO_ROOT/docker-compose.yml}"
+PROJECT="${HOLYCLAUDER_SMOKE_PROJECT:-holyclauder-toolchains-$$}"
+PORT="${HOLYCLAUDER_SMOKE_PORT:-17682}"
+PASSWORD="${HOLYCLAUDER_SMOKE_PASSWORD:-smoke-$(date +%s)-$$-$$}"
+TIMEOUT="${HOLYCLAUDER_SMOKE_TIMEOUT:-300}"
+CPU_MASK="${HOLYCLAUDER_CPU_MASK:-0-3}"
+IMAGE="${HOLYCLAUDER_IMAGE:-holyclauder:local}"
+SERVICE="holyclauder"
 
-TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/holygravity-toolchains.XXXXXX")"
+TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/holyclauder-toolchains.XXXXXX")"
 WORKSPACE_DIR="$TMP_ROOT/workspace"
 AGENT_DIR="$TMP_ROOT/agent"
 TERMINAL_DIR="$TMP_ROOT/terminal"
@@ -45,15 +45,15 @@ export TTYD_PASSWORD="$PASSWORD"
 # by the test is host-owned and cleans up without permission errors.
 export PUID="${PUID:-$(id -u)}"
 export PGID="${PGID:-$(id -g)}"
-export HOLYGRAVITY_TERMINAL_PORT="$PORT"
-export HOLYGRAVITY_WORKSPACE="$WORKSPACE_DIR"
-export HOLYGRAVITY_AGENT_DIR="$AGENT_DIR"
-export HOLYGRAVITY_TERMINAL_STATE="$TERMINAL_DIR"
-export HOLYGRAVITY_GH_CONFIG_DIR="$GH_DIR"
-export HOLYGRAVITY_GLAB_CONFIG_DIR="$GLAB_DIR"
-export HOLYGRAVITY_BDATA_CONFIG_DIR="$BDATA_DIR"
-export HOLYGRAVITY_CONTAINER_NAME="holygravity-toolchains-$$"
-export HOLYGRAVITY_IMAGE="$IMAGE"
+export HOLYCLAUDER_TERMINAL_PORT="$PORT"
+export HOLYCLAUDER_WORKSPACE="$WORKSPACE_DIR"
+export HOLYCLAUDER_AGENT_DIR="$AGENT_DIR"
+export HOLYCLAUDER_TERMINAL_STATE="$TERMINAL_DIR"
+export HOLYCLAUDER_GH_CONFIG_DIR="$GH_DIR"
+export HOLYCLAUDER_GLAB_CONFIG_DIR="$GLAB_DIR"
+export HOLYCLAUDER_BDATA_CONFIG_DIR="$BDATA_DIR"
+export HOLYCLAUDER_CONTAINER_NAME="holyclauder-toolchains-$$"
+export HOLYCLAUDER_IMAGE="$IMAGE"
 export COMPOSE_PROJECT_NAME="$PROJECT"
 
 # Apply the repository-wide 4-vCPU cap when possible.

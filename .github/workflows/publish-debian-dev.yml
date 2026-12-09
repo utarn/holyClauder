@@ -24,7 +24,7 @@ on:
         type: boolean
 
 concurrency:
-  group: holygravity-debian-dev-publish
+  group: holyclauder-debian-dev-publish
   cancel-in-progress: false
 
 permissions:
@@ -37,7 +37,7 @@ env:
 jobs:
   publish:
     name: build, verify, and push linux/amd64
-    runs-on: holygravity-linux
+    runs-on: holyclauder-linux
     timeout-minutes: 60
     permissions:
       contents: read
@@ -62,7 +62,7 @@ jobs:
           # Stable name + keep-state persist the BuildKit state volume across
           # runs on the self-hosted runner, so the Dockerfile's cache mounts
           # survive between scheduled rebuilds.
-          name: holygravity-linux
+          name: holyclauder-linux
           keep-state: true
 
       - name: Log in to the internal registry

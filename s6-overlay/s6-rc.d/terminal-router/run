@@ -1,8 +1,8 @@
 #!/command/with-contenv sh
 # shellcheck shell=sh
-# HolyGravity terminal router: one public port (7681) in front of the two
+# HolyClauder terminal router: one public port (7681) in front of the two
 # loopback ttyd instances. It enforces HTTP Basic auth for every request,
-# routes /shell[/...] and /agy[/...] (including WebSockets) to the matching
+# routes /shell[/...] and /claude[/...] (including WebSockets) to the matching
 # ttyd, and proxies an authenticated / to the shell so the browser lands on a
 # usable terminal. s6 restarts it on crash.
 set -eu

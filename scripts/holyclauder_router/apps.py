@@ -1,4 +1,4 @@
-"""Running Apps detector for the HolyGravity terminal router (GET /api/apps).
+"""Running Apps detector for the HolyClauder terminal router (GET /api/apps).
 
 Discovers active web applications from two sources:
   1. In-container listening TCP servers owned by the runtime ``dev`` user via
@@ -41,7 +41,7 @@ APPS_CACHE_TTL_SECONDS = 2.0
 # Linux TCP_LISTEN state in /proc/net/tcp and /proc/net/tcp6.
 TCP_LISTEN_STATE = 0x0A
 
-# Reserved HolyGravity core ports inside the container.
+# Reserved HolyClauder core ports inside the container.
 RESERVED_CORE_PORTS = frozenset({22, 7681, 7682, 7683})
 
 # Common database, message-broker, and debugger ports excluded from web app detection.
@@ -54,7 +54,7 @@ EXCLUDED_CONTAINER_PORTS = RESERVED_CORE_PORTS | EXCLUDED_INFRA_PORTS
 EXCLUDED_SIBLING_PORTS = EXCLUDED_CONTAINER_PORTS | EXCLUDED_SIBLING_EXTRA_PORTS
 
 # Core stack service/container identifiers always excluded from sibling app cards.
-CORE_STACK_SERVICES = frozenset({"holygravity", "postgres", "pgadmin"})
+CORE_STACK_SERVICES = frozenset({"holyclauder", "postgres", "pgadmin"})
 
 # Common database and message-broker Compose service names excluded from sibling cards.
 EXCLUDED_DB_BROKER_SERVICES = frozenset(
@@ -89,7 +89,7 @@ EXCLUDED_DB_BROKER_SERVICES = frozenset(
 # Common database, broker, and core-stack image repository basenames.
 EXCLUDED_DB_BROKER_IMAGES = frozenset(
     {
-        "holygravity",
+        "holyclauder",
         "pgadmin4",
         "postgres",
         "postgresql",
@@ -679,7 +679,7 @@ def _is_excluded_sibling_container(
     self_hostname: str | None = None,
     self_container_name: str | None = None,
 ) -> bool:
-    """Return True if *container* is part of HolyGravity's core stack or a DB/broker."""
+    """Return True if *container* is part of HolyClauder's core stack or a DB/broker."""
     state = str(container.get("State") or "").strip().lower()
     if state and state != "running":
         return True
@@ -705,10 +705,10 @@ def _is_excluded_sibling_container(
     for name in names:
         if name in CORE_STACK_SERVICES or name in EXCLUDED_DB_BROKER_SERVICES:
             return True
-        if name.startswith("holygravity-"):
+        if name.startswith("holyclauder-"):
             for core_name in CORE_STACK_SERVICES:
-                if name == f"holygravity-{core_name}" or name.startswith(
-                    f"holygravity-{core_name}-"
+                if name == f"holyclauder-{core_name}" or name.startswith(
+                    f"holyclauder-{core_name}-"
                 ):
                     return True
 
@@ -924,7 +924,7 @@ async def detect_sibling_apps(
         else (source_env.get("HOSTNAME") or socket.gethostname())
     )
     self_container_name = (
-        source_env.get("HOLYGRAVITY_CONTAINER_NAME") or "holygravity"
+        source_env.get("HOLYCLAUDER_CONTAINER_NAME") or "holyclauder"
     ).strip()
 
     connector = aiohttp.UnixConnector(path=socket_path, force_close=True)

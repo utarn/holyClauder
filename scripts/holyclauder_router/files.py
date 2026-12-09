@@ -1,4 +1,4 @@
-"""Workspace-contained ``/api/files/*`` backend for the HolyGravity Files route.
+"""Workspace-contained ``/api/files/*`` backend for the HolyClauder Files route.
 
 Provides strictly canonical ``/workspace``-contained operations for browsing,
 reading/atomically writing UTF-8 text files (up to 1 MiB), streaming multipart
@@ -969,7 +969,7 @@ def build_project_zip(
     visited_dirs: set[tuple[int, int]] = {(target_stat.st_dev, target_stat.st_ino)}
 
     fd, tmp_name = tempfile.mkstemp(
-        prefix="hg-zip-",
+        prefix="hc-zip-",
         suffix=".zip",
         dir=os.fspath(temp_dir) if temp_dir is not None else None,
     )
