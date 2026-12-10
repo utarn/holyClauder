@@ -1,0 +1,57 @@
+utarn-skills 1.8.4
+  Description: Utharn Buranasaksee's agent skills for real engineering: grilling, spec/ticket flows, TDD, code review, domain modelling and more.
+  Source: utarn-skills@utarn
+
+Component inventory
+  Skills (38)  ask-utarn, bug-tracker, code-review, codebase-design, diagnosing-bugs, domain-modeling, find-mismatch, grill-me, grill-novice, grill-with-docs, grilling, handoff, implement, implement-spec, improve-codebase-architecture, init-bug-tracker, pr, prototype, research, retro, setup-utarn-skills, setup-utarn-skills-yes, tdd, teach, to-issues, to-issues-yes, to-prd, to-questionnaire, to-spec, to-spec-yes, to-tickets, to-tickets-yes, triage, wait-what, wayfinder, wayfinder-yes, work-on-issues, writing-for-agents
+  Agents (0)
+  Hooks (0)
+  MCP servers (0)
+  LSP servers (0)
+
+Projected token cost
+  Always-on:   ~1,754 tok   added to every session
+
+Per-component (rounded)
+  component                      always-on  on-invoke
+  ask-utarn                            ~30      ~4.2k
+  diagnosing-bugs                      ~50      ~2.1k
+  grill-with-docs                      ~30       < 20
+  grill-novice                         ~60       ~340
+  triage                               ~40      ~1.6k
+  bug-tracker                          ~50      ~2.6k
+  init-bug-tracker                     ~50      ~1.6k
+  improve-codebase-architecture        ~40      ~1.5k
+  setup-utarn-skills                   ~50      ~1.8k
+  setup-utarn-skills-yes               ~70      ~1.7k
+  tdd                                  ~40       ~860
+  to-issues                            ~40       ~780
+  to-issues-yes                        ~40       ~800
+  to-prd                               ~40       ~690
+  to-spec                              ~40       ~700
+  to-spec-yes                          ~40       ~710
+  to-tickets                           ~70      ~1.4k
+  to-tickets-yes                       ~90      ~1.9k
+  wayfinder                            ~60        ~3k
+  wayfinder-yes                        ~70      ~3.5k
+  implement                            ~20       ~120
+  implement-spec                       ~20       ~670
+  prototype                            ~50       ~680
+  research                             ~70       ~140
+  domain-modeling                      ~50       ~930
+  codebase-design                      ~70      ~1.4k
+  find-mismatch                        ~90      ~1.1k
+  code-review                         ~110      ~1.6k
+  pr                                  < 20       ~960
+  retro                               < 20      ~1.1k
+  work-on-issues                       ~80      ~2.1k
+  grill-me                            < 20       < 20
+  grilling                             ~40       ~470
+  handoff                              ~30       ~180
+  teach                                ~20      ~2.4k
+  to-questionnaire                     ~30       ~680
+  wait-what                           < 20        ~70
+  writing-for-agents                   ~30      ~2.7k
+
+  On-invoke cost is paid each time a skill or agent fires.
+  Token counts are estimates and may differ from actual usage.

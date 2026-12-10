@@ -107,7 +107,10 @@ assert_status() {
 assert_line() {
     local expected="$1"
     local label="$2"
-    if printf '%s\n' "$OUTPUT" | grep -Fxq -- "$expected"; then
+    # Feed grep from a here-string, not a pipeline: `grep -q` exits on the
+    # first match, which sends SIGPIPE to a pipe writer under `pipefail` and
+    # turns a genuine match into a spurious failure.
+    if grep -Fxq -- "$expected" <<<"$OUTPUT"; then
         pass "$label ($expected)"
     else
         fail "$label: missing line '$expected'"
@@ -117,7 +120,7 @@ assert_line() {
 assert_contains() {
     local needle="$1"
     local label="$2"
-    if printf '%s\n' "$OUTPUT" | grep -Fq -- "$needle"; then
+    if grep -Fq -- "$needle" <<<"$OUTPUT"; then
         pass "$label"
     else
         fail "$label: output does not contain '$needle'"
@@ -288,7 +291,7 @@ compose_suites=(
 )
 mount_vars=(
     HOLYCLAUDER_WORKSPACE
-    HOLYCLAUDER_AGENT_DIR
+    HOLYCLAUDER_CLAUDE_DIR
     HOLYCLAUDER_TERMINAL_STATE
     HOLYCLAUDER_GH_CONFIG_DIR
     HOLYCLAUDER_GLAB_CONFIG_DIR

@@ -709,7 +709,7 @@ gate_compose() {
         HOLYCLAUDER_IMAGE="$IMAGE_TAG" \
         HOLYCLAUDER_TERMINAL_PORT="$GATE_PORT" \
         HOLYCLAUDER_WORKSPACE="$GATE_WORKSPACE" \
-        HOLYCLAUDER_AGENT_DIR="$GATE_AGENT" \
+        HOLYCLAUDER_CLAUDE_DIR="$GATE_AGENT" \
         HOLYCLAUDER_TERMINAL_STATE="$GATE_TERMINAL" \
         HOLYCLAUDER_GH_CONFIG_DIR="$GATE_GH" \
         HOLYCLAUDER_GLAB_CONFIG_DIR="$GATE_GLAB" \
@@ -720,7 +720,10 @@ gate_compose() {
 }
 
 gate_exec() {
-    run_capped docker exec -u dev -e HOME=/home/dev "$CONTAINER_ID" "$@"
+    # -i is required so heredoc-fed checks (notably the plugin registry
+    # validation) actually reach the process inside the container. Without it
+    # docker drops stdin and the check passes on an empty script.
+    run_capped docker exec -i -u dev -e HOME=/home/dev "$CONTAINER_ID" "$@"
 }
 
 tc_capture() {
@@ -980,59 +983,155 @@ check_toolchains() {
     pass_check "toolchain.playwright-python" "importable from Python"
 }
 
-check_agy_skills() {
+check_claude_plugins() {
     local summary
+    # The release gate bypasses the interactive setup renderer, so derive the
+    # enabled map from the baked manifest before asking the CLI.
+    gate_exec bash -ec '
+        jq "{enabledPlugins: (.plugins | map({(.id): .enabled}) | add)}" \
+            /usr/local/share/holyclauder/plugins/manifest.json > "$HOME/.claude/settings.json"
+        chmod 600 "$HOME/.claude/settings.json"
+    ' || fail_check "claude.plugins" "could not render enabledPlugins from the manifest"
     summary="$(gate_exec python3 - <<'PY' 2>&1
 import json
-import os
+import subprocess
 from pathlib import Path
 
-stage = Path("/usr/local/share/holyclauder/skills")
-manifest_path = Path("/usr/local/share/holyclauder/skills-manifest.json")
-dest = Path("/home/dev/.claude/config/skills")
+root = Path("/usr/local/share/holyclauder/plugins")
+state = Path("/usr/local/share/holyclauder/plugins-state/plugins")
+dest = Path("/home/dev/.claude/plugins")
+manifest_path = root / "manifest.json"
+
+
+def run_claude(*args):
+    result = subprocess.run(
+        ["claude", *args],
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    return result
+
+
+def fail(message):
+    raise SystemExit(message)
+
 
 if not manifest_path.is_file():
-    raise SystemExit("missing skills manifest")
+    fail("missing /usr/local/share/holyclauder/plugins/manifest.json")
 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-expected = manifest["total_skills"]
+plugins = manifest.get("plugins") or []
+if manifest.get("total") != 29 or len(plugins) != 29:
+    fail(f"manifest plugin count mismatch: {manifest.get('total')} / {len(plugins)}")
+enabled = [plugin for plugin in plugins if plugin.get("enabled") is True]
+disabled = [plugin for plugin in plugins if plugin.get("enabled") is False]
+if len(enabled) != 13 or len(disabled) != 16:
+    fail(f"manifest enabled/disabled split is {len(enabled)}/{len(disabled)}, expected 13/16")
+for plugin in plugins:
+    if not plugin.get("id") or not plugin.get("version"):
+        fail(f"manifest plugin missing id/version: {plugin}")
 
-staged = sorted(p.name for p in stage.iterdir() if p.is_dir() and (p / "SKILL.md").is_file())
-seeded = sorted(p.name for p in dest.iterdir() if p.is_dir() and (p / "SKILL.md").is_file())
+marketplaces = {item["name"]: item for item in manifest.get("marketplaces") or []}
+expected_marketplaces = {
+    "claude-plugins-official": "4f1a475e47fb7cc0cf237586d973cc3d14b2a9c2",
+    "utarn": "5d4b54a5ad4dcf481b3981bcbb0123cfc99a21f3",
+    "firebase": "c95b90106b8264b009bc7011eb5a407bd99c8d77",
+}
+for name, commit in expected_marketplaces.items():
+    item = marketplaces.get(name)
+    if not item:
+        fail(f"manifest missing marketplace: {name}")
+    if item.get("commit") != commit:
+        fail(f"marketplace {name} commit is {item.get('commit')}, expected {commit}")
+    if len(item.get("sha256", "")) != 64:
+        fail(f"marketplace {name} archive sha256 is invalid")
+    if not (root / "marketplaces" / name).is_dir():
+        fail(f"image-local marketplace missing: {name}")
 
-if len(staged) != expected or len(staged) < 68:
-    raise SystemExit(f"staged skills mismatch: {len(staged)} vs manifest {expected}")
-if seeded != staged:
-    raise SystemExit(f"seeded skills mismatch: {len(seeded)} vs staged {len(staged)}")
+# The registry must carry the full schema Claude Code validates, including a
+# lastUpdated string. The official marketplace must use a github source.
+registry_path = dest / "known_marketplaces.json"
+baked_registry_path = root / "known_marketplaces.json"
+for path in (baked_registry_path, registry_path):
+    if not path.is_file():
+        fail(f"missing marketplace registry: {path}")
+    registry = json.loads(path.read_text(encoding="utf-8"))
+    for name in expected_marketplaces:
+        entry = registry.get(name)
+        if not entry:
+            fail(f"{path}: missing marketplace entry: {name}")
+        if not isinstance(entry.get("lastUpdated"), str):
+            fail(f"{path}: {name}.lastUpdated must be a string")
+        if entry.get("autoUpdate") is not False:
+            fail(f"{path}: {name}.autoUpdate must be false")
+        if not entry.get("installLocation"):
+            fail(f"{path}: {name}.installLocation is missing")
+    official_source = (registry.get("claude-plugins-official") or {}).get("source") or {}
+    if official_source.get("source") != "github" or official_source.get("repo") != "anthropics/claude-plugins-official":
+        fail(f"{path}: official marketplace must use a github source, got {official_source!r}")
 
-required = [
-    "ask-utarn",
-    "codebase-design",
-    "code-review",
-    "find-mismatch",
-    "tdd",
-    "work-on-issues",
-    "brainstorming",
-    "executing-plans",
-    "subagent-driven-development",
-    "systematic-debugging",
-    "test-driven-development",
-    "using-superpowers",
-    "verification-before-completion",
-]
-for name in required:
-    skill_md = dest / name / "SKILL.md"
-    if not skill_md.is_file() or not os.access(skill_md, os.R_OK):
-        raise SystemExit(f"missing or unreadable skill: {name}")
+if not (state / "installed_plugins.json").is_file():
+    fail("missing baked first-start seed at plugins-state/plugins")
+if not (dest / "installed_plugins.json").is_file():
+    fail("first-start seed did not populate ~/.claude/plugins")
 
-if not (dest / "using-superpowers" / "references" / "claude-tools.md").is_file():
-    raise SystemExit("missing using-superpowers claude-tools.md helper")
-if not os.access(dest / "executing-plans" / "scripts" / "task-start", os.X_OK):
-    raise SystemExit("executing-plans/scripts/task-start is not executable")
+installed = json.loads((dest / "installed_plugins.json").read_text(encoding="utf-8"))
+if len(installed.get("plugins") or {}) != 29:
+    fail(
+        f"seeded installed_plugins.json has {len(installed.get('plugins') or {})} plugins, expected 29"
+    )
 
-print(f"staged={len(staged)} seeded={len(seeded)} sources={len(manifest['sources'])}")
+marketplace_list = run_claude("plugin", "marketplace", "list")
+marketplace_output = (marketplace_list.stdout or "") + (marketplace_list.stderr or "")
+if marketplace_list.returncode != 0:
+    fail(f"claude plugin marketplace list failed: {marketplace_output.strip()}")
+if "corrupt" in marketplace_output.lower():
+    fail(f"claude plugin marketplace list reports corruption: {marketplace_output.strip()}")
+
+listed_result = run_claude("plugin", "list", "--json")
+if listed_result.returncode != 0:
+    fail(f"claude plugin list failed: {(listed_result.stderr or listed_result.stdout).strip()}")
+listed = json.loads(listed_result.stdout)
+catalog = [plugin for plugin in listed if not plugin.get("id", "").endswith("@builtin")]
+listed_enabled = [plugin for plugin in catalog if plugin.get("enabled") is True]
+if len(catalog) != 29:
+    fail(f"claude plugin list shows {len(catalog)} catalog plugins, expected 29")
+if len(listed_enabled) != 13:
+    fail(f"claude plugin list shows {len(listed_enabled)} enabled, expected 13")
+if len(catalog) - len(listed_enabled) != 16:
+    fail(f"claude plugin list shows {len(catalog) - len(listed_enabled)} disabled, expected 16")
+
+# The list command reports load failures in an errors array; a non-empty array
+# means the registry is broken even when the entry counts look right.
+broken = [(plugin.get("id"), plugin.get("errors")) for plugin in catalog if plugin.get("errors")]
+if broken:
+    fail(f"claude plugin list reports errors for {len(broken)} plugins: {broken[:5]}")
+
+# Details must resolve through the real CLI for every enabled plugin. Disabled
+# plugins may not need details, but they must not report a broken registry.
+for plugin in catalog:
+    plugin_id = plugin["id"]
+    details = run_claude("plugin", "details", plugin_id)
+    output = (details.stdout or "") + (details.stderr or "")
+    lowered = output.lower()
+    if "corrupt" in lowered:
+        fail(f"claude plugin details {plugin_id} reports registry corruption: {output.strip()}")
+    if "not found" in lowered:
+        fail(f"claude plugin details {plugin_id} could not find the plugin or marketplace: {output.strip()}")
+    if plugin.get("enabled") is True and details.returncode != 0:
+        fail(f"claude plugin details {plugin_id} failed: {output.strip()}")
+
+print(
+    f"plugins={len(catalog)} enabled={len(listed_enabled)} "
+    f"disabled={len(catalog) - len(listed_enabled)} marketplaces={len(marketplaces)} "
+    "errors=0 details=ok"
+)
 PY
-)" || fail_check "claude.skills" "$summary"
-    pass_check "claude.skills" "$summary"
+)" || fail_check "claude.plugins" "$summary"
+    if [ -z "$summary" ]; then
+        fail_check "claude.plugins" "plugin registry check produced no output"
+    fi
+    pass_check "claude.plugins" "$summary"
 }
 
 check_security_compose() {
@@ -1318,7 +1417,7 @@ run_extra_checks() {
     check_internal_ports
     check_health
     check_toolchains
-    check_agy_skills
+    check_claude_plugins
     check_security_runtime
     check_persistence
     check_lifecycle

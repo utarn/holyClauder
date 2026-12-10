@@ -24,6 +24,7 @@ WORKSPACE_DIR="/workspace"
 TERMINAL_STATE_DIR="$DEV_HOME/.local/state"
 CLAUDE_STATE_DIR="$DEV_HOME/.claude"
 CLAUDE_SETTINGS_PATH="$CLAUDE_STATE_DIR/settings.json"
+CLAUDE_SETTINGS_SEED="${HOLYCLAUDER_SETTINGS_SEED:-/usr/local/share/holyclauder/settings-seed.json}"
 CLAUDE_PLUGIN_SEED_DIR="${HOLYCLAUDER_PLUGIN_SEED_DIR:-/usr/local/share/holyclauder/plugins}"
 CLAUDE_PLUGIN_STATE_DIR="${HOLYCLAUDER_PLUGIN_STATE_DIR:-/usr/local/share/holyclauder/plugins-state}"
 CLAUDE_SEED_MARKER="$CLAUDE_STATE_DIR/.holyclauder-seed-version"
@@ -210,62 +211,255 @@ if [ -f "$CLAUDE_SETTINGS_PATH" ]; then
     fi
 fi
 
+seed_claude_settings() {
+    # A bare image (empty bind mount) still needs a settings file so Claude
+    # Code reports the intended 13/16 catalog split. The seed is token-free and
+    # contains only the catalog enabled map and image-local marketplace paths.
+    # Never overwrite: setup renders the real settings (with the token) before
+    # start, and user edits must survive restarts.
+    [ -f "$CLAUDE_SETTINGS_SEED" ] || return 0
+    if [ -f "$CLAUDE_SETTINGS_PATH" ]; then
+        log "preserving existing Claude settings at ${CLAUDE_SETTINGS_PATH}"
+        return 0
+    fi
+    if install -m 0600 "$CLAUDE_SETTINGS_SEED" "$CLAUDE_SETTINGS_PATH" 2>/dev/null; then
+        if is_root; then
+            chown "$PUID:$PGID" "$CLAUDE_SETTINGS_PATH" 2>/dev/null || true
+        fi
+        chmod 0600 "$CLAUDE_SETTINGS_PATH" 2>/dev/null || true
+        log "seeded token-free Claude settings from ${CLAUDE_SETTINGS_SEED}"
+    else
+        warn "could not seed ${CLAUDE_SETTINGS_PATH} from ${CLAUDE_SETTINGS_SEED}"
+    fi
+}
+
 seed_baked_plugins() {
     local plugins_dir="$CLAUDE_STATE_DIR/plugins"
     local seed_plugins="$CLAUDE_PLUGIN_STATE_DIR/plugins"
-    local manifest baked user tmp
+    local manifest="$CLAUDE_PLUGIN_SEED_DIR/manifest.json"
+    local snapshot="$plugins_dir/.holyclauder-baked-snapshot.json"
+    local hash="" baked user tmp name seed_failed=0 installed_ok=0
+    local prev_snapshot="" empty_snapshot="" repair_tmp=""
 
     [ -d "$seed_plugins" ] || return 0
+
+    # Hash the baked manifest and marketplace registry so a changed catalog or
+    # a corrected registry re-seeds, while an unchanged image does not touch the
+    # persisted plugin directory at all. This keeps user-installed plugins and
+    # user edits across ordinary container restarts, and lets an image that
+    # fixes a corrupt known_marketplaces.json heal an existing volume.
+    if command -v sha256sum >/dev/null 2>&1; then
+        if [ -f "$manifest" ]; then
+            hash="$(
+                {
+                    printf 'holyclauder-plugin-seed-v2\n'
+                    cat "$manifest"
+                    cat "$seed_plugins/known_marketplaces.json" 2>/dev/null || true
+                } | sha256sum | cut -d' ' -f1
+            )"
+        elif [ -f "$seed_plugins/installed_plugins.json" ]; then
+            hash="$(sha256sum "$seed_plugins/installed_plugins.json" "$seed_plugins/known_marketplaces.json" 2>/dev/null |
+                sha256sum | cut -d' ' -f1)"
+        fi
+    fi
+    [ -n "$hash" ] || hash="seed-unknown"
+
+    if [ -d "$plugins_dir" ] && [ -f "$CLAUDE_SEED_MARKER" ] &&
+        [ "$(cat "$CLAUDE_SEED_MARKER" 2>/dev/null || true)" = "$hash" ]; then
+        # Establish the upgrade baseline for trees seeded by an older image
+        # that did not persist a snapshot. If the user edited a record it now
+        # differs from this baseline and will be preserved on the next upgrade;
+        # untouched records still match and will follow the image.
+        if [ ! -f "$snapshot" ] && [ -f "$seed_plugins/installed_plugins.json" ] &&
+            command -v jq >/dev/null 2>&1; then
+            tmp="$plugins_dir/.baked-snapshot.$$"
+            if jq '{version: (.version // 2), plugins: (.plugins // {})}' \
+                "$seed_plugins/installed_plugins.json" >"$tmp" 2>/dev/null; then
+                mv "$tmp" "$snapshot"
+                chmod u+rw "$snapshot" 2>/dev/null || true
+                if is_root; then
+                    chown "$PUID:$PGID" "$snapshot" 2>/dev/null || true
+                fi
+            else
+                rm -f "$tmp"
+            fi
+        fi
+        log "baked plugins already seeded (${hash:0:12}); preserving user installs"
+        return 0
+    fi
+
+    # Old images registered the reserved official marketplace as a directory
+    # source in settings.json. Claude Code reconciles that invalid source over
+    # known_marketplaces.json, so fix the three image-managed marketplace
+    # entries whenever the image re-seeds. A shallow merge replaces each baked
+    # entry wholesale (no stale directory `path` remains) and preserves every
+    # other setting, including the token and user-added marketplaces.
+    if [ -n "${CLAUDE_SETTINGS_PATH:-}" ] && [ -f "$CLAUDE_SETTINGS_PATH" ] &&
+        [ -n "${CLAUDE_SETTINGS_SEED:-}" ] && [ -f "$CLAUDE_SETTINGS_SEED" ] &&
+        command -v jq >/dev/null 2>&1; then
+        repair_tmp="$(mktemp "${CLAUDE_SETTINGS_PATH%/*}/.settings-repair.XXXXXX" 2>/dev/null || true)"
+        if [ -n "$repair_tmp" ]; then
+            if jq -s '
+                  .[0] as $user
+                | .[1] as $baked
+                | $user + {extraKnownMarketplaces: (($user.extraKnownMarketplaces // {}) + ($baked.extraKnownMarketplaces // {}))}
+            ' "$CLAUDE_SETTINGS_PATH" "$CLAUDE_SETTINGS_SEED" >"$repair_tmp" 2>/dev/null; then
+                if cmp -s "$repair_tmp" "$CLAUDE_SETTINGS_PATH"; then
+                    rm -f "$repair_tmp"
+                else
+                    chmod 0600 "$repair_tmp" 2>/dev/null || true
+                    mv "$repair_tmp" "$CLAUDE_SETTINGS_PATH"
+                    if is_root; then
+                        chown "$PUID:$PGID" "$CLAUDE_SETTINGS_PATH" 2>/dev/null || true
+                    fi
+                    log "repaired marketplace registration in ${CLAUDE_SETTINGS_PATH}"
+                fi
+            else
+                rm -f "$repair_tmp"
+                warn "could not repair marketplace registration in ${CLAUDE_SETTINGS_PATH}"
+            fi
+        fi
+    fi
+
     if ! install -d "$plugins_dir" 2>/dev/null; then
         warn "cannot create ${plugins_dir}; baked plugins may be unavailable"
         return 0
     fi
     if is_root; then
         chown "$PUID:$PGID" "$plugins_dir" 2>/dev/null || true
-        runuser -u "$DEV_USER" -- cp -an "$seed_plugins/." "$plugins_dir/" 2>/dev/null \
-            || warn "could not copy some baked plugins into ${plugins_dir}"
-    else
-        cp -an "$seed_plugins/." "$plugins_dir/" 2>/dev/null \
-            || warn "could not copy some baked plugins into ${plugins_dir}"
     fi
 
-    for manifest in installed_plugins.json known_marketplaces.json; do
-        baked="$seed_plugins/$manifest"
-        user="$plugins_dir/$manifest"
+    # Make the directories writable before copying: an old UID mapping can
+    # leave existing subdirectories unwritable, and cp -a can carry the
+    # read-only seed directory mode onto the destination.
+    chmod u+rwx "$plugins_dir" 2>/dev/null || true
+    for sub in cache marketplaces data store; do
+        [ -d "$plugins_dir/$sub" ] && chmod -R u+rwX "$plugins_dir/$sub" 2>/dev/null || true
+    done
+
+    if is_root; then
+        runuser -u "$DEV_USER" -- cp -an "$seed_plugins/." "$plugins_dir/" 2>/dev/null \
+            || { warn "could not copy some baked plugins into ${plugins_dir}"; seed_failed=1; }
+    else
+        cp -an "$seed_plugins/." "$plugins_dir/" 2>/dev/null \
+            || { warn "could not copy some baked plugins into ${plugins_dir}"; seed_failed=1; }
+    fi
+
+    # Restore write access for directories created by the copy.
+    chmod u+rwx "$plugins_dir" 2>/dev/null || true
+    for sub in cache marketplaces data store; do
+        [ -d "$plugins_dir/$sub" ] && chmod -R u+rwX "$plugins_dir/$sub" 2>/dev/null || true
+    done
+
+    for name in installed_plugins.json known_marketplaces.json; do
+        baked="$seed_plugins/$name"
+        user="$plugins_dir/$name"
         [ -f "$baked" ] || continue
         if [ ! -f "$user" ]; then
-            cp -a "$baked" "$user" 2>/dev/null || warn "could not seed ${manifest}"
+            if cp -a "$baked" "$user" 2>/dev/null; then
+                [ "$name" = "installed_plugins.json" ] && installed_ok=1
+            else
+                warn "could not seed ${name}"
+                seed_failed=1
+            fi
             continue
         fi
         command -v jq >/dev/null 2>&1 || continue
-        tmp="$plugins_dir/.${manifest}.merge.$$"
-        if [ "$manifest" = "installed_plugins.json" ]; then
-            if jq -s '.[0] as $b | .[1] as $u | $u * {plugins: (($b.plugins // {}) + ($u.plugins // {}))}' \
-                "$baked" "$user" >"$tmp" 2>/dev/null; then
+        tmp="$plugins_dir/.${name}.merge.$$"
+        if [ "$name" = "installed_plugins.json" ]; then
+            # Upgrade-aware merge against the baked snapshot that was applied
+            # last time:
+            #   absent in user, absent from the previous baked set -> add;
+            #   absent in user, present in the previous baked set  -> the user
+            #     uninstalled it, so keep it removed;
+            #   present and deep-equal to the previous baked record -> untouched,
+            #     so replace with the new baked record (upgrade propagation);
+            #   present but different -> the user edited/reinstalled it, so
+            #     preserve the user record.
+            prev_snapshot="$snapshot"
+            if [ ! -f "$prev_snapshot" ]; then
+                empty_snapshot="$plugins_dir/.baked-snapshot.empty.$$"
+                printf '{"version":2,"plugins":{}}\n' >"$empty_snapshot"
+                prev_snapshot="$empty_snapshot"
+            fi
+            if jq -s '
+                  .[0] as $new
+                | .[1] as $user
+                | .[2] as $prev
+                | ($new.plugins // {}) as $b
+                | ($user.plugins // {}) as $u
+                | ($prev.plugins // {}) as $p
+                | reduce ($b | keys[]) as $id ($u;
+                    if ($u | has($id) | not)
+                    then (if ($p | has($id)) then . else . + {($id): $b[$id]} end)
+                    elif ($u[$id] == $p[$id])
+                    then . + {($id): $b[$id]}
+                    else . end)
+                | $user * {plugins: .}
+            ' "$baked" "$user" "$prev_snapshot" >"$tmp" 2>/dev/null; then
                 mv "$tmp" "$user"
+                installed_ok=1
             else
                 rm -f "$tmp"
-                warn "could not merge ${manifest}; preserving the user copy"
+                warn "could not merge ${name}; preserving the user copy"
+            fi
+            if [ -n "$empty_snapshot" ]; then
+                rm -f "$empty_snapshot"
             fi
         else
-            if jq -s '.[0] * .[1]' "$baked" "$user" >"$tmp" 2>/dev/null; then
+            # Baked catalog marketplaces are authoritative so a corrected
+            # registry replaces a broken entry on upgrade. Use a shallow merge:
+            # a recursive merge would keep stale keys such as the old directory
+            # `path` inside a now-github source. Marketplaces the user added
+            # themselves are preserved because they are absent from the baked
+            # registry.
+            if jq -s '.[0] + .[1]' "$user" "$baked" >"$tmp" 2>/dev/null; then
                 mv "$tmp" "$user"
             else
                 rm -f "$tmp"
-                warn "could not merge ${manifest}; preserving the user copy"
+                warn "could not merge ${name}; preserving the user copy"
             fi
         fi
+    done
+
+    # Persist the baked records just applied so the next image upgrade can tell
+    # an untouched plugin from a user-modified one.
+    if [ "$seed_failed" -eq 0 ] && [ "$installed_ok" -eq 1 ] &&
+        command -v jq >/dev/null 2>&1; then
+        tmp="$plugins_dir/.baked-snapshot.$$"
+        if jq '{version: (.version // 2), plugins: (.plugins // {})}' \
+            "$seed_plugins/installed_plugins.json" >"$tmp" 2>/dev/null; then
+            mv "$tmp" "$snapshot"
+        else
+            rm -f "$tmp"
+            warn "could not write the baked snapshot at ${snapshot}"
+        fi
+    fi
+
+    # cp -a preserves the seed's read-only mode; the runtime user must be able
+    # to edit these registries (install, enable, disable) without a chown of the
+    # whole tree on every start.
+    for user in "$plugins_dir/installed_plugins.json" "$plugins_dir/known_marketplaces.json" "$snapshot"; do
+        [ -f "$user" ] && chmod u+rw "$user" 2>/dev/null || true
     done
 
     if is_root; then
         chown -R "$PUID:$PGID" "$plugins_dir" 2>/dev/null || true
     fi
-    if [ -f /usr/local/share/holyclauder/plugins/manifest.json ] && command -v sha256sum >/dev/null 2>&1; then
-        sha256sum /usr/local/share/holyclauder/plugins/manifest.json |
-            cut -d' ' -f1 >"$CLAUDE_SEED_MARKER" 2>/dev/null || true
+    if [ "$seed_failed" -eq 0 ]; then
+        printf '%s\n' "$hash" >"$CLAUDE_SEED_MARKER" 2>/dev/null || {
+            warn "could not write the seed marker at ${CLAUDE_SEED_MARKER}"
+        }
+        if is_root; then
+            chown "$PUID:$PGID" "$CLAUDE_SEED_MARKER" 2>/dev/null || true
+        fi
+    else
+        warn "seeding was incomplete; not writing ${CLAUDE_SEED_MARKER}; will retry on the next start"
     fi
+    log "seeded baked plugins (${hash:0:12}) into ${plugins_dir}"
 }
 
+seed_claude_settings
 seed_baked_plugins
 
 # ---------- Terminal configuration ----------

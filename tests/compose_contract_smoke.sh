@@ -84,7 +84,7 @@ reach_compose() {
         HOLYCLAUDER_TERMINAL_PORT="$REACH_PORT" \
         HOLYCLAUDER_PUBLISHED_PORTS="${REACH_DEV_PORT}:${CONTAINER_DEV_PORT}" \
         HOLYCLAUDER_WORKSPACE="$REACH_DIR/workspace" \
-        HOLYCLAUDER_AGENT_DIR="$REACH_DIR/agent" \
+        HOLYCLAUDER_CLAUDE_DIR="$REACH_DIR/agent" \
         HOLYCLAUDER_TERMINAL_STATE="$REACH_DIR/terminal" \
         HOLYCLAUDER_GH_CONFIG_DIR="$REACH_DIR/gh" \
         HOLYCLAUDER_GLAB_CONFIG_DIR="$REACH_DIR/glab" \
@@ -126,7 +126,7 @@ trap cleanup EXIT
 compose_config() {
     run_capped env \
         -u HOLYCLAUDER_WORKSPACE \
-        -u HOLYCLAUDER_AGENT_DIR \
+        -u HOLYCLAUDER_CLAUDE_DIR \
         -u HOLYCLAUDER_TERMINAL_STATE \
         -u HOLYCLAUDER_GH_CONFIG_DIR \
         -u HOLYCLAUDER_GLAB_CONFIG_DIR \
@@ -256,6 +256,7 @@ for port in hg.get("ports") or []:
 # --- Bind mounts and named volumes (holyclauder) -----------------------------
 expected_volumes = {
     "/workspace": os.path.abspath(os.path.join(repo_root, "workspace")),
+    "/home/dev/.claude": os.path.abspath(os.path.join(repo_root, "data", "claude")),
     "/home/dev/.local/state": os.path.abspath(os.path.join(repo_root, "data", "terminal")),
     "/home/dev/.config/gh": os.path.abspath(os.path.join(repo_root, "data", "gh")),
     "/home/dev/.config/glab-cli": os.path.abspath(os.path.join(repo_root, "data", "glab")),
@@ -263,7 +264,7 @@ expected_volumes = {
     "/home/dev/.config/git": os.path.abspath(os.path.join(repo_root, "data", "git")),
     "/var/run/docker.sock": "/var/run/docker.sock",
 }
-expected_named_volumes = {"/home/dev/.claude": "claude"}
+expected_named_volumes = {}
 by_target = {volume.get("target"): volume for volume in hg.get("volumes") or []}
 if len(by_target) != len(expected_volumes) + len(expected_named_volumes):
     error(f"holyclauder: expected {len(expected_volumes) + len(expected_named_volumes)} volumes, got {len(by_target)}")
@@ -294,6 +295,7 @@ required_env = {
     "PGID": "1000",
     "NODE_OPTIONS": "",
     "DISABLE_AUTOUPDATER": "true",
+    "CLAUDE_CODE_PLUGIN_PREFER_HTTPS": "1",
     "HOLYCLAUDER_PUBLISHED_PORTS": "3000,5173,5174,5175,4321,4322,4323,4173,4174,4175,8000,8001,8002",
     "HOLYCLAUDER_UPLOAD_TTL_DAYS": "7",
     "PGHOST": "postgres",
@@ -418,7 +420,7 @@ if "holyclauder-preview" in norm_networks(pg):
     error("postgres: must never attach to holyclauder-preview (ADR-0002)")
 if "holyclauder-preview" in norm_networks(pga):
     error("pgadmin: must never attach to holyclauder-preview (ADR-0002)")
-for name in ("claude", "postgres_data", "pgadmin_data"):
+for name in ("postgres_data", "pgadmin_data"):
     if name not in (doc.get("volumes") or {}):
         error(f"top-level named volume {name} is missing")
 
@@ -459,7 +461,7 @@ print(
     "[compose-contract] contract: services=holyclauder+pgadmin+postgres "
     "terminal=127.0.0.1:7681->7681 web=127.0.0.1:8080->8080 "
     "postgres=127.0.0.1:5432->5432 /database->pgadmin:80 "
-    "mounts=7(holyclauder)+claude(named)+pgadmin_data(named) "
+    "mounts=8(holyclauder)+pgadmin_data(named) "
     "networks=holyclauder+holyclauder-preview "
     "env=14 keys postgres=19.0-trixie pgadmin=9.19.0"
 )
@@ -508,7 +510,7 @@ check_annotations() {
         'HOLYCLAUDER_PUBLISHED_PORTS'
         'HOLYCLAUDER_UPLOAD_TTL_DAYS'
         'HOLYCLAUDER_WORKSPACE'
-        'HOLYCLAUDER_AGENT_DIR'
+        'HOLYCLAUDER_CLAUDE_DIR'
         'HOLYCLAUDER_TERMINAL_STATE'
         'HOLYCLAUDER_GH_CONFIG_DIR'
         'HOLYCLAUDER_GLAB_CONFIG_DIR'

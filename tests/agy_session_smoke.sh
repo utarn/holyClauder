@@ -15,9 +15,9 @@
 #   - tmux 3.8 truecolor/hyperlinks/extended-keys/mouse/scrollback settings are in effect
 #   - multi-line OSC 8 hyperlinks (Google OAuth URL) remain clickable across wrapped
 #     lines and survive browser reconnects
-#   - bundled Claude Code CLI skills (utarn/engineer-skills + obra/superpowers)
-#     are staged in /usr/local/share/holyclauder/skills and seeded into
-#     /home/dev/.claude/config/skills with PUID:PGID ownership
+#   - baked Claude Code plugin catalog (29 plugins: 13 enabled, 16 disabled)
+#     is staged in /usr/local/share/holyclauder/plugins and seeded into
+#     /home/dev/.claude/plugins with PUID:PGID ownership
 #   - the agent token path and a workspace sentinel survive `compose down`/`up`
 #     and `--force-recreate` with the same content and 0600 mode
 #   - docs/claude-auth.md exists in the repo
@@ -64,7 +64,7 @@ export PUID="${PUID:-$(id -u)}"
 export PGID="${PGID:-$(id -g)}"
 export HOLYCLAUDER_TERMINAL_PORT="$PORT"
 export HOLYCLAUDER_WORKSPACE="$WORKSPACE_DIR"
-export HOLYCLAUDER_AGENT_DIR="$AGENT_DIR"
+export HOLYCLAUDER_CLAUDE_DIR="$AGENT_DIR"
 export HOLYCLAUDER_TERMINAL_STATE="$TERMINAL_DIR"
 export HOLYCLAUDER_GH_CONFIG_DIR="$GH_DIR"
 export HOLYCLAUDER_GLAB_CONFIG_DIR="$GLAB_DIR"
@@ -417,37 +417,33 @@ printf '[claude-session] playwright osc8 %s\n' "$osc_out"
 printf '%s\n' "$osc_out" | grep -q 'osc_lines=' \
     || fail "Playwright did not verify multi-line OSC 8 hyperlinks"
 
-# ---------- Bundled Claude Code CLI skills ----------
-# shellcheck disable=SC2016  # $HOME and loop vars expand inside the container subshell
-skills_summary="$(exec_dev bash -ec '
-    stage="/usr/local/share/holyclauder/skills"
-    dest="$HOME/.claude/config/skills"
-    test -d "$stage"
-    test -d "$dest"
-    staged_count=0
-    for f in "$stage"/*/SKILL.md; do
-        test -r "$f"
-        staged_count=$((staged_count + 1))
+# ---------- Baked Claude Code plugin catalog ----------
+# shellcheck disable=SC2016  # $HOME and variables expand inside the container subshell
+plugins_summary="$(exec_dev bash -ec '
+    root="/usr/local/share/holyclauder/plugins"
+    state="/usr/local/share/holyclauder/plugins-state/plugins"
+    dest="$HOME/.claude/plugins"
+    test -f "$root/manifest.json"
+    test -f "$state/installed_plugins.json"
+    test -f "$dest/installed_plugins.json"
+    for id in utarn-skills@utarn firebase@firebase code-review@claude-plugins-official; do
+        name="${id%@*}"
+        market="${id#*@}"
+        test -d "$root/cache/$market/$name"
     done
-    seeded_count=0
-    for f in "$dest"/*/SKILL.md; do
-        test -r "$f"
-        seeded_count=$((seeded_count + 1))
-    done
-    test "$staged_count" -ge 68
-    test "$seeded_count" -eq "$staged_count"
-    for skill in ask-utarn codebase-design code-review find-mismatch tdd work-on-issues \
-                 brainstorming executing-plans subagent-driven-development \
-                 systematic-debugging test-driven-development using-superpowers \
-                 verification-before-completion; do
-        test -r "$dest/$skill/SKILL.md"
-    done
-    test -r "$dest/using-superpowers/references/claude-tools.md"
-    test -x "$dest/executing-plans/scripts/task-start"
-    test -x "$dest/subagent-driven-development/scripts/sdd-workspace"
-    printf "staged=%s seeded=%s\n" "$staged_count" "$seeded_count"
-' | tr -d '\r')" || fail "Claude Code CLI skills were not seeded properly into ~/.claude/config/skills"
-printf '[claude-session] skills %s\n' "$skills_summary"
+    jq "{enabledPlugins: (.plugins | map({(.id): .enabled}) | add)}" \
+        "$root/manifest.json" > "$HOME/.claude/settings.json"
+    chmod 600 "$HOME/.claude/settings.json"
+    list="$(claude plugin list --json)"
+    total="$(printf "%s" "$list" | jq "[.[] | select(.id | endswith(\"@builtin\") | not)] | length")"
+    enabled="$(printf "%s" "$list" | jq "[.[] | select(.id | endswith(\"@builtin\") | not) | select(.enabled)] | length")"
+    installed="$(jq ".plugins | length" "$dest/installed_plugins.json")"
+    test "$total" -eq 29
+    test "$enabled" -eq 13
+    test "$installed" -eq 29
+    printf "total=%s enabled=%s installed=%s\n" "$total" "$enabled" "$installed"
+' | tr -d '\r')" || fail "baked plugin catalog was not seeded properly into ~/.claude/plugins"
+printf '[claude-session] plugins %s\n' "$plugins_summary"
 
 # ---------- Reconnect resumes the same session and preserves OSC 8 links ----------
 if ! reconnect_out="$(run_playwright 1 0)"; then
