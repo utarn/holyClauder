@@ -88,7 +88,7 @@ URLs and session cookie stay under the subpath.
 | Variable | Default | Meaning / override |
 | --- | --- | --- |
 | `PGADMIN_DEFAULT_EMAIL` | `mdmt@scigrad.com` | pgAdmin login email. The login password is `TTYD_PASSWORD`. The login is created only when `pgadmin_data` is first initialized. |
-| `HOLYCLAUDER_PGADMIN_IMAGE` | `dpage/pgadmin4:9.19.0` | Official pgAdmin 4 image. 9.19.0 is the last release before PostgreSQL 19 support (9.20, due 2026-12-10); browsing and the query tool work, but Backup/Restore does not against PG19. |
+| `HOLYCLAUDER_PGADMIN_IMAGE` | `dpage/pgadmin4:9.19.0` | Official pgAdmin 4 image; override to change the pinned tag. 9.19.0 predates PostgreSQL 19 support: browsing and the query tool work, but Backup/Restore does not against PG19. |
 | `HOLYCLAUDER_PGADMIN_CONTAINER_NAME` | `${HOLYCLAUDER_CONTAINER_NAME:-holyclauder}-pgadmin` | pgAdmin container name. |
 | `HOLYCLAUDER_PGADMIN_ENTRYPOINT` | `./scripts/pgadmin-entrypoint.sh` | Wrapper entrypoint that regenerates the default connection and `.pgpass` on every start. Override only for a Compose copy outside the repository. |
 
@@ -222,7 +222,7 @@ behind the same HTTP Basic authentication (`TTYD_PASSWORD`, empty username):
 
 | Route | Role |
 | --- | --- |
-| `/` | **Dashboard** — bilingual first-run setup checklist (`GET /api/status`, 5 s TTL cache, `?refresh=1`), live Running Apps detector (`GET /api/apps`, 2 s TTL cache), and Workspace **Projects** (`GET /api/projects`) with one-click **Checkpoint** Save/Undo/Redo/Timeline controls and Smart ZIP export. |
+| `/` | **Dashboard** — tri-lingual (`EN / ไทย / 中文`) first-run setup checklist (`GET /api/status`, 5 s TTL cache, `?refresh=1`), live Running Apps detector (`GET /api/apps`, 2 s TTL cache), and Workspace **Projects** (`GET /api/projects`) with one-click **Checkpoint** Save/Undo/Redo/Timeline controls and Smart ZIP export. |
 | `/claude` | Persistent tmux Claude Code CLI session (`ttyd-mobile` on `127.0.0.1:7683`) with `POST /claude/upload` drag-and-drop, clipboard paste, and mobile upload to `/workspace/.uploads/`. |
 | `/studio` | **Studio** — resizable desktop split-screen (`>= 900px`) pairing `/claude` beside a live **Preview route** viewport (`?port=` deep-link, path bar, Desktop/Mobile `390×844` toggle, Open Preview, Open Direct); two-tab switcher on narrow screens (`< 900px`). |
 | `/files` | **Files route** — workspace-contained (`/workspace`) file browser, plain-text editor (<= 1 MiB) with masked `.env` editing (`0600` creation, `.gitignore` check/fix), upload/download, and streamed Smart Project ZIP export (<= 250 MiB, `.env*` excluded by default, opt-in `?include_env=1`). |

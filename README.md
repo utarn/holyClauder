@@ -50,9 +50,10 @@ internal `pgadmin`), keeps your workspace and Claude Code credentials persisted
 across restarts, and exposes one authenticated browser entry point on port
 `7681`.
 
-- `claude` is fetched from the upstream auto-updater manifest at image build time
-  and verified against the manifest's SHA-512; runtime auto-update is disabled.
-  The resolved version and SHA-256 are recorded in the image.
+- `claude` is installed at image build time with Anthropic's native `install.sh`,
+  which verifies Anthropic's signed manifest and downloads the Linux x64 artifact
+  with SHA-256 verification; runtime auto-update is disabled. The resolved version
+  and binary SHA-256 are recorded in the image.
 - One authenticated **terminal router** on port `7681` serves the **Dashboard**
   at `/`, **Studio** at `/studio`, the **Files route** at `/files`, the
   **Preview route** at `/preview/<port>/`, the **Database route** at `/database`,
@@ -278,13 +279,13 @@ Docker Engine in a Linux VM avoids that, at the cost of managing the VM yourself
 ## Toolstack
 
 Every version is pinned in the `Dockerfile` and verified at build time, except
-`claude`, which is fetched from the upstream auto-updater manifest at build time and
-verified against that manifest's SHA-512. A checksum mismatch fails the build
-closed.
+`claude`, which is installed at build time with Anthropic's native `install.sh`.
+The installer verifies Anthropic's signed manifest and downloads the Linux x64
+artifact with SHA-256 verification; a checksum mismatch fails the build closed.
 
 | Component | Version | Notes |
 | --- | --- | --- |
-| Claude Code CLI (`claude`) | latest at build | Fetched from the upstream manifest on every CI build (SHA-512 verified). The resolved version and SHA-256 are recorded in `/usr/local/share/holyclauder/claude-version.json` and asserted at build time. Runtime auto-update is disabled (`DISABLE_AUTOUPDATER=1`, `DISABLE_UPDATES=1`). |
+| Claude Code CLI (`claude`) | latest at build | Installed with Anthropic's native `install.sh`, which verifies the signed manifest and downloads the Linux x64 artifact with SHA-256 verification. The resolved version and binary SHA-256 are recorded in `/usr/local/share/holyclauder/claude-version.json` and asserted at build time. Runtime auto-update is disabled (`DISABLE_AUTOUPDATER=1`, `DISABLE_UPDATES=1`). |
 | ttyd-mobile | 1.7.9 | Mobile-friendly ttyd fork built from its pinned source archive; two loopback instances behind the authenticated router. |
 | tmux | 3.8 | Compiled into the Debian dev base for OSC 8 hyperlinks and extended keys in `/claude`. |
 | s6-overlay | 3.2.3.2 | PID 1 process supervision. |
@@ -448,10 +449,10 @@ pre-seeded with the compose `POSTGRES_USER` / `POSTGRES_DB` credentials and full
 read/write access; the wrapper entrypoint regenerates its saved password on
 every start, so rotating `POSTGRES_PASSWORD` is picked up on restart.
 
-The pinned image is `dpage/pgadmin4:9.19.0`. It predates PostgreSQL 19 support:
-browsing and the query tool work, but Backup/Restore does not (its bundled
-`pg_dump` 18 refuses a PG19 server). Override `HOLYCLAUDER_PGADMIN_IMAGE` to
-`dpage/pgadmin4:9.20` when that release ships (due 2026-12-10).
+The pinned image is `dpage/pgadmin4:9.19.0`; override it with
+`HOLYCLAUDER_PGADMIN_IMAGE`. It predates PostgreSQL 19 support: browsing and
+the query tool work, but Backup/Restore does not (its bundled `pg_dump` 18
+refuses a PG19 server).
 
 ### Published dev-server ports
 
