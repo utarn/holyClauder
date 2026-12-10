@@ -1,0 +1,8 @@
+# Pinned Python test dependencies for the terminal-router, checkpoint, and
+# preview suites (#19). Release verification installs/asserts these exact
+# versions in the built image before running the suite, so an ImportError or a
+# version drift is reported as an environment failure instead of being confused
+# with a behavior failure.
+aiohttp==3.14.5
+PyYAML==6.0.3
+pytest==9.2.0

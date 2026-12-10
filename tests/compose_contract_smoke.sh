@@ -135,6 +135,7 @@ compose_config() {
         -u HOLYCLAUDER_DOCKER_SOCKET \
         -u HOLYCLAUDER_TERMINAL_PORT \
         -u HOLYCLAUDER_WEB_PORT \
+        -u HOLYCLAUDER_SSH_PORT \
         -u HOLYCLAUDER_PUBLISHED_PORTS \
         -u HOLYCLAUDER_UPLOAD_TTL_DAYS \
         -u HOLYCLAUDER_IMAGE \
@@ -294,7 +295,9 @@ required_env = {
     "PUID": "1000",
     "PGID": "1000",
     "NODE_OPTIONS": "",
-    "DISABLE_AUTOUPDATER": "true",
+    "DISABLE_AUTOUPDATER": "1",
+    "CLAUDE_CONFIG_DIR": "/home/dev/.claude",
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": "/usr/local/share/holyclauder/plugins",
     "CLAUDE_CODE_PLUGIN_PREFER_HTTPS": "1",
     "HOLYCLAUDER_PUBLISHED_PORTS": "3000,5173,5174,5175,4321,4322,4323,4173,4174,4175,8000,8001,8002",
     "HOLYCLAUDER_UPLOAD_TTL_DAYS": "7",
@@ -429,6 +432,15 @@ raw = json.dumps(doc)
 for forbidden in ("SYS_ADMIN", "SYS_PTRACE", "seccomp=unconfined"):
     if forbidden in raw:
         error(f"forbidden security setting present in resolved config: {forbidden}")
+# The Antigravity/Gemini era is gone. These variables (and the legacy agent
+# directory) must not reappear anywhere in the resolved surface.
+for forbidden_env in (
+    "CLAUDE_ADC_AUTH",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "HOLYCLAUDER_AGENT_DIR",
+):
+    if forbidden_env in raw:
+        error(f"legacy Antigravity/Gemini setting present in resolved config: {forbidden_env}")
 for svc_name, service in services.items():
     for port in service.get("ports") or []:
         if port.get("host_ip") != "127.0.0.1":
@@ -463,7 +475,7 @@ print(
     "postgres=127.0.0.1:5432->5432 /database->pgadmin:80 "
     "mounts=8(holyclauder)+pgadmin_data(named) "
     "networks=holyclauder+holyclauder-preview "
-    "env=14 keys postgres=19.0-trixie pgadmin=9.19.0"
+    f"env={len(required_env)} keys postgres=19.0-trixie pgadmin=9.19.0"
 )
 print(
     "[compose-contract] security: loopback-only ports, pgAdmin internal-only, "
@@ -494,8 +506,8 @@ check_dev_ports() {
         || fail "must publish the active HOLYCLAUDER_WEB_PORT mapping"
     grep -Eq '^[[:space:]]*-[[:space:]]*"127\.0\.0\.1:\$\{HOLYCLAUDER_POSTGRES_PORT:-5432\}:5432"' "$COMPOSE_FILE" \
         || fail "must publish the active HOLYCLAUDER_POSTGRES_PORT mapping"
-    grep -Eq '^[[:space:]]*-[[:space:]]*"127\.0\.0\.1:2222:22"' "$COMPOSE_FILE" \
-        || fail "must publish SSH on loopback host port 2222"
+    grep -Eq '^[[:space:]]*-[[:space:]]*"127\.0\.0\.1:\$\{HOLYCLAUDER_SSH_PORT:-2222\}:22"' "$COMPOSE_FILE" \
+        || fail "must publish SSH on loopback with an overridable HOLYCLAUDER_SSH_PORT"
     printf '[compose-contract] publishes the dev ports plus web, SSH, and Postgres mappings\n'
 }
 
@@ -540,8 +552,10 @@ check_annotations() {
         'pg_isready'
         'TTYD_PASSWORD'
         'ANTHROPIC_AUTH_TOKEN'
-        'CLAUDE_ADC_AUTH'
-        'GOOGLE_APPLICATION_CREDENTIALS'
+        'CLAUDE_CONFIG_DIR'
+        'CLAUDE_CODE_PLUGIN_SEED_DIR'
+        'CLAUDE_CODE_PLUGIN_PREFER_HTTPS'
+        'HOLYCLAUDER_CLAUDE_DIR'
         'host.docker.internal'
         'host-gateway'
         'holyclauder-preview'
@@ -591,8 +605,8 @@ allowed_placeholders = {
     "TTYD_PASSWORD": {"", "replace-with-a-long-random-password", "mdmt"},
     "POSTGRES_PASSWORD": {"", "replace-with-a-postgres-password"},
     "ANTHROPIC_AUTH_TOKEN": {""},
-    "GOOGLE_APPLICATION_CREDENTIALS": {""},
 }
+forbidden_keys = {"CLAUDE_ADC_AUTH", "GOOGLE_APPLICATION_CREDENTIALS", "HOLYCLAUDER_AGENT_DIR"}
 with open(env_example, encoding="utf-8") as handle:
     for number, line in enumerate(handle, start=1):
         stripped = line.strip()
@@ -602,6 +616,9 @@ with open(env_example, encoding="utf-8") as handle:
         if not match:
             continue
         key, value = match.group(1), match.group(2).strip()
+        if key in forbidden_keys:
+            errors.append(f"{env_example}:{number}: legacy setting {key} must not be present")
+            continue
         allowed = allowed_placeholders.get(key)
         if allowed is not None and value not in allowed:
             errors.append(f"{env_example}:{number}: {key} has a non-placeholder value")
@@ -657,7 +674,7 @@ check_reachability() {
             "$REACH_FILE"
     done
     sed -E -i \
-        's|^([[:space:]]*)- "127\.0\.0\.1:2222:22"|\1# - "127.0.0.1:2222:22"|' \
+        's|^([[:space:]]*)- "127\.0\.0\.1:\$\{HOLYCLAUDER_SSH_PORT:-2222\}:22"|\1# - "127.0.0.1:${HOLYCLAUDER_SSH_PORT:-2222}:22"|' \
         "$REACH_FILE"
     # shellcheck disable=SC2016  # ${...} stays literal for Compose substitution
     sed -E -i \
@@ -727,11 +744,20 @@ check_reachability() {
         || fail "psql connectivity from holyclauder to postgres failed: ${pg_probe}"
     printf '[compose-contract] postgres connectivity: %s\n' "$pg_probe"
 
+    # The current Claude contract ships the published-port policy as the
+    # system-wide managed rule, and Compose passes the mapping list through
+    # HOLYCLAUDER_PUBLISHED_PORTS. (The old per-user
+    # ~/.claude/config/rules/holyclauder-ports.md file is gone.)
     ports_rule="$(docker exec -u dev -e HOME=/home/dev "$REACH_CONTAINER_ID" \
-        cat /home/dev/.claude/config/rules/holyclauder-ports.md 2>&1 || true)"
-    printf '%s\n' "$ports_rule" | grep -Fq "| 1 | ${CONTAINER_DEV_PORT} | 127.0.0.1:${REACH_DEV_PORT} | tcp |" \
-        || fail "holyclauder-ports.md missing expected published port entry: ${ports_rule}"
-    printf '[compose-contract] ports rule verified: %s->%s\n' "$REACH_DEV_PORT" "$CONTAINER_DEV_PORT"
+        cat /etc/claude-code/CLAUDE.md 2>&1 || true)"
+    printf '%s\n' "$ports_rule" | grep -Fq '## Published dev-server ports' \
+        || fail "managed CLAUDE.md is missing the Published dev-server ports section: ${ports_rule}"
+    ports_env="$(docker exec -u dev -e HOME=/home/dev "$REACH_CONTAINER_ID" \
+        printenv HOLYCLAUDER_PUBLISHED_PORTS 2>&1 | tr -d '\r' || true)"
+    [ "$ports_env" = "${REACH_DEV_PORT}:${CONTAINER_DEV_PORT}" ] \
+        || fail "HOLYCLAUDER_PUBLISHED_PORTS is '${ports_env}', expected '${REACH_DEV_PORT}:${CONTAINER_DEV_PORT}'"
+    printf '[compose-contract] managed ports rule verified: %s->%s\n' \
+        "$REACH_DEV_PORT" "$CONTAINER_DEV_PORT"
 
     docker_probe="$(docker exec -u dev -e HOME=/home/dev "$REACH_CONTAINER_ID" \
         docker version --format '{{.Client.Version}}/{{.Server.Version}}' 2>&1 || true)"

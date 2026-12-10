@@ -22,7 +22,11 @@
 #   5. Optionally asserts the OCI revision label when
 #      HOLYCLAUDER_EXPECTED_REVISION is set.
 #   6. Runs `scripts/release-verify.sh <ref>` with HOLYCLAUDER_SKIP_BUILD=1 so
-#      every suite executes against the pulled artifact, not a local build.
+#      every suite and image check executes against the pulled artifact, not a
+#      local build. The gate starts the real image and exercises the router
+#      (401/200), /claude, Dashboard, Files, Studio, Preview, and Database
+#      surfaces, plus the Claude version/plugin/LSP/rules/residue/secrets
+#      contract.
 #
 # The whole script re-execs under `taskset -c 0-3` (override with
 # HOLYCLAUDER_CPU_MASK), so pulls and every gate child inherit the four-vCPU

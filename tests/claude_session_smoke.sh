@@ -11,16 +11,13 @@
 #     ttyd WebSocket, and leaves a tmux session named `claude` running the claude TUI
 #     with --dangerously-skip-permissions
 #   - reconnecting to /claude resumes the same tmux session
-#   - fresh claude shows the headless Google OAuth login screen
 #   - tmux 3.8 truecolor/hyperlinks/extended-keys/mouse/scrollback settings are in effect
-#   - multi-line OSC 8 hyperlinks (Google OAuth URL) remain clickable across wrapped
-#     lines and survive browser reconnects
+#   - the /claude terminal renders the Claude Code welcome/theme screen
 #   - baked Claude Code plugin catalog (29 plugins: 13 enabled, 16 disabled)
 #     is staged in /usr/local/share/holyclauder/plugins and seeded into
 #     /home/dev/.claude/plugins with PUID:PGID ownership
 #   - the agent token path and a workspace sentinel survive `compose down`/`up`
 #     and `--force-recreate` with the same content and 0600 mode
-#   - docs/claude-auth.md exists in the repo
 #
 # Build the image first, then run with a 4-vCPU cap:
 #   taskset -c 0-3 docker buildx build --platform linux/amd64 \
@@ -29,7 +26,6 @@
 #   taskset -c 0-3 tests/claude_session_smoke.sh
 #
 # Every container, network, and temporary directory created here is removed.
-# A real Google OAuth round-trip is NOT attempted; see docs/claude-auth.md.
 # ==============================================================================
 set -Eeuo pipefail
 
@@ -57,7 +53,6 @@ mkdir -p "$WORKSPACE_DIR" "$AGENT_DIR" "$TERMINAL_DIR" \
 
 TOKEN_PATH="/home/dev/.claude/claude-cli/claude-oauth-token"
 SENTINEL_PATH="/workspace/claude-session-sentinel-$$.txt"
-DOCS_FILE="$REPO_ROOT/docs/claude-auth.md"
 
 export TTYD_PASSWORD="$PASSWORD"
 export PUID="${PUID:-$(id -u)}"
@@ -162,9 +157,6 @@ verify_persisted() {
 docker image inspect "$IMAGE" >/dev/null 2>&1 \
     || fail "image '$IMAGE' not found; build it first (see tests/claude_session_smoke.sh header)"
 
-[ -f "$DOCS_FILE" ] || fail "docs/claude-auth.md is missing"
-printf '[claude-session] docs %s present\n' "$DOCS_FILE"
-
 printf '[claude-session] starting %s (project=%s port=%s)\n' "$IMAGE" "$PROJECT" "$PORT"
 compose up -d --no-build
 
@@ -184,15 +176,15 @@ printf '%s\n' "$www_authenticate" | grep -qi 'Basic realm="holyclauder"' \
 
 auth_root="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -u ":${PASSWORD}" "$URL/")"
 auth_shell="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -u ":${PASSWORD}" "$URL/shell")"
-auth_agy="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -u ":${PASSWORD}" "$URL/claude")"
-unauth_agy="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$URL/claude")"
+auth_claude="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -u ":${PASSWORD}" "$URL/claude")"
+unauth_claude="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$URL/claude")"
 
 [ "$auth_root" = "200" ] || fail "authenticated / returned ${auth_root}, expected 200"
 [ "$auth_shell" = "200" ] || fail "authenticated /shell returned ${auth_shell}, expected 200"
-[ "$auth_agy" = "200" ] || fail "authenticated /claude returned ${auth_agy}, expected 200"
-[ "$unauth_agy" = "401" ] || fail "unauthenticated /claude returned ${unauth_agy}, expected 401"
+[ "$auth_claude" = "200" ] || fail "authenticated /claude returned ${auth_claude}, expected 200"
+[ "$unauth_claude" = "401" ] || fail "unauthenticated /claude returned ${unauth_claude}, expected 401"
 printf '[claude-session] routing root:unauth=%s/auth=%s shell=%s claude=%s claude-unauth=%s\n' \
-    "$unauth_code" "$auth_root" "$auth_shell" "$auth_agy" "$unauth_agy"
+    "$unauth_code" "$auth_root" "$auth_shell" "$auth_claude" "$unauth_claude"
 
 # ---------- Playwright: open /claude and establish the WebSocket ----------
 compose exec -T -u dev -e HOME="$PW_HOME" "$SERVICE" \
@@ -204,8 +196,6 @@ const { chromium } = require('playwright');
 
 const url = process.env.HG_URL;
 const password = process.env.HG_PASSWORD;
-const checkLinks = process.env.HG_CHECK_LINKS === '1';
-const advanceOauth = process.env.HG_ADVANCE_OAUTH === '1';
 
 (async () => {
   const browser = await chromium.launch({
@@ -218,11 +208,6 @@ const advanceOauth = process.env.HG_ADVANCE_OAUTH === '1';
     viewport: { width: 1280, height: 800 },
   });
   const page = await context.newPage();
-  const dialogs = [];
-  page.on('dialog', async (dialog) => {
-    dialogs.push(dialog.message());
-    await dialog.dismiss();
-  });
   let websocketUrl = null;
   let frames = 0;
   page.on('websocket', (websocket) => {
@@ -252,72 +237,28 @@ const advanceOauth = process.env.HG_ADVANCE_OAUTH === '1';
     throw new Error('no terminal frames received over the WebSocket');
   }
 
-  let linkSummary = '';
-  if (checkLinks) {
-    await page.waitForFunction(() => window.term && window.term._core, { timeout: 15000 });
-    await page.waitForTimeout(800);
-    if (advanceOauth) {
-      await page.keyboard.press('Enter');
-    }
-    const oauthDeadline = Date.now() + 20000;
-    let oauthReady = false;
-    while (Date.now() < oauthDeadline) {
-      oauthReady = await page.evaluate(() => {
-        const buf = window.term._core._bufferService.buffer;
-        for (let y = 0; y < buf.lines.length; y += 1) {
-          const line = buf.lines.get(y);
-          if (line && line.translateToString(true).includes('accounts.google.com/o/oauth2/auth')) {
-            return true;
-          }
-        }
-        return false;
-      });
-      if (oauthReady) break;
-      await page.waitForTimeout(300);
-    }
-    if (!oauthReady) {
-      throw new Error('OAuth URL did not appear in /claude terminal');
-    }
-    await page.waitForTimeout(400);
-
-    const oscInfo = await page.evaluate(async () => {
-      const core = window.term._core;
-      const buf = core._bufferService.buffer;
-      const oscProvider = core._linkProviderService.linkProviders[0];
-      const oscLines = [];
+  // The Claude Code TUI prints its welcome/onboarding screen in the terminal.
+  // Wait for it so the check proves claude itself started, not just ttyd.
+  let welcome = false;
+  const welcomeDeadline = Date.now() + 30000;
+  while (!welcome && Date.now() < welcomeDeadline) {
+    welcome = await page.evaluate(() => {
+      const core = window.term && window.term._core;
+      const buf = core && core._bufferService && core._bufferService.buffer;
+      if (!buf) return false;
       for (let y = 0; y < buf.lines.length; y += 1) {
-        const links = await new Promise((resolve) => oscProvider.provideLinks(y + 1, (l) => resolve(l || [])));
-        for (const link of links) {
-          if (link.text.includes('accounts.google.com/o/oauth2/auth') && link.text.includes('&state=')) {
-            oscLines.push({ y: y + 1, len: link.text.length, range: link.range });
-          }
-        }
+        const line = buf.lines.get(y);
+        if (line && line.translateToString(true).includes('Claude Code')) return true;
       }
-      const rect = core.screenElement.getBoundingClientRect();
-      const cellW = core._renderService.dimensions.css.cell.width;
-      const cellH = core._renderService.dimensions.css.cell.height;
-      return { oscLines, rect: { left: rect.left, top: rect.top }, cellW, cellH };
+      return false;
     });
-
-    if (oscInfo.oscLines.length < 2) {
-      throw new Error(`expected >= 2 wrapped OSC 8 OAuth URL lines, got ${oscInfo.oscLines.length}`);
-    }
-    // Click the second wrapped line (where WebLinksAddon regex detects nothing).
-    const secondLine = oscInfo.oscLines[1];
-    const clickX = oscInfo.rect.left + oscInfo.cellW * (secondLine.range.start.x + 5);
-    const clickY = oscInfo.rect.top + oscInfo.cellH * (secondLine.y - 0.5);
-    await page.mouse.move(clickX, clickY);
-    await page.waitForTimeout(150);
-    await page.mouse.click(clickX, clickY);
-    await page.waitForTimeout(300);
-
-    if (dialogs.length < 1 || !dialogs[0].includes('accounts.google.com/o/oauth2/auth') || !dialogs[0].includes('&state=')) {
-      throw new Error(`clicking continuation OSC 8 line did not open the full OAuth URL (dialogs=${dialogs.length})`);
-    }
-    linkSummary = ` osc_lines=${oscInfo.oscLines.length} osc_len=${oscInfo.oscLines[0].len}`;
+    if (!welcome) await page.waitForTimeout(300);
+  }
+  if (!welcome) {
+    throw new Error('the Claude Code TUI never rendered in /claude');
   }
 
-  console.log(`claude-playwright-ok ws=${websocketUrl} frames=${frames} page=${page.url()}${linkSummary}`);
+  console.log(`claude-playwright-ok ws=${websocketUrl} frames=${frames} page=${page.url()}`);
   await context.close();
   await browser.close();
 })().catch((error) => {
@@ -327,14 +268,10 @@ const advanceOauth = process.env.HG_ADVANCE_OAUTH === '1';
 NODE
 
 run_playwright() {
-    local check_links="${1:-0}"
-    local advance_oauth="${2:-0}"
     compose exec -T -u dev -e HOME="$PW_HOME" \
         -e NODE_PATH=/usr/local/lib/node_modules \
         -e HG_URL="http://127.0.0.1:7681/claude" \
         -e HG_PASSWORD="$PASSWORD" \
-        -e HG_CHECK_LINKS="$check_links" \
-        -e HG_ADVANCE_OAUTH="$advance_oauth" \
         "$SERVICE" taskset -c 0-3 node /tmp/hc-claude-playwright.cjs 2>&1 | tr -d '\r'
 }
 
@@ -353,7 +290,7 @@ fi
 pane_command="$(tmux_exec list-panes -t claude -F '#{pane_current_command}' | tr -d '\r')"
 printf '[claude-session] tmux pane command: %s\n' "$pane_command"
 case "$pane_command" in
-    claude|claude) ;;
+    claude) ;;
     *) fail "tmux pane command is '${pane_command}', expected claude" ;;
 esac
 
@@ -368,17 +305,6 @@ session_marker="$(tmux_exec list-sessions -F '#{session_name}:#{session_id}:#{se
     | tr -d '\r' | grep '^claude:' || true)"
 [ -n "$session_marker" ] || fail "could not read the tmux session identity"
 printf '[claude-session] tmux session id:created = %s\n' "$session_marker"
-
-login_line=""
-for _attempt in $(seq 1 30); do
-    pane_text="$(tmux_exec capture-pane -p -t claude | tr -d '\r')"
-    login_line="$(printf '%s\n' "$pane_text" \
-        | grep -E 'Google OAuth|not signed in|Claude Code CLI' | head -n 1 || true)"
-    [ -n "$login_line" ] && break
-    sleep 0.5
-done
-[ -n "$login_line" ] || fail "fresh claude did not show the headless login screen"
-printf '[claude-session] claude login screen: %s\n' "$login_line"
 
 # ---------- tmux configuration in effect ----------
 tmux_version="$(tmux_exec -V | tr -d '\r')"
@@ -408,15 +334,6 @@ printf '%s\n' "$server_options" | grep -Eq '^terminal-features\[[0-9]+\] \*:extk
     || fail "tmux extkeys terminal-features are missing"
 printf '[claude-session] tmux config: version=%s history-limit=50000 mouse=on default-terminal=tmux-256color truecolor=on hyperlinks=on extkeys=on passthrough=on\n' "$tmux_version"
 
-# ---------- Multi-line OSC 8 hyperlinks (Google OAuth URL) ----------
-if ! osc_out="$(run_playwright 1 1)"; then
-    printf '%s\n' "$osc_out" >&2
-    fail "Playwright multi-line OSC 8 hyperlink check failed on /claude"
-fi
-printf '[claude-session] playwright osc8 %s\n' "$osc_out"
-printf '%s\n' "$osc_out" | grep -q 'osc_lines=' \
-    || fail "Playwright did not verify multi-line OSC 8 hyperlinks"
-
 # ---------- Baked Claude Code plugin catalog ----------
 # shellcheck disable=SC2016  # $HOME and variables expand inside the container subshell
 plugins_summary="$(exec_dev bash -ec '
@@ -445,16 +362,14 @@ plugins_summary="$(exec_dev bash -ec '
 ' | tr -d '\r')" || fail "baked plugin catalog was not seeded properly into ~/.claude/plugins"
 printf '[claude-session] plugins %s\n' "$plugins_summary"
 
-# ---------- Reconnect resumes the same session and preserves OSC 8 links ----------
-if ! reconnect_out="$(run_playwright 1 0)"; then
+# ---------- Reconnect resumes the same session ----------
+if ! reconnect_out="$(run_playwright)"; then
     printf '%s\n' "$reconnect_out" >&2
-    fail "Playwright could not reconnect to /claude or OSC 8 links did not survive reconnect"
+    fail "Playwright could not reconnect to /claude"
 fi
 printf '[claude-session] playwright reconnect %s\n' "$reconnect_out"
 printf '%s\n' "$reconnect_out" | grep -q 'claude-playwright-ok' \
     || fail "reconnect did not establish the /claude terminal"
-printf '%s\n' "$reconnect_out" | grep -q 'osc_lines=' \
-    || fail "reconnect did not preserve multi-line OSC 8 hyperlinks"
 
 if ! tmux_exec has-session -t claude >/dev/null 2>&1; then
     fail "tmux session 'claude' did not survive the browser reconnect"
@@ -472,7 +387,9 @@ exec_dev sh -c "printf '%s\n' 'sentinel:$PROJECT' > '$SENTINEL_PATH'" \
 token_present="$(exec_dev sh -c "test -e '$TOKEN_PATH' && echo yes || echo no" | tr -d '\r')"
 if [ "$token_present" = "no" ]; then
     # Never overwrite a real token: only seed a dummy when the path is empty.
-    exec_dev sh -c "umask 077; printf '%s\n' 'dummy-oauth-token-for-persistence-test' > '$TOKEN_PATH'; chmod 0600 '$TOKEN_PATH'" \
+    # Claude may not have created its per-user token directory yet (the first
+    # run can sit on the theme screen), so create the parent explicitly.
+    exec_dev sh -c "umask 077; mkdir -p \"\$(dirname '$TOKEN_PATH')\"; printf '%s\n' 'dummy-oauth-token-for-persistence-test' > '$TOKEN_PATH'; chmod 0600 '$TOKEN_PATH'" \
         || fail "could not write the dummy token"
     token_created=1
 fi
@@ -503,4 +420,4 @@ if [ "$token_created" = "1" ]; then
 fi
 
 printf '[claude-session] PASS: root=%s/%s shell=%s claude=%s session=%s pane=%s persistence=down-up+force-recreate\n' \
-    "$unauth_code" "$auth_root" "$auth_shell" "$auth_agy" "$session_marker" "$pane_command"
+    "$unauth_code" "$auth_root" "$auth_shell" "$auth_claude" "$session_marker" "$pane_command"
