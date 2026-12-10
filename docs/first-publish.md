@@ -1,9 +1,11 @@
 # Registry publish and pulled-artifact verification
 
-This page describes how a published HolyClauder image is verified after it is
-pulled back from `registry2.zarimpun.com/ddmt/holyclauder`. It does **not** claim
-that a `1.0.0` image has already been pushed and pull-verified: that first
-tagged publish is tracked separately. The pre-`1.0.0` baseline publication is
+This page describes how a HolyClauder image is verified after it is pulled back
+from `registry2.zarimpun.com/ddmt/holyclauder`. The external `1.0.0` publish is
+still pending an operator-authorized run, so this document does **not** claim
+that the external image has been pushed. A local pre-publish drill (below)
+exercises the same build, tag, registry-pull, and stack checks without
+contacting the external registry. The pre-`1.0.0` baseline publication is
 retained at the end as history.
 
 ## Current contract (`VERSION` `1.0.0`)
@@ -21,6 +23,45 @@ retained at the end as history.
 The publish workflow builds a local `linux/amd64` image and pushes it; it does
 not run the full release gate. Run the gate against the pulled artifact when you
 need release-grade evidence.
+
+## Local pre-publish drill (2026-12-10)
+
+The `1.0.0` artifact was built from the committed tree and verified locally
+without contacting the external registry:
+
+| Field | Value |
+| --- | --- |
+| Source commit | `f36bb9ca6181c17c625d42604db77b2575d02b68` |
+| Image ID | `sha256:d015956941dcdce66eea78425c7516c2bd0af4642ad0752ce5a8ca11fd76ab5f` |
+| Size | 19,526,720,001 bytes (18.19 GiB) |
+| Local tags | `1.0.0`, `v1.0.0`, `latest`, `sha-f36bb9ca6181` |
+| Loopback registry digest | `sha256:7bd04d4729b3538782552e2a8ecb48458412716a24c8241a24f2d2067f8574a1` |
+| Release gate | PASS (all suites and extra checks) |
+| Pulled-stack checks | router 401/200, `/claude` 200, `/agy` 404, plugin catalog 29/13/16 with 0 errors |
+
+The digest is the manifest digest served by a throwaway `registry:2` on
+`127.0.0.1`. It is not the external registry digest. Record the `Digest:` value
+from the publish workflow summary here after the authorized push.
+
+## Human-only first `1.0.0` publish
+
+The first external push is deliberately not automated by the local drill:
+
+1. Set the repository secrets `REGISTRY_USERNAME` and `REGISTRY_PASSWORD` for an
+   account with push access to `registry2.zarimpun.com/ddmt/holyclauder`. No
+   credential is committed to the repository.
+2. Run `.github/workflows/publish-image.yml` from `main` with
+   `workflow_dispatch`, or push a `v1.0.0` tag. The workflow logs in via
+   `--password-stdin`, pushes `1.0.0`, `v1.0.0`, `latest`, and
+   `sha-<12-char commit>`, and prints the digest in the run summary.
+3. Record the `Digest:` value in the table above (or a separate published
+   artifact record).
+4. Pull-verify the real artifact from a clean Docker state:
+
+   ```bash
+   taskset -c 0-3 bash tests/published_image_smoke.sh \
+     registry2.zarimpun.com/ddmt/holyclauder:1.0.0
+   ```
 
 ## Publish workflow
 
