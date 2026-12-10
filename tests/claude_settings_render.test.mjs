@@ -39,6 +39,26 @@ function settingsPath(dir) {
   return join(dir, 'settings.json');
 }
 
+// Run the renderer detached from the controlling terminal so the /dev/tty
+// fallback cannot prompt (and block) when an invalid or missing token is
+// expected to fail.
+function runNoTty(t, dir, args = [], env = {}) {
+  if (spawnSync('setsid', ['true']).error) {
+    t.skip('setsid not installed');
+    return null;
+  }
+  return spawnSync('setsid', ['bash', renderScript, '--dir', dir, ...args], {
+    encoding: 'utf8',
+    stdio: 'pipe',
+    timeout: 30000,
+    env: {
+      ...process.env,
+      HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN: '',
+      ...env,
+    },
+  });
+}
+
 test('renders the supplied settings with the prompted token at 0600', (t) => {
   const dir = withDir(t);
   const result = run(dir, [], { HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN: TOKEN });
@@ -118,7 +138,11 @@ test('--reset-key rewrites the token', (t) => {
 
 test('fails non-interactively when no token is provided', (t) => {
   const dir = withDir(t);
-  const result = run(dir);
+  const result = runNoTty(t, dir);
+  if (!result) {
+    return;
+  }
+  assert.equal(result.error, undefined, 'the renderer must not hang without a terminal');
   assert.notEqual(result.status, 0);
   assert.equal(result.status, 2);
   assert.match(result.stderr + result.stdout, /token/i);
@@ -127,14 +151,20 @@ test('fails non-interactively when no token is provided', (t) => {
 
 test('rejects the literal placeholder token', (t) => {
   const dir = withDir(t);
-  const result = run(dir, [], { HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN: '[PLACEHOLDER]' });
+  const result = runNoTty(t, dir, [], { HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN: '[PLACEHOLDER]' });
+  if (!result) {
+    return;
+  }
   assert.equal(result.status, 2);
   assert.throws(() => readFileSync(settingsPath(dir), 'utf8'));
 });
 
 test('rejects a token shorter than eight characters', (t) => {
   const dir = withDir(t);
-  const result = run(dir, [], { HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN: 'short' });
+  const result = runNoTty(t, dir, [], { HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN: 'short' });
+  if (!result) {
+    return;
+  }
   assert.equal(result.status, 2);
   assert.throws(() => readFileSync(settingsPath(dir), 'utf8'));
 });

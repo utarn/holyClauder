@@ -39,6 +39,10 @@ function fixtureRepo(t) {
   for (const file of ['.env.example', 'docker-compose.yml', 'VERSION']) {
     cpSync(join(root, file), join(dir, file));
   }
+  mkdirSync(join(dir, 'scripts'), { recursive: true });
+  for (const script of ['setup.sh', 'render-claude-settings.sh']) {
+    cpSync(join(root, 'scripts', script), join(dir, 'scripts', script));
+  }
   cpSync(join(root, 'templates'), join(dir, 'templates'), { recursive: true });
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
@@ -225,24 +229,127 @@ test('setup.sh preserves valid settings and --reset-key replaces the token', (t)
 });
 
 test('setup.sh fails without a token and writes no settings when stdin is not a TTY', (t) => {
+  if (spawnSync('setsid', ['true']).error) {
+    t.skip('setsid not installed');
+    return;
+  }
   const dir = fixtureRepo(t);
-  let failure;
-  try {
-    runSetup(dir, ['--no-start'], {
+  // setsid detaches the controlling terminal so the renderer cannot fall back
+  // to /dev/tty even when the test host is interactive.
+  const result = spawnSync('setsid', ['bash', setupSh, '--no-start'], {
+    cwd: dir,
+    env: {
+      ...process.env,
+      HOLYCLAUDER_SETUP_ALLOW_ROOT: '1',
       HOLYCLAUDER_SETUP_GIT: '0',
       HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN: '',
-    });
-  } catch (error) {
-    failure = error;
-  }
-  assert.ok(failure, 'setup must fail without a token');
-  const combined = `${failure.stdout}\n${failure.stderr}`;
+    },
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.equal(result.error, undefined, 'setup must not hang when there is no token or terminal');
+  assert.notEqual(result.status, 0);
+  const combined = `${result.stdout}\n${result.stderr}`;
   assert.match(combined, /no usable token/i);
   assert.match(combined, /HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN/);
   assert.ok(
     !existsSync(join(dir, 'data', 'claude', 'settings.json')),
     'no settings may be written without a token',
   );
+});
+
+test('setup.sh runs from a piped stdin one-liner and renders settings at 0600', (t) => {
+  const dir = fixtureRepo(t);
+  const script = join(dir, 'scripts', 'setup.sh');
+  // Exactly the documented `curl ... | bash` shape: the script is stdin, not a
+  // file path, so BASH_SOURCE cannot locate the renderer.
+  const result = spawnSync('bash', ['-c', `cat ${shellQuote(script)} | bash -s -- --no-start`], {
+    cwd: dir,
+    env: {
+      ...process.env,
+      HOLYCLAUDER_SETUP_ALLOW_ROOT: '1',
+      HOLYCLAUDER_SETUP_GIT: '0',
+      HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN: 'test-token-123456',
+    },
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+
+  assert.equal(result.status, 0, result.stderr);
+  const claudeDir = join(dir, 'data', 'claude');
+  const settingsPath = join(claudeDir, 'settings.json');
+  assert.equal(statSync(claudeDir).mode & 0o7777, 0o700);
+  assert.equal(statSync(settingsPath).mode & 0o7777, 0o600);
+  assert.equal(
+    JSON.parse(readFileSync(settingsPath, 'utf8')).env.ANTHROPIC_AUTH_TOKEN,
+    'test-token-123456',
+  );
+  assert.ok(!`${result.stdout}${result.stderr}`.includes('test-token-123456'));
+});
+
+test('a piped invocation with no token and no terminal fails clearly without hanging', (t) => {
+  if (spawnSync('setsid', ['true']).error) {
+    t.skip('setsid not installed');
+    return;
+  }
+  const dir = fixtureRepo(t);
+  const script = join(dir, 'scripts', 'setup.sh');
+  const result = spawnSync(
+    'setsid',
+    ['bash', '-c', `cat ${shellQuote(script)} | bash -s -- --no-start`],
+    {
+      cwd: dir,
+      env: {
+        ...process.env,
+        HOLYCLAUDER_SETUP_ALLOW_ROOT: '1',
+        HOLYCLAUDER_SETUP_GIT: '0',
+        HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN: '',
+      },
+      encoding: 'utf8',
+      timeout: 30000,
+    },
+  );
+
+  assert.equal(result.error, undefined, 'the piped no-token path must not hang');
+  assert.notEqual(result.status, 0);
+  const combined = `${result.stdout}\n${result.stderr}`;
+  assert.match(combined, /no usable token/i);
+  assert.match(combined, /no terminal|HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN/i);
+  assert.ok(
+    !existsSync(join(dir, 'data', 'claude', 'settings.json')),
+    'no settings may be written without a token',
+  );
+});
+
+test('a piped setup prompts from /dev/tty when a terminal is attached', (t) => {
+  if (ptyTestsUnsupported(t)) {
+    return;
+  }
+  const dir = fixtureRepo(t);
+  const script = join(dir, 'scripts', 'setup.sh');
+  const pipeline = `cat ${shellQuote(script)} | bash -s -- --no-start`;
+  const command = [
+    'env',
+    'HOLYCLAUDER_SETUP_ALLOW_ROOT=1',
+    'HOLYCLAUDER_SETUP_GIT=0',
+    'HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN=',
+    'sh -c',
+    shellQuote(pipeline),
+  ].join(' ');
+  const result = runInPty(command, {
+    cwd: dir,
+    env: process.env,
+    input: 'test-token-123456\n',
+  });
+
+  assert.equal(result.status, 0, result.stderr);
+  const settings = JSON.parse(
+    readFileSync(join(dir, 'data', 'claude', 'settings.json'), 'utf8'),
+  );
+  assert.equal(settings.env.ANTHROPIC_AUTH_TOKEN, 'test-token-123456');
+  // The hidden prompt must read the terminal, not the exhausted script pipe.
+  assert.match(read('scripts/render-claude-settings.sh'), /\/dev\/tty/);
+  assert.match(read('scripts/render-claude-settings.sh'), /read -r -s/);
 });
 
 test('setup.sh accepts the token from a TTY prompt', (t) => {
@@ -297,8 +404,10 @@ test('setup.sh passes the token in the environment, never in process argv', (t) 
 
 // A fake Docker CLI: compose startup checks and the pull succeed/fail on
 // demand, and every invocation is logged so the test can assert which Compose
-// command setup chose. No image is ever pulled or built.
-function fakeDocker(t, { localImage = true } = {}) {
+// command setup chose. No image is ever pulled or built. When configImage is
+// set, `compose config` reports it as the resolved service image (standing in
+// for a process-environment override); otherwise the caller's fallback wins.
+function fakeDocker(t, { localImage = true, configImage = '' } = {}) {
   const bin = mkdtempSync(join(tmpdir(), 'holyclauder-docker-'));
   const log = join(bin, 'calls.log');
   t.after(() => rmSync(bin, { recursive: true, force: true }));
@@ -310,6 +419,11 @@ function fakeDocker(t, { localImage = true } = {}) {
       'case "$*" in',
       '"compose version") exit 0 ;;',
       '"info") exit 0 ;;',
+      '"compose -f docker-compose.yml config --format json")',
+      configImage
+        ? `  printf '{"services":{"holyclauder":{"image":"%s"}}}\\n' ${shellQuote(configImage)}`
+        : '  exit 0',
+      '  exit 0 ;;',
       '"image inspect "*) exit ' + (localImage ? '0' : '1') + ' ;;',
       '"compose -f docker-compose.yml pull holyclauder") exit 1 ;;',
       '*) exit 0 ;;',
@@ -318,7 +432,7 @@ function fakeDocker(t, { localImage = true } = {}) {
     ].join('\n'),
     { mode: 0o755 },
   );
-  return { bin, log };
+  return { bin, log, configImage };
 }
 
 test('setup.sh reuses a present local image when the registry pull fails', (t) => {
@@ -367,6 +481,80 @@ test('setup.sh builds locally when the pull fails and no local image exists', (t
   assert.match(calls, /up -d --build/);
   assert.ok(!/up -d --no-build/.test(calls));
   assert.match(`${result.stdout}\n${result.stderr}`, /not present locally/i);
+});
+
+test('setup.sh adds HOLYCLAUDER_IMAGE when an existing .env omits the key', (t) => {
+  const dir = fixtureRepo(t);
+  writeFileSync(join(dir, '.env'), ['TTYD_PASSWORD=keep-me', ''].join('\n'));
+
+  const output = runSetup(dir, ['--no-start'], { HOLYCLAUDER_SETUP_GIT: '0' });
+
+  const envText = readFileSync(join(dir, '.env'), 'utf8');
+  assert.equal(
+    envValue(envText, 'HOLYCLAUDER_IMAGE'),
+    'registry2.zarimpun.com/ddmt/holyclauder:1.0.0',
+  );
+  assert.equal(envValue(envText, 'TTYD_PASSWORD'), 'keep-me');
+  assert.match(output, /Added HOLYCLAUDER_IMAGE/);
+});
+
+test('setup.sh uses the process-environment image override for the local-image fallback', (t) => {
+  const dir = fixtureRepo(t);
+  const fake = fakeDocker(t, { localImage: true, configImage: 'holyclauder:override' });
+
+  const result = spawnSync('bash', [setupSh], {
+    cwd: dir,
+    env: {
+      ...process.env,
+      HOLYCLAUDER_SETUP_ALLOW_ROOT: '1',
+      HOLYCLAUDER_SETUP_GIT: '0',
+      HOLYCLAUDER_IMAGE: 'holyclauder:override',
+      PATH: `${fake.bin}:${process.env.PATH}`,
+      FAKE_DOCKER_LOG: fake.log,
+    },
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+
+  const calls = readFileSync(fake.log, 'utf8');
+  // The .env still records the published tag, but the fallback must inspect
+  // the image Compose actually resolved (the process-env override).
+  assert.equal(
+    envValue(readFileSync(join(dir, '.env'), 'utf8'), 'HOLYCLAUDER_IMAGE'),
+    'registry2.zarimpun.com/ddmt/holyclauder:1.0.0',
+  );
+  assert.match(calls, /compose -f docker-compose\.yml config --format json/);
+  assert.match(calls, /image inspect holyclauder:override/);
+  assert.ok(
+    !/image inspect registry2\.zarimpun\.com/.test(calls),
+    'the fallback must not inspect the .env tag when the process env overrides it',
+  );
+  assert.match(calls, /up -d --no-build/);
+  assert.match(`${result.stdout}\n${result.stderr}`, /existing local holyclauder:override image/i);
+});
+
+test('setup.sh validates the effective image Compose resolved, not the hardcoded tag', (t) => {
+  const dir = fixtureRepo(t);
+  const fake = fakeDocker(t, { localImage: false, configImage: 'holyclauder:resolved' });
+
+  const result = spawnSync('bash', [setupSh], {
+    cwd: dir,
+    env: {
+      ...process.env,
+      HOLYCLAUDER_SETUP_ALLOW_ROOT: '1',
+      HOLYCLAUDER_SETUP_GIT: '0',
+      PATH: `${fake.bin}:${process.env.PATH}`,
+      FAKE_DOCKER_LOG: fake.log,
+    },
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+
+  const calls = readFileSync(fake.log, 'utf8');
+  assert.match(calls, /image inspect holyclauder:resolved/);
+  assert.ok(!/image inspect registry2\.zarimpun\.com/.test(calls));
+  assert.match(calls, /up -d --build/);
+  assert.match(`${result.stdout}\n${result.stderr}`, /holyclauder:resolved is not present locally/i);
 });
 
 test('setup.sh preserves an existing CRLF .env and paths with spaces', (t) => {
@@ -668,6 +856,85 @@ test('setup.ps1 builds locally when the pull fails and no local image exists whe
   assert.match(calls, /up -d --build/);
   assert.ok(!/up -d --no-build/.test(calls));
   assert.match(`${result.stdout}\n${result.stderr}`, /not present locally/i);
+});
+
+test('setup.ps1 adds HOLYCLAUDER_IMAGE when an existing .env omits the key when pwsh is available', (t) => {
+  if (!hasPwsh()) {
+    t.skip('pwsh not installed');
+    return;
+  }
+  const dir = fixtureRepo(t);
+  writeFileSync(join(dir, '.env'), ['TTYD_PASSWORD=keep-me', ''].join('\n'));
+
+  const result = runSetupPs1(dir, ['-NoStart'], { HOLYCLAUDER_SETUP_GIT: '0' });
+  assert.equal(result.status, 0, result.stderr);
+
+  const envText = readFileSync(join(dir, '.env'), 'utf8');
+  assert.equal(
+    envValue(envText, 'HOLYCLAUDER_IMAGE'),
+    'registry2.zarimpun.com/ddmt/holyclauder:1.0.0',
+  );
+  assert.equal(envValue(envText, 'TTYD_PASSWORD'), 'keep-me');
+  assert.match(result.stdout, /Added HOLYCLAUDER_IMAGE/);
+});
+
+test('setup.ps1 uses the effective Compose image for the local-image fallback when pwsh is available', (t) => {
+  if (!hasPwsh()) {
+    t.skip('pwsh not installed');
+    return;
+  }
+  const dir = fixtureRepo(t);
+  const fake = fakeDocker(t, { localImage: true, configImage: 'holyclauder:override' });
+
+  const result = runSetupPs1(dir, [], {
+    PATH: `${fake.bin}:${process.env.PATH}`,
+    FAKE_DOCKER_LOG: fake.log,
+    HOLYCLAUDER_SETUP_GIT: '0',
+    HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN: 'test-token-123456',
+    HOLYCLAUDER_IMAGE: 'holyclauder:override',
+  });
+  assert.equal(result.status, 0, result.stderr);
+
+  const calls = readFileSync(fake.log, 'utf8');
+  assert.equal(
+    envValue(readFileSync(join(dir, '.env'), 'utf8'), 'HOLYCLAUDER_IMAGE'),
+    'registry2.zarimpun.com/ddmt/holyclauder:1.0.0',
+  );
+  assert.match(calls, /compose -f docker-compose\.yml config --format json/);
+  assert.match(calls, /image inspect holyclauder:override/);
+  assert.ok(!/image inspect registry2\.zarimpun\.com/.test(calls));
+  assert.match(calls, /up -d --no-build/);
+  assert.match(`${result.stdout}\n${result.stderr}`, /existing local holyclauder:override image/i);
+});
+
+test('setup.ps1 rejects an existing short or whitespace token and says -ResetKey when pwsh is available', (t) => {
+  if (!hasPwsh()) {
+    t.skip('pwsh not installed');
+    return;
+  }
+  for (const badToken of ['short', 'has two words']) {
+    const dir = fixtureRepo(t);
+    const settingsDir = join(dir, 'data', 'claude');
+    mkdirSync(settingsDir, { recursive: true });
+    const settingsPath = join(settingsDir, 'settings.json');
+    writeFileSync(
+      settingsPath,
+      JSON.stringify({ env: { ANTHROPIC_AUTH_TOKEN: badToken } }, null, 2),
+    );
+
+    const result = runSetupPs1(dir, ['-NoStart'], {
+      HOLYCLAUDER_SETUP_GIT: '0',
+      HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN: 'test-token-123456',
+    });
+    assert.notEqual(result.status, 0, `token ${JSON.stringify(badToken)} must be rejected`);
+    assert.match(`${result.stdout}\n${result.stderr}`, /usable token/i);
+    assert.match(`${result.stdout}\n${result.stderr}`, /-ResetKey/);
+    assert.equal(
+      JSON.parse(readFileSync(settingsPath, 'utf8')).env.ANTHROPIC_AUTH_TOKEN,
+      badToken,
+      'a rejected existing settings file must be left untouched',
+    );
+  }
 });
 
 test('setup.ps1 writes .env into the checkout, not the process working directory', (t) => {
@@ -1358,6 +1625,11 @@ function checkoutFixture(t) {
   for (const file of ['.env.example', 'docker-compose.yml', 'VERSION']) {
     cpSync(join(root, file), join(origin, file));
   }
+  mkdirSync(join(origin, 'scripts'), { recursive: true });
+  for (const script of ['setup.sh', 'render-claude-settings.sh']) {
+    cpSync(join(root, 'scripts', script), join(origin, 'scripts', script));
+  }
+  cpSync(join(root, 'templates'), join(origin, 'templates'), { recursive: true });
   const git = (args) =>
     execFileSync(
       'git',
