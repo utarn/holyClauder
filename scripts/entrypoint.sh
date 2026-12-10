@@ -239,16 +239,24 @@ seed_baked_plugins() {
     local manifest="$CLAUDE_PLUGIN_SEED_DIR/manifest.json"
     local snapshot="$plugins_dir/.holyclauder-baked-snapshot.json"
     local hash="" baked user tmp name seed_failed=0 installed_ok=0
-    local prev_snapshot="" empty_snapshot=""
+    local prev_snapshot="" empty_snapshot="" repair_tmp=""
 
     [ -d "$seed_plugins" ] || return 0
 
-    # Hash the baked manifest so a changed catalog re-seeds, while an unchanged
-    # image does not touch the persisted plugin directory at all. This keeps
-    # user-installed plugins and user edits across ordinary container restarts.
+    # Hash the baked manifest and marketplace registry so a changed catalog or
+    # a corrected registry re-seeds, while an unchanged image does not touch the
+    # persisted plugin directory at all. This keeps user-installed plugins and
+    # user edits across ordinary container restarts, and lets an image that
+    # fixes a corrupt known_marketplaces.json heal an existing volume.
     if command -v sha256sum >/dev/null 2>&1; then
         if [ -f "$manifest" ]; then
-            hash="$(sha256sum "$manifest" | cut -d' ' -f1)"
+            hash="$(
+                {
+                    printf 'holyclauder-plugin-seed-v2\n'
+                    cat "$manifest"
+                    cat "$seed_plugins/known_marketplaces.json" 2>/dev/null || true
+                } | sha256sum | cut -d' ' -f1
+            )"
         elif [ -f "$seed_plugins/installed_plugins.json" ]; then
             hash="$(sha256sum "$seed_plugins/installed_plugins.json" "$seed_plugins/known_marketplaces.json" 2>/dev/null |
                 sha256sum | cut -d' ' -f1)"
@@ -278,6 +286,39 @@ seed_baked_plugins() {
         fi
         log "baked plugins already seeded (${hash:0:12}); preserving user installs"
         return 0
+    fi
+
+    # Old images registered the reserved official marketplace as a directory
+    # source in settings.json. Claude Code reconciles that invalid source over
+    # known_marketplaces.json, so fix the three image-managed marketplace
+    # entries whenever the image re-seeds. A shallow merge replaces each baked
+    # entry wholesale (no stale directory `path` remains) and preserves every
+    # other setting, including the token and user-added marketplaces.
+    if [ -n "${CLAUDE_SETTINGS_PATH:-}" ] && [ -f "$CLAUDE_SETTINGS_PATH" ] &&
+        [ -n "${CLAUDE_SETTINGS_SEED:-}" ] && [ -f "$CLAUDE_SETTINGS_SEED" ] &&
+        command -v jq >/dev/null 2>&1; then
+        repair_tmp="$(mktemp "${CLAUDE_SETTINGS_PATH%/*}/.settings-repair.XXXXXX" 2>/dev/null || true)"
+        if [ -n "$repair_tmp" ]; then
+            if jq -s '
+                  .[0] as $user
+                | .[1] as $baked
+                | $user + {extraKnownMarketplaces: (($user.extraKnownMarketplaces // {}) + ($baked.extraKnownMarketplaces // {}))}
+            ' "$CLAUDE_SETTINGS_PATH" "$CLAUDE_SETTINGS_SEED" >"$repair_tmp" 2>/dev/null; then
+                if cmp -s "$repair_tmp" "$CLAUDE_SETTINGS_PATH"; then
+                    rm -f "$repair_tmp"
+                else
+                    chmod 0600 "$repair_tmp" 2>/dev/null || true
+                    mv "$repair_tmp" "$CLAUDE_SETTINGS_PATH"
+                    if is_root; then
+                        chown "$PUID:$PGID" "$CLAUDE_SETTINGS_PATH" 2>/dev/null || true
+                    fi
+                    log "repaired marketplace registration in ${CLAUDE_SETTINGS_PATH}"
+                fi
+            else
+                rm -f "$repair_tmp"
+                warn "could not repair marketplace registration in ${CLAUDE_SETTINGS_PATH}"
+            fi
+        fi
     fi
 
     if ! install -d "$plugins_dir" 2>/dev/null; then
@@ -366,8 +407,13 @@ seed_baked_plugins() {
                 rm -f "$empty_snapshot"
             fi
         else
-            # User marketplace entries win; new baked marketplaces are added.
-            if jq -s '.[0] * .[1]' "$baked" "$user" >"$tmp" 2>/dev/null; then
+            # Baked catalog marketplaces are authoritative so a corrected
+            # registry replaces a broken entry on upgrade. Use a shallow merge:
+            # a recursive merge would keep stale keys such as the old directory
+            # `path` inside a now-github source. Marketplaces the user added
+            # themselves are preserved because they are absent from the baked
+            # registry.
+            if jq -s '.[0] + .[1]' "$user" "$baked" >"$tmp" 2>/dev/null; then
                 mv "$tmp" "$user"
             else
                 rm -f "$tmp"

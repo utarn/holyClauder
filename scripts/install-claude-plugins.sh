@@ -22,8 +22,12 @@
 #                                                       entrypoint first-start seed
 #   /usr/local/share/holyclauder/settings-seed.json     token-free settings seed
 #
-# Marketplace archives are extracted into a temporary build directory; only the
-# canonical copies under the plugin root are staged into the image.
+# Marketplace archives are extracted into a temporary build directory and
+# checked against the pinned commits; only the canonical copies under the plugin
+# root are staged into the image. The official marketplace keeps its CLI-created
+# git checkout (at the pinned commit) because Claude Code reserves that name for
+# GitHub sources and expects a checkout at a `github` marketplace's install
+# location.
 #
 # The build-time claude commands run as the non-root `dev` user with a
 # throwaway HOME and CLAUDE_CONFIG_DIR, so no settings, token, credential, or
@@ -126,6 +130,12 @@ DEV_USER="${HOLYCLAUDER_DEV_USER:-dev}"
 CLAUDE_BIN="${HOLYCLAUDER_CLAUDE_BIN:-$DEV_HOME/.local/bin/claude}"
 DOWNLOAD_SCRIPT="${HOLYCLAUDER_DOWNLOAD_SCRIPT:-/usr/local/bin/download.sh}"
 DOWNLOAD_JOBS="${HOLYCLAUDER_DOWNLOAD_JOBS:-4}"
+
+# Claude Code requires every known_marketplaces.json entry to carry a
+# lastUpdated ISO-8601 timestamp. The CLI writes one when a marketplace is
+# added; that value is preserved below. This constant is only a deterministic
+# fallback for an entry the CLI did not timestamp.
+MARKETPLACE_LAST_UPDATED="${HOLYCLAUDER_MARKETPLACE_LAST_UPDATED:-2026-12-09T00:00:00.000Z}"
 
 log() { printf '[claude-plugins] %s\n' "$*"; }
 warn() { printf '[claude-plugins] WARNING: %s\n' "$*" >&2; }
@@ -400,31 +410,70 @@ print(f"[claude-plugins] verified {true_count} enabled / {false_count} disabled"
 PY
 
 # --- Stage image-local marketplaces inside the plugin root -------------------
-# The seed loader reads marketplaces/<name>/ from the plugins root. Copy the
-# pinned trees there and rewrite known_marketplaces.json to directory sources so
-# nothing is cloned at runtime.
+# The seed loader reads marketplaces/<name>/ from the plugins root. utarn and
+# firebase are plain directory marketplaces, so stage their pinned archive
+# copies. The official marketplace keeps the CLI-created git checkout at the
+# pinned commit: its registry source is `github`, and a GitHub marketplace
+# installLocation is expected to be a checkout. Verify the checkout content
+# matches the independent SHA-256-verified archive before retaining it.
 for name in "${MARKETPLACE_NAMES[@]}"; do
+  if [ "$name" = "claude-plugins-official" ]; then
+    diff -r --exclude=.git "$MARKETPLACE_DIR/$name" "$PLUGIN_ROOT/marketplaces/$name" >/dev/null \
+      || die "official marketplace checkout does not match the pinned archive"
+    continue
+  fi
   rm -rf "$PLUGIN_ROOT/marketplaces/$name"
   mkdir -p "$PLUGIN_ROOT/marketplaces/$name"
   cp -a "$MARKETPLACE_DIR/$name/." "$PLUGIN_ROOT/marketplaces/$name/"
   rm -rf "$PLUGIN_ROOT/marketplaces/$name/.git"
 done
 
-python3 - "$PLUGIN_ROOT" "${MARKETPLACE_NAMES[@]}" <<'PY'
+# Rewrite the CLI-generated registry into the canonical image-local paths while
+# preserving the schema the CLI accepts:
+#   {source, installLocation, lastUpdated, autoUpdate}
+# The official marketplace MUST keep a `github` source: Claude Code reserves the
+# `claude-plugins-official` name for GitHub sources from the anthropics
+# organization, and a `directory` source there makes every official plugin fail
+# with marketplace-not-found. utarn/firebase keep `directory` sources.
+python3 - "$PLUGIN_ROOT" "$MARKETPLACE_LAST_UPDATED" "${MARKETPLACE_NAMES[@]}" <<'PY'
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 
 root = Path(sys.argv[1])
-names = sys.argv[2:]
+fallback_last_updated = sys.argv[2]
+names = sys.argv[3:]
 path = root / "known_marketplaces.json"
 registry = json.loads(path.read_text(encoding="utf-8"))
+
+official_repo = "anthropics/claude-plugins-official"
 updated = {}
 for name in names:
+    entry = registry.get(name) or {}
     location = str(root / "marketplaces" / name)
+    if name == "claude-plugins-official":
+        source = entry.get("source") or {}
+        if source.get("source") != "github" or source.get("repo") != official_repo:
+            raise SystemExit(
+                "[claude-plugins] ERROR: official marketplace must be registered as "
+                f"github:{official_repo}, got {source!r}"
+            )
+    else:
+        source = {"source": "directory", "path": location}
+    last_updated = entry.get("lastUpdated")
+    if not isinstance(last_updated, str):
+        last_updated = fallback_last_updated
+    else:
+        try:
+            datetime.fromisoformat(last_updated.replace("Z", "+00:00"))
+        except ValueError:
+            last_updated = fallback_last_updated
     updated[name] = {
-        "source": {"source": "directory", "path": location},
+        "source": source,
         "installLocation": location,
+        "lastUpdated": last_updated,
+        "autoUpdate": False,
     }
 path.write_text(json.dumps(updated, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 PY
@@ -566,6 +615,8 @@ for plugin_id in catalog:
         errors.append(
             f"{plugin_id}: expected enabled={expected}, got {plugin.get('enabled')}"
         )
+    if plugin.get("errors"):
+        errors.append(f"{plugin_id}: registry errors: {plugin['errors']}")
 enabled_count = sum(1 for plugin in plugins if plugin.get("enabled"))
 if enabled_count != 13:
     errors.append(f"claude plugin list shows {enabled_count} enabled, expected 13")
@@ -617,13 +668,23 @@ for plugin_id in catalog:
     if enabled_map.get(plugin_id) is not expected:
         errors.append(f"{plugin_id}: expected enabled={expected}, got {enabled_map.get(plugin_id)}")
 settings["extraKnownMarketplaces"] = {
-    name: {
+    # The official name is reserved for GitHub sources from the anthropics
+    # organization; a directory source here makes the marketplace invalid.
+    "claude-plugins-official": {
         "source": {
-            "source": "directory",
-            "path": str(root / "marketplaces" / name),
-        }
-    }
-    for name in ("claude-plugins-official", "utarn", "firebase")
+            "source": "github",
+            "repo": "anthropics/claude-plugins-official",
+        },
+        "autoUpdate": False,
+    },
+    "utarn": {
+        "source": {"source": "directory", "path": str(root / "marketplaces" / "utarn")},
+        "autoUpdate": False,
+    },
+    "firebase": {
+        "source": {"source": "directory", "path": str(root / "marketplaces" / "firebase")},
+        "autoUpdate": False,
+    },
 }
 text = json.dumps(settings, indent=2, sort_keys=True) + "\n"
 for forbidden in ("ANTHROPIC_AUTH_TOKEN", "[PLACEHOLDER]", "credentials"):

@@ -1,0 +1,35 @@
+firebase 1.1.0
+  Description: Official Claude plugin for Firebase. Manage projects, add backend services, develop AI features, deploy & host apps, and more
+  Source: firebase@firebase
+
+Component inventory
+  Skills (15)  extension-to-functions-codebase, firebase-ai-logic-basics, firebase-analytics, firebase-app-hosting-basics, firebase-auth-basics, firebase-basics, firebase-crashlytics, firebase-data-connect-basics, firebase-firestore, firebase-hosting-basics, firebase-remote-config-basics, firebase-security-rules-auditor, firebase-ssr, firestore-rules-creation, xcode-project-setup
+  Agents (1)  firestore-rules-author
+  Hooks (0)
+  MCP servers (1)  firebase  (tool schemas resolved at runtime; not counted)
+  LSP servers (0)
+
+Projected token cost
+  Always-on:   ~1,733 tok   added to every session
+
+Per-component (rounded)
+  component                        always-on  on-invoke
+  firebase-firestore                    ~180      ~1.2k
+  firebase-app-hosting-basics           ~110       ~850
+  firebase-ai-logic-basics              ~140      ~3.5k
+  firebase-auth-basics                   ~50      ~1.2k
+  xcode-project-setup                    ~50      ~1.4k
+  firebase-data-connect-basics          ~100      ~2.4k
+  firebase-analytics                    ~120       ~590
+  extension-to-functions-codebase        ~70      ~1.2k
+  firebase-hosting-basics               ~110       ~600
+  firebase-crashlytics                   ~60       ~480
+  firestore-rules-creation              ~130        ~7k
+  firebase-basics                       ~130      ~1.9k
+  firebase-remote-config-basics         ~100      ~1.2k
+  firebase-security-rules-auditor       ~120        ~1k
+  firebase-ssr                          ~180      ~2.5k
+  firestore-rules-author                 ~80       ~810
+
+  On-invoke cost is paid each time a skill or agent fires.
+  Token counts are estimates and may differ from actual usage.

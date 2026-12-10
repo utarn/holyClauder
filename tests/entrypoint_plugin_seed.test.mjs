@@ -36,8 +36,12 @@ function readJson(path) {
   return JSON.parse(readFileSync(path, 'utf8'));
 }
 
-function sha256(path) {
-  return createHash('sha256').update(readFileSync(path)).digest('hex');
+function seedHash(seedRoot) {
+  return createHash('sha256')
+    .update('holyclauder-plugin-seed-v2\n')
+    .update(readFileSync(join(seedRoot, 'manifest.json')))
+    .update(readFileSync(join(seedRoot, 'plugins', 'known_marketplaces.json')))
+    .digest('hex');
 }
 
 function makeSeed(root, { instance = 1 } = {}) {
@@ -95,6 +99,24 @@ function makeSeed(root, { instance = 1 } = {}) {
     writeFileSync(join(cacheDir, 'plugin.json'), `{"name":"${id}"}\n`);
   }
 
+  writeJson(join(seedRoot, 'settings-seed.json'), {
+    enabledPlugins: Object.fromEntries(Object.keys(plugins).map((id) => [id, true])),
+    extraKnownMarketplaces: {
+      'claude-plugins-official': {
+        source: { source: 'github', repo: 'anthropics/claude-plugins-official' },
+        autoUpdate: false,
+      },
+      utarn: {
+        source: { source: 'directory', path: join(pluginRoot, 'marketplaces', 'utarn') },
+        autoUpdate: false,
+      },
+      firebase: {
+        source: { source: 'directory', path: join(pluginRoot, 'marketplaces', 'firebase') },
+        autoUpdate: false,
+      },
+    },
+  });
+
   writeJson(join(seedRoot, 'manifest.json'), {
     schema_version: 1,
     instance,
@@ -142,6 +164,8 @@ set -euo pipefail
 CLAUDE_STATE_DIR="$1"
 CLAUDE_PLUGIN_STATE_DIR="$2"
 CLAUDE_PLUGIN_SEED_DIR="$3"
+CLAUDE_SETTINGS_PATH="$CLAUDE_STATE_DIR/settings.json"
+CLAUDE_SETTINGS_SEED="$3/settings-seed.json"
 CLAUDE_SEED_MARKER="$CLAUDE_STATE_DIR/.holyclauder-seed-version"
 DEV_USER=dev
 PUID=1000
@@ -194,7 +218,7 @@ test('first start seeds the baked plugin root and writes a hash marker', (t) => 
     join(configDir, '.holyclauder-seed-version'),
     'utf8',
   ).trim();
-  assert.equal(marker, sha256(join(seed.seedRoot, 'manifest.json')));
+  assert.equal(marker, seedHash(seed.seedRoot));
 });
 
 test('a second start with an unchanged manifest preserves user state', (t) => {
@@ -245,6 +269,79 @@ test('a changed manifest re-seeds while preserving user installs and edits', (t)
   assert.ok(after.plugins['u@user'], 'user-installed plugin must survive a re-seed');
   assert.ok(after.plugins['c@z'], 'new baked plugin must be added on a manifest change');
   assert.ok(existsSync(join(configDir, 'plugins', 'cache', 'z', 'c', '3.0.0', 'plugin.json')));
+});
+
+test('a changed manifest repairs a stale baked marketplace registry', (t) => {
+  const { root, stateRoot, configDir, seed } = setup(t);
+  runSeed(seed, stateRoot, configDir);
+
+  const userFile = join(configDir, 'plugins', 'known_marketplaces.json');
+  const userState = readJson(userFile);
+  // Simulate a volume seeded by the broken image: the baked entry is wrong and
+  // the user also added a marketplace of their own.
+  userState.x = {
+    source: { source: 'directory', path: '/broken/x', staleKey: 'legacy' },
+    installLocation: '/broken/x',
+  };
+  userState['user-market'] = {
+    source: { source: 'directory', path: '/user/market' },
+    installLocation: '/user/market',
+  };
+  writeJson(userFile, userState);
+
+  const baked = readJson(join(seed.seedRoot, 'plugins', 'known_marketplaces.json'));
+  const next = replaceSeed(root, seed);
+  runSeed(next, stateRoot, configDir);
+
+  const after = readJson(userFile);
+  assert.deepEqual(
+    after.x,
+    baked.x,
+    'the baked marketplace entry must replace the stale one on upgrade',
+  );
+  assert.equal(
+    after.x.source.staleKey,
+    undefined,
+    'a shallow replace must not keep stale keys from the old entry',
+  );
+  assert.deepEqual(after['user-market'], userState['user-market']);
+});
+
+test('a changed manifest repairs the official marketplace source in settings', (t) => {
+  const { root, stateRoot, configDir, seed } = setup(t);
+  runSeed(seed, stateRoot, configDir);
+
+  // Simulate settings written by the pre-fix image: the reserved official
+  // marketplace uses a directory source, plus a user token and marketplace.
+  const settingsPath = join(configDir, 'settings.json');
+  writeJson(settingsPath, {
+    env: { ANTHROPIC_AUTH_TOKEN: 'fake-token-123' },
+    extraKnownMarketplaces: {
+      'claude-plugins-official': {
+        source: { source: 'directory', path: '/old/official' },
+      },
+      'user-market': {
+        source: { source: 'directory', path: '/user/market' },
+      },
+    },
+  });
+
+  const next = replaceSeed(root, seed);
+  runSeed(next, stateRoot, configDir);
+
+  const settings = readJson(settingsPath);
+  assert.deepEqual(settings.extraKnownMarketplaces['claude-plugins-official'].source, {
+    source: 'github',
+    repo: 'anthropics/claude-plugins-official',
+  });
+  assert.equal(
+    settings.extraKnownMarketplaces['claude-plugins-official'].path,
+    undefined,
+    'the stale directory path must not survive the repair',
+  );
+  assert.equal(settings.extraKnownMarketplaces['claude-plugins-official'].autoUpdate, false);
+  assert.ok(settings.extraKnownMarketplaces['user-market'], 'user marketplaces survive');
+  assert.equal(settings.env.ANTHROPIC_AUTH_TOKEN, 'fake-token-123');
 });
 
 test('seeding works with a read-only seed tree', (t) => {

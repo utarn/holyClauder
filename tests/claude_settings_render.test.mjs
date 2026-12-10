@@ -74,14 +74,18 @@ test('renders the supplied settings with the prompted token at 0600', (t) => {
     Object.keys(settings.extraKnownMarketplaces).sort(),
     ['claude-plugins-official', 'firebase', 'utarn'],
   );
-  for (const [name, marketplace] of Object.entries(
-    settings.extraKnownMarketplaces,
-  )) {
+  const official = settings.extraKnownMarketplaces['claude-plugins-official'];
+  assert.equal(official.source.source, 'github');
+  assert.equal(official.source.repo, 'anthropics/claude-plugins-official');
+  assert.equal(official.autoUpdate, false);
+  for (const name of ['utarn', 'firebase']) {
+    const marketplace = settings.extraKnownMarketplaces[name];
     assert.equal(marketplace.source.source, 'directory');
     assert.equal(
       marketplace.source.path,
       `/usr/local/share/holyclauder/plugins/marketplaces/${name}`,
     );
+    assert.equal(marketplace.autoUpdate, false);
   }
   assert.equal(statSync(settingsPath(dir)).mode & 0o777, 0o600);
   assert.equal(statSync(dir).mode & 0o777, 0o700);

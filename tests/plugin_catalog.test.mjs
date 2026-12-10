@@ -146,7 +146,11 @@ test('Compose points the seed at the baked plugin root', () => {
 test('the entrypoint seeds idempotently from the manifest hash', () => {
   const text = readFileSync(entrypoint, 'utf8');
   assert.match(text, /CLAUDE_PLUGIN_SEED_DIR.*manifest\.json/);
-  assert.match(text, /sha256sum "\$manifest"/);
+  // The seed hash covers the manifest and the marketplace registry, so an
+  // image that fixes a corrupt registry re-seeds an existing volume.
+  assert.match(text, /holyclauder-plugin-seed-v2/);
+  assert.match(text, /cat "\$manifest"/);
+  assert.match(text, /cat "\$seed_plugins\/known_marketplaces\.json"/);
   assert.match(text, /CLAUDE_SEED_MARKER/);
   assert.match(text, /cp -an "\$seed_plugins\/\."/);
   assert.match(text, /preserving user installs/);
@@ -170,22 +174,44 @@ test('the entrypoint seeds token-free settings when none exist', () => {
   );
 });
 
-test('settings and registry agree on the canonical marketplace path', () => {
+test('settings and registry agree on marketplace sources and paths', () => {
   const settings = JSON.parse(readFileSync(template, 'utf8'));
-  const installerText = readFileSync(installer, 'utf8');
-  for (const [name, marketplace] of Object.entries(
-    settings.extraKnownMarketplaces,
-  )) {
-    assert.equal(marketplace.source.source, 'directory');
+  const marketplaces = settings.extraKnownMarketplaces;
+
+  // Claude Code reserves `claude-plugins-official` for GitHub sources from the
+  // anthropics organization. A directory source makes every official plugin
+  // fail with marketplace-not-found, so the template must use github.
+  assert.equal(
+    marketplaces['claude-plugins-official'].source.source,
+    'github',
+  );
+  assert.equal(
+    marketplaces['claude-plugins-official'].source.repo,
+    'anthropics/claude-plugins-official',
+  );
+  assert.equal(marketplaces['claude-plugins-official'].autoUpdate, false);
+
+  for (const name of ['utarn', 'firebase']) {
+    assert.equal(marketplaces[name].source.source, 'directory');
     assert.equal(
-      marketplace.source.path,
+      marketplaces[name].source.path,
       `/usr/local/share/holyclauder/plugins/marketplaces/${name}`,
     );
-    assert.ok(
-      installerText.includes(name),
-      `the installer's marketplace list should include ${name}`,
-    );
+    assert.equal(marketplaces[name].autoUpdate, false);
   }
+
+  const installerText = readFileSync(installer, 'utf8');
+  // The installer validates the CLI-generated official source rather than
+  // hand-writing it, and keeps the github source for the reserved name.
+  assert.match(installerText, /source\.get\("source"\) != "github"/);
+  assert.match(installerText, /anthropics\/claude-plugins-official/);
+  assert.match(installerText, /lastUpdated/);
+  assert.match(installerText, /"autoUpdate": False/);
+  // The build-time CLI verification must fail on per-plugin registry errors.
+  assert.match(installerText, /registry errors: \{plugin\['errors'\]\}/);
+  // The checkout is pinned by commit before it becomes the install location.
+  assert.match(installerText, /git -C "\$OFFICIAL_CLONE" fetch/);
+  assert.match(installerText, /git -C "\$OFFICIAL_CLONE" checkout --quiet --detach/);
   // Every marketplace is staged under the plugin root, which is the path the
   // settings template and the rewritten registry both reference.
   assert.match(installerText, /PLUGIN_ROOT\/marketplaces\/\$name/);
@@ -196,4 +222,21 @@ test('settings and registry agree on the canonical marketplace path', () => {
     /^\s*MARKETPLACE_DIR=.*\/usr\/local\/share\/holyclauder\/marketplaces/m,
   );
   assert.match(installerText, /SETTINGS_SEED/);
+});
+
+test('release verification fails on a broken plugin registry', () => {
+  const text = readFileSync(`${root}scripts/release-verify.sh`, 'utf8');
+  // The gate must consult the real CLI, not only count manifest rows. The
+  // -i flag is required for the heredoc-fed Python check to reach the container.
+  assert.match(text, /docker exec -i/);
+  assert.match(text, /"plugin", "marketplace", "list"/);
+  assert.match(text, /"plugin", "list", "--json"/);
+  assert.match(text, /"plugin", "details"/);
+  // Non-empty per-plugin errors arrays are a failure.
+  assert.match(text, /plugin\.get\("errors"\)/);
+  assert.match(text, /reports errors for/);
+  // Registry schema is validated too.
+  assert.match(text, /lastUpdated must be a string/);
+  assert.match(text, /autoUpdate must be false/);
+  assert.match(text, /official marketplace must use a github source/);
 });

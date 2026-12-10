@@ -1,0 +1,407 @@
+[
+  {
+    "id": "brightdata-plugin@claude-plugins-official",
+    "version": "1.9.0",
+    "scope": "user",
+    "enabled": false,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/brightdata-plugin/1.9.0",
+    "installedAt": "2026-12-10T05:50:37.234Z",
+    "lastUpdated": "2026-12-10T05:50:37.234Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "clangd-lsp@claude-plugins-official",
+    "version": "1.0.0",
+    "scope": "user",
+    "enabled": true,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/clangd-lsp/1.0.0",
+    "installedAt": "2026-12-10T05:50:27.024Z",
+    "lastUpdated": "2026-12-10T05:50:27.024Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "claude-md-management@claude-plugins-official",
+    "version": "1.0.0",
+    "scope": "user",
+    "enabled": false,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/claude-md-management/1.0.0",
+    "installedAt": "2026-12-10T05:50:31.400Z",
+    "lastUpdated": "2026-12-10T05:50:31.400Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "code-review@claude-plugins-official",
+    "version": "1.0.1",
+    "scope": "user",
+    "enabled": true,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/code-review/1.0.1",
+    "installedAt": "2026-12-10T05:50:31.576Z",
+    "lastUpdated": "2026-12-10T05:50:31.576Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "code-simplifier@claude-plugins-official",
+    "version": "1.0.0",
+    "scope": "user",
+    "enabled": false,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/code-simplifier/1.0.0",
+    "installedAt": "2026-12-10T05:50:31.748Z",
+    "lastUpdated": "2026-12-10T05:50:31.748Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "context7@claude-plugins-official",
+    "version": "4f1a475e47fb",
+    "scope": "user",
+    "enabled": false,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/context7/4f1a475e47fb",
+    "installedAt": "2026-12-10T05:50:34.507Z",
+    "lastUpdated": "2026-12-10T05:50:34.507Z",
+    "mcpServers": {
+      "context7": {
+        "type": "http",
+        "url": "https://mcp.context7.com/mcp?client=claude-code-plugin"
+      }
+    },
+    "mcpServerNamespace": "context7",
+    "projectEnabled": false
+  },
+  {
+    "id": "csharp-lsp@claude-plugins-official",
+    "version": "1.0.0",
+    "scope": "user",
+    "enabled": true,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/csharp-lsp/1.0.0",
+    "installedAt": "2026-12-10T05:50:27.177Z",
+    "lastUpdated": "2026-12-10T05:50:27.177Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "feature-dev@claude-plugins-official",
+    "version": "1.0.1",
+    "scope": "user",
+    "enabled": false,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/feature-dev/1.0.1",
+    "installedAt": "2026-12-10T05:50:31.926Z",
+    "lastUpdated": "2026-12-10T05:50:31.926Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "figma@claude-plugins-official",
+    "version": "2.2.211",
+    "scope": "user",
+    "enabled": false,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/figma/2.2.211",
+    "installedAt": "2026-12-10T05:50:43.669Z",
+    "lastUpdated": "2026-12-10T05:50:43.669Z",
+    "mcpServers": {
+      "figma": {
+        "type": "http",
+        "url": "https://mcp.figma.com/mcp",
+        "headers": {
+          "X-Figma-Plugin-Bundle": "figma_prod@2_2_211"
+        }
+      }
+    },
+    "mcpServerNamespace": "figma",
+    "projectEnabled": false
+  },
+  {
+    "id": "firebase@firebase",
+    "version": "1.1.0",
+    "scope": "user",
+    "enabled": true,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/firebase/firebase/1.1.0",
+    "readFromFolder": "/usr/local/share/holyclauder/plugins/marketplaces/firebase",
+    "folderVersion": "1.1.0",
+    "installedAt": "2026-12-10T05:50:43.983Z",
+    "lastUpdated": "2026-12-10T05:50:43.983Z",
+    "mcpServers": {
+      "firebase": {
+        "command": "npx",
+        "args": [
+          "-y",
+          "firebase-tools@15.32.1",
+          "mcp",
+          "--dir",
+          "."
+        ],
+        "env": {
+          "IS_FIREBASE_MCP": "true"
+        }
+      }
+    },
+    "mcpServerNamespace": "firebase",
+    "projectEnabled": false
+  },
+  {
+    "id": "frontend-design@claude-plugins-official",
+    "version": "1.1.1",
+    "scope": "user",
+    "enabled": true,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/frontend-design/1.1.1",
+    "installedAt": "2026-12-10T05:50:32.107Z",
+    "lastUpdated": "2026-12-10T05:50:32.107Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "github@claude-plugins-official",
+    "version": "4f1a475e47fb",
+    "scope": "user",
+    "enabled": true,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/github/4f1a475e47fb",
+    "installedAt": "2026-12-10T05:50:32.290Z",
+    "lastUpdated": "2026-12-10T05:50:32.290Z",
+    "mcpServers": {
+      "github": {
+        "type": "http",
+        "url": "https://api.githubcopilot.com/mcp/",
+        "headers": {
+          "Authorization": "Bearer ${GITHUB_PERSONAL_ACCESS_TOKEN}"
+        }
+      }
+    },
+    "mcpServerNamespace": "github",
+    "projectEnabled": false
+  },
+  {
+    "id": "gopls-lsp@claude-plugins-official",
+    "version": "1.0.0",
+    "scope": "user",
+    "enabled": false,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/gopls-lsp/1.0.0",
+    "installedAt": "2026-12-10T05:50:27.323Z",
+    "lastUpdated": "2026-12-10T05:50:27.323Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "jdtls-lsp@claude-plugins-official",
+    "version": "1.0.0",
+    "scope": "user",
+    "enabled": false,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/jdtls-lsp/1.0.0",
+    "installedAt": "2026-12-10T05:50:27.473Z",
+    "lastUpdated": "2026-12-10T05:50:27.473Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "kotlin-lsp@claude-plugins-official",
+    "version": "1.0.0",
+    "scope": "user",
+    "enabled": false,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/kotlin-lsp/1.0.0",
+    "installedAt": "2026-12-10T05:50:27.634Z",
+    "lastUpdated": "2026-12-10T05:50:27.634Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "liquid-lsp@claude-plugins-official",
+    "version": "1.0.0",
+    "scope": "user",
+    "enabled": false,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/liquid-lsp/1.0.0",
+    "installedAt": "2026-12-10T05:50:30.069Z",
+    "lastUpdated": "2026-12-10T05:50:30.069Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "lua-lsp@claude-plugins-official",
+    "version": "1.0.0",
+    "scope": "user",
+    "enabled": false,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/lua-lsp/1.0.0",
+    "installedAt": "2026-12-10T05:50:30.229Z",
+    "lastUpdated": "2026-12-10T05:50:30.229Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "php-lsp@claude-plugins-official",
+    "version": "1.0.0",
+    "scope": "user",
+    "enabled": true,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/php-lsp/1.0.0",
+    "installedAt": "2026-12-10T05:50:30.385Z",
+    "lastUpdated": "2026-12-10T05:50:30.385Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "playwright@claude-plugins-official",
+    "version": "4f1a475e47fb",
+    "scope": "user",
+    "enabled": true,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/playwright/4f1a475e47fb",
+    "installedAt": "2026-12-10T05:50:32.486Z",
+    "lastUpdated": "2026-12-10T05:50:32.486Z",
+    "mcpServers": {
+      "playwright": {
+        "command": "npx",
+        "args": [
+          "@playwright/mcp@latest"
+        ]
+      }
+    },
+    "mcpServerNamespace": "playwright",
+    "projectEnabled": false
+  },
+  {
+    "id": "pyright-lsp@claude-plugins-official",
+    "version": "1.0.0",
+    "scope": "user",
+    "enabled": true,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/pyright-lsp/1.0.0",
+    "installedAt": "2026-12-10T05:50:30.549Z",
+    "lastUpdated": "2026-12-10T05:50:30.549Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "ruby-lsp@claude-plugins-official",
+    "version": "1.0.0",
+    "scope": "user",
+    "enabled": false,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/ruby-lsp/1.0.0",
+    "installedAt": "2026-12-10T05:50:30.715Z",
+    "lastUpdated": "2026-12-10T05:50:30.715Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "rust-analyzer-lsp@claude-plugins-official",
+    "version": "1.0.0",
+    "scope": "user",
+    "enabled": true,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/rust-analyzer-lsp/1.0.0",
+    "installedAt": "2026-12-10T05:50:30.876Z",
+    "lastUpdated": "2026-12-10T05:50:30.876Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "security-guidance@claude-plugins-official",
+    "version": "2.0.23",
+    "scope": "user",
+    "enabled": false,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/security-guidance/2.0.23",
+    "installedAt": "2026-12-10T05:50:32.735Z",
+    "lastUpdated": "2026-12-10T05:50:32.735Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "skill-creator@claude-plugins-official",
+    "version": "4f1a475e47fb",
+    "scope": "user",
+    "enabled": false,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/skill-creator/4f1a475e47fb",
+    "installedAt": "2026-12-10T05:50:32.937Z",
+    "lastUpdated": "2026-12-10T05:50:32.937Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "stripe@claude-plugins-official",
+    "version": "0.11.17",
+    "scope": "user",
+    "enabled": false,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/stripe/0.11.17",
+    "installedAt": "2026-12-10T05:50:41.008Z",
+    "lastUpdated": "2026-12-10T05:50:41.008Z",
+    "mcpServers": {
+      "stripe": {
+        "type": "http",
+        "url": "https://mcp.stripe.com"
+      }
+    },
+    "mcpServerNamespace": "stripe",
+    "projectEnabled": false
+  },
+  {
+    "id": "superpowers@claude-plugins-official",
+    "version": "7.0.2",
+    "scope": "user",
+    "enabled": true,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/superpowers/7.0.2",
+    "installedAt": "2026-12-10T05:50:34.303Z",
+    "lastUpdated": "2026-12-10T05:50:34.303Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "swift-lsp@claude-plugins-official",
+    "version": "1.0.0",
+    "scope": "user",
+    "enabled": false,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/swift-lsp/1.0.0",
+    "installedAt": "2026-12-10T05:50:31.043Z",
+    "lastUpdated": "2026-12-10T05:50:31.043Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "typescript-lsp@claude-plugins-official",
+    "version": "1.0.0",
+    "scope": "user",
+    "enabled": true,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/claude-plugins-official/typescript-lsp/1.0.0",
+    "installedAt": "2026-12-10T05:50:31.220Z",
+    "lastUpdated": "2026-12-10T05:50:31.220Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "utarn-skills@utarn",
+    "version": "1.8.4",
+    "scope": "user",
+    "enabled": true,
+    "installPath": "/usr/local/share/holyclauder/plugins/cache/utarn/utarn-skills/1.8.4",
+    "readFromFolder": "/usr/local/share/holyclauder/plugins/marketplaces/utarn",
+    "folderVersion": "1.8.4",
+    "installedAt": "2026-12-10T05:50:44.425Z",
+    "lastUpdated": "2026-12-10T05:50:44.425Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "cc-plugin-agents-md@builtin",
+    "version": "unknown",
+    "scope": "user",
+    "enabled": true,
+    "hasUserConfig": true,
+    "displayName": "AGENTS.md",
+    "summary": "AGENTS.md as project instructions",
+    "category": "model-input",
+    "defaultEnabled": true
+  },
+  {
+    "id": "cc-plugin-plugin-authoring@builtin",
+    "version": "unknown",
+    "scope": "user",
+    "enabled": true,
+    "displayName": "Plugin authoring",
+    "summary": "How to write and debug plugins",
+    "category": "skills-and-agents",
+    "defaultEnabled": true
+  },
+  {
+    "id": "cc-plugin-privacy@builtin",
+    "version": "unknown",
+    "scope": "user",
+    "enabled": true,
+    "hasUserConfig": true,
+    "displayName": "Privacy",
+    "summary": "Blocks your email as a client ID",
+    "category": "security",
+    "defaultEnabled": true
+  },
+  {
+    "id": "cc-plugin-telemetry@builtin",
+    "version": "unknown",
+    "scope": "user",
+    "enabled": true,
+    "displayName": "Plugin telemetry",
+    "summary": "Lets plugins log analytics events",
+    "category": "background",
+    "defaultEnabled": true
+  },
+  {
+    "id": "cc-plugin-verbs@builtin",
+    "version": "unknown",
+    "scope": "user",
+    "enabled": true,
+    "displayName": "Spinner verbs",
+    "summary": "The words beside the spinner",
+    "category": "interface",
+    "defaultEnabled": true
+  }
+]
