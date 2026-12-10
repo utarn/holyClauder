@@ -4,15 +4,16 @@
 #
 # Locates (or shallow-clones) the repository, writes a .env with the default
 # terminal password and a generated Postgres password, creates the bind-mount
-# roots, pulls the published image (falling back to a local build), and starts
-# the Compose stack.
+# roots, pulls the published image (falling back to an already-present local
+# image, then to a local build), and starts the Compose stack.
 #
 # Usage:
 #   setup.ps1 [-Dir DIR] [-Ref REF] [-NoStart] [-Build] [-Full] [-Help]
 #
 # The same settings can be given as environment variables:
 #   HOLYCLAUDER_SETUP_DIR, HOLYCLAUDER_SETUP_REF, HOLYCLAUDER_SETUP_START,
-#   HOLYCLAUDER_SETUP_BUILD, HOLYCLAUDER_SETUP_COMPOSE
+#   HOLYCLAUDER_SETUP_BUILD, HOLYCLAUDER_SETUP_COMPOSE,
+#   HOLYCLAUDER_SETUP_RESET_KEY, HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN
 #
 # Typical one-liner:
 #   irm https://raw.githubusercontent.com/utarn/holyclauder/main/scripts/setup.ps1 | iex
@@ -82,7 +83,7 @@ usage: setup.ps1 [options]
                (env HOLYCLAUDER_SETUP_PREREQS=0)
   -SkipGitConfig Do not configure the Git identity or copy the host config
   -ResetKey   Re-prompt for the Claude API token and replace an existing one
-                 (env HOLYCLAUDER_SETUP_GIT=0)
+                 (env HOLYCLAUDER_SETUP_RESET_KEY=1)
   -Help       Show this help
 '@
     }
@@ -611,6 +612,9 @@ usage: setup.ps1 [options]
             if ($chmod) {
                 try {
                     & chmod 700 $path
+                    # `chmod 700` preserves a directory's setgid bit on Linux
+                    # when the parent is setgid; clear it for an exact 0700.
+                    & chmod g-s $path
                 } catch {
                     # Best effort.
                 }
@@ -619,6 +623,15 @@ usage: setup.ps1 [options]
         Write-Info "  $path"
     }
 
+
+    # True when the exact Compose image reference already exists locally. Used
+    # when the registry pull fails (offline host or registry outage): an image
+    # built or pulled earlier must be reused instead of triggering a rebuild.
+    function Test-LocalImage {
+        param([string]$Reference)
+        & docker image inspect $Reference *> $null
+        return ($LASTEXITCODE -eq 0)
+    }
 
     function Resolve-ClaudeTemplate {
         param([string]$RepoRoot, [string]$ScriptRoot)
@@ -677,6 +690,12 @@ usage: setup.ps1 [options]
         $json = $settings | ConvertTo-Json -Depth 20
         $tmp = Join-Path $targetDir ('.settings.' + [guid]::NewGuid().ToString('N'))
         [IO.File]::WriteAllText($tmp, $json, (New-Object System.Text.UTF8Encoding($false)))
+        # Restrict the secret-bearing temp file before it is renamed into place
+        # so settings.json is never briefly readable by group/other.
+        if ($env:OS -ne 'Windows_NT') {
+            $chmod = Get-Command chmod -ErrorAction SilentlyContinue
+            if ($chmod) { & chmod 600 $tmp }
+        }
         Move-Item -Force -LiteralPath $tmp -Destination $target
         if ($env:OS -ne 'Windows_NT') {
             $chmod = Get-Command chmod -ErrorAction SilentlyContinue
@@ -900,10 +919,15 @@ usage: setup.ps1 [options]
                         throw "docker compose up failed (exit $LASTEXITCODE)"
                     }
                 } else {
-                    Write-Warn 'Pull failed; building the image locally instead.'
-                    & docker compose -f $composeFile up -d --build
+                    if (Test-LocalImage -Reference $image) {
+                        Write-Warn "Pull failed; using the existing local $image image (no rebuild)."
+                        & docker compose -f $composeFile up -d --no-build
+                    } else {
+                        Write-Warn "Pull failed and $image is not present locally; building the image locally instead."
+                        & docker compose -f $composeFile up -d --build
+                    }
                     if ($LASTEXITCODE -ne 0) {
-                        throw "docker compose build failed (exit $LASTEXITCODE)"
+                        throw "docker compose up failed (exit $LASTEXITCODE)"
                     }
                 }
             }

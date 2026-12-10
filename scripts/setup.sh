@@ -4,8 +4,8 @@
 #
 # Locates (or shallow-clones) the repository, writes a .env with the default
 # terminal password and a generated Postgres password, creates the bind-mount
-# roots, pulls the published image (falling back to a local build), and starts
-# the Compose stack.
+# roots, pulls the published image (falling back to an already-present local
+# image, then to a local build), and starts the Compose stack.
 #
 # Usage:
 #   setup.sh [--dir DIR] [--ref REF] [--no-start] [--build] [--full] [--help]
@@ -250,6 +250,9 @@ ensure_dir() {
       die "refusing to use the repository root as a credential mount ($value)"
     fi
     chmod 700 "$target"
+    # `chmod 700` preserves a directory's setgid bit on Linux when the parent
+    # directory is setgid. Clear it so the credential mount is exactly 0700.
+    chmod g-s "$target" 2>/dev/null || true
   fi
   info "  $target"
 }
@@ -396,6 +399,13 @@ version="$(tr -d '[:space:]' <VERSION)"
 [ -n "$version" ] || die "VERSION is empty"
 image="$IMAGE_REPO:1.0.0"
 
+# True when the exact Compose image reference already exists locally. Used when
+# the registry pull fails (offline host or registry outage): an image that was
+# built or pulled earlier must be reused instead of triggering a full rebuild.
+local_image_present() {
+  docker image inspect "$image" >/dev/null 2>&1
+}
+
 created_env=0
 if [ ! -f .env ]; then
   cp .env.example .env
@@ -485,8 +495,11 @@ if [ "$SETUP_START" = "1" ]; then
     info "Pulling $image"
     if docker compose -f "$compose_file" pull holyclauder; then
       docker compose -f "$compose_file" up -d
+    elif local_image_present; then
+      warn "Pull failed; using the existing local $image image (no rebuild)."
+      docker compose -f "$compose_file" up -d --no-build
     else
-      warn "Pull failed; building the image locally instead."
+      warn "Pull failed and $image is not present locally; building the image locally instead."
       docker compose -f "$compose_file" up -d --build
     fi
   fi

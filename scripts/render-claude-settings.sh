@@ -29,7 +29,7 @@ USAGE
 }
 
 die() {
-  printf '[holyclauder-settings] ERROR: %s\n' "$*" >&2
+  printf '[holyclauder-settings] ERROR: %s\n' "$1" >&2
   exit "${2:-1}"
 }
 
@@ -107,6 +107,9 @@ if ! mkdir -p "$CLAUDE_DIR" 2>/dev/null; then
   die "cannot create $CLAUDE_DIR" 1
 fi
 chmod 700 "$CLAUDE_DIR"
+# Clear an inherited directory setgid bit so the credential directory is
+# exactly 0700 even when the checkout lives under a setgid parent.
+chmod g-s "$CLAUDE_DIR" 2>/dev/null || true
 
 tmp="$(mktemp "${CLAUDE_DIR}/.settings.XXXXXX")"
 cleanup() {

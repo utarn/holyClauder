@@ -2,9 +2,10 @@
 
 **Run it in one line.** The setup script clones the repository, writes a `.env`
 with the default terminal password (`mdmt`) and a generated PostgreSQL password,
-creates the bind-mount directories, pulls the published image (falling back to a
-local build), and starts the stack. It prints the terminal URL and password when
-it finishes.
+creates the bind-mount directories, renders the Claude settings with your API
+token, pulls the published image (reusing an already-present local image, then
+falling back to a local build), and starts the stack. It prints the terminal URL
+and password when it finishes.
 
 Linux and macOS:
 
@@ -23,9 +24,11 @@ Docker Desktop (all users; Docker VMM on a fresh install), and VS Code (all
 users) only when they are missing. Set `HOLYCLAUDER_SETUP_PREREQS=0` or pass
 `-SkipPrereqs` to manage those tools yourself.
 
-The setup scripts prompt only for a missing Git identity and copy your global
-Git config into `./data/git` for the container. Pressing Enter at either prompt
-accepts the defaults: `HolyClauder User` and `mdmt@scigrad.com`.
+The setup scripts prompt (hidden) for the Claude API token when
+`HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN` is unset, then prompt only for a missing Git
+identity and copy your global Git config into `./data/git` for the container.
+Pressing Enter at either Git prompt accepts the defaults: `HolyClauder User` and
+`holyclauder@localhost`.
 
 Prefer the manual path, or need the annotated Compose file? Use the
 [manual quick start](#manual-quick-start).
@@ -128,10 +131,12 @@ Bash also accepts the equivalent flags.
 | `HOLYCLAUDER_GIT_CONFIG_DIR` | — | `./data/git` | Host directory mounted at `/home/dev/.config/git`; the setup scripts copy the global Git config here. |
 
 A newly created `.env` sets
-`HOLYCLAUDER_IMAGE=registry2.zarimpun.com/ddmt/holyclauder:latest`, and an
+`HOLYCLAUDER_IMAGE=registry2.zarimpun.com/ddmt/holyclauder:1.0.0`, and an
 existing `.env` is updated to that tag when it differs; all other values are
-preserved. Both scripts refresh an existing checkout with `git pull --ff-only`
-before configuring it.
+preserved. When the registry pull fails, both scripts reuse that exact image if
+it is already present locally (for example from an earlier run) and only build
+locally when it is absent. Both scripts refresh an existing checkout with
+`git pull --ff-only` before configuring it.
 
 On Windows, `HOLYCLAUDER_SETUP_SOURCE_URL` overrides the URL used when a piped
 run relaunches itself elevated.
