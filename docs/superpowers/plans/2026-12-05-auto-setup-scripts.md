@@ -221,7 +221,7 @@ Create the script with `#!/usr/bin/env bash`, a usage header, and `set -Eeuo pip
 - `ensure_dir REPO_ROOT VALUE MODE`: resolve absolute values as-is and relative values against the repo root after stripping a leading `./`; `mkdir -p`; `chmod 700` only for the four credential roots. Create `workspace` (`755`), `data/agent`, `data/terminal`, `data/gh`, `data/glab`, `data/bdata` (`700` for all but `workspace` and `data/terminal`), using the values from `.env` (`HOLYCLAUDER_WORKSPACE`, `HOLYCLAUDER_AGENT_DIR`, `HOLYCLAUDER_TERMINAL_STATE`, `HOLYCLAUDER_GH_CONFIG_DIR`, `HOLYCLAUDER_GLAB_CONFIG_DIR`, `HOLYCLAUDER_BDATA_CONFIG_DIR`).
 - Compose file selection: `docker-compose.yaml` unless `SETUP_COMPOSE=full`.
 - Start (`SETUP_START=1` only): with `SETUP_BUILD=1` run `docker compose -f FILE up -d --build`; otherwise `docker compose -f FILE pull holyclauder`, then `docker compose -f FILE up -d` on success or `docker compose -f FILE up -d --build` after a warning on failure. Run from the repo root so `.env` is loaded. Then `docker compose -f FILE ps` (ignore its exit status).
-- Final report to stdout: URL `http://127.0.0.1:<HOLYCLAUDER_TERMINAL_PORT or 7681>`, the `TTYD_PASSWORD`, and the `/claude` → "1. Google OAuth" next step. Print the URL and password even with `--no-start`.
+- Final report to stdout: URL `http://127.0.0.1:${HOLYCLAUDER_TERMINAL_PORT:-7681}`, the `TTYD_PASSWORD`, and the `/claude` next step (the setup-rendered token). Print the URL and password even with `--no-start`.
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
@@ -381,7 +381,7 @@ Create the script with `#Requires -Version 5.1`, `$ErrorActionPreference = 'Stop
 - `New-MountRoot -RepoRoot -Relative -Credential`: resolve absolute paths unchanged and relative paths from the repo root; `New-Item -ItemType Directory -Force`. For credential roots, when `$env:OS -eq 'Windows_NT'` run best-effort `& icacls $path /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)F" *> $null` inside `try`/`catch`; otherwise, when `chmod` is on `PATH`, run `& chmod 700 $path`. A missing `icacls`/`chmod` must not fail. Create the same six roots with the same credential flags as Task 1.
 - Compose: select `docker-compose.full.yaml` when `$SetupCompose -eq 'full'`, else `docker-compose.yaml`. Start only when `$SetupStart -eq '1'`; build with `-Build`, otherwise `docker compose -f <file> pull holyclauder` then `up -d`, falling back to `up -d --build` on a non-zero pull exit. Check `$LASTEXITCODE` after each Docker call; on failure, throw a message that includes the command.
 - Error handling: run the body in `try`/`catch`; in `catch`, print `ERROR: <message>` in red and set `$exitCode = 1`. After the `try`, run `if ($PSCommandPath -and $exitCode -ne 0) { exit $exitCode }` — never call `exit` in the `iex` path, because it would close the caller's interactive session.
-- Final report: URL, `TTYD_PASSWORD`, and the `/claude` OAuth next step.
+- Final report: URL, `TTYD_PASSWORD`, and the `/claude` next step (the setup-rendered token).
 
 - [ ] **Step 4: Add the PowerShell line-ending rule**
 
