@@ -18,7 +18,7 @@ the commands used to verify it, and the credential state after the publish.
 | Platform | `linux/amd64` |
 | Compressed registry payload | 5,119,606,377 bytes (37 compressed layers + image config + manifest) |
 | Local image config ID | `sha256:d75222a718cd3e59f67641837e54e271e55f9c47ea989197b71d03aa670b234a` |
-| Uncompressed image size | 11,539,582,724 bytes (10.75 GiB), within the 12 GiB gate budget |
+| Uncompressed image size | 11,539,582,724 bytes (10.75 GiB), within the then-current 12 GiB gate budget (the gate was raised to 20 GiB in #15 for the complete LSP runtime set) |
 
 The workflow computes the immutable `sha-<12-char commit>` tag from the commit
 that triggered the build (`scripts/compute-image-tags.mjs`) and adds `latest`
@@ -80,7 +80,7 @@ The gate ran all six black-box suites and the extra checks, all `PASS`:
 plus image architecture/OS/size, Compose and runtime security stance, auth
 endpoints, internal port isolation, healthcheck, toolchain versions, persistence
 across `down`/`up` and force-recreate, and the stop/start/crash lifecycle. The
-budget verdict was `pass` (10.75 GiB of a 12 GiB image budget; build skipped
+budget verdict was `pass` (10.75 GiB of a then-current 12 GiB image budget; build skipped
 because the artifact was reused).
 
 ### Fresh pull by digest

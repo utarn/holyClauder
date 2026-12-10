@@ -280,7 +280,44 @@ use: `firebase` runs `npx -y firebase-tools@15.32.1 mcp`, `playwright` runs
 `npx @playwright/mcp@latest`, and `github` talks to
 `https://api.githubcopilot.com/mcp/`. Those MCP-backed tools are the residual
 network dependency; skills, hooks, agents, and plugin metadata load offline.
-LSP server binaries are provisioned separately by issue #15.
+The server runtime for every code-intelligence plugin is installed (see
+[LSP server runtimes](#lsp-server-runtimes)).
+
+### LSP server runtimes
+
+All thirteen code-intelligence plugins in the baked catalog have their server
+runtime installed, so enabled LSPs start immediately and installed-but-disabled
+LSPs start as soon as they are enabled. Every downloaded archive is pinned and
+SHA-256 verified. Versions are recorded at build time in
+`/usr/local/share/holyclauder/lsp-servers.json`.
+
+| Plugin | Server command | Runtime / version |
+| --- | --- | --- |
+| `clangd-lsp` | `clangd --background-index` | clangd 14.0.6 (Debian LLVM 14) |
+| `csharp-lsp` | `csharp-ls` | csharp-ls 0.28.0 on .NET SDK 10.0.404 |
+| `gopls-lsp` | `gopls` | gopls v0.24.0 (Go 1.27.4) |
+| `jdtls-lsp` | `jdtls` | Eclipse JDT.LS 1.60.0 on Temurin JDK 21.0.13.1+2 |
+| `kotlin-lsp` | `kotlin-lsp --stdio` | JetBrains Kotlin LSP 271.3588.0 |
+| `liquid-lsp` | `shopify theme language-server` | Shopify CLI 5.2.3 (external server) |
+| `lua-lsp` | `lua-language-server` | LuaLS 3.19.2 (Lua 5.4 present) |
+| `php-lsp` | `intelephense --stdio` | Intelephense 1.18.5 (PHP 8.2) |
+| `pyright-lsp` | `pyright-langserver --stdio` | Pyright 1.1.414 (Python 3.14.10) |
+| `ruby-lsp` | `ruby-lsp` | ruby-lsp 0.26.11 (Ruby 3.1) |
+| `rust-analyzer-lsp` | `rust-analyzer` | rust-analyzer from Rust 1.100.1 |
+| `swift-lsp` | `sourcekit-lsp` | Swift 6.4.3 for Debian 12 |
+| `typescript-lsp` | `typescript-language-server --stdio` | typescript-language-server 6.1.0 (TypeScript 5.9.3 tsserver; global `tsc` 7.0.2) |
+
+csharp-ls is pinned to 0.28.0 because 0.29.0 requires the .NET 11 SDK while the
+image ships .NET 10.0.404. Eclipse JDT.LS is pinned to 1.60.0, the newest
+release whose OSGi bundles require at most JavaSE-21; JDT.LS 1.62.0 and later
+require JavaSE-25, so the image installs Temurin JDK 21 (Debian ships only
+OpenJDK 17). The PRD's global TypeScript 7.0.2 is the native compiler and ships
+no `tsserver.js`, so `typescript-language-server` gets a nested legacy
+TypeScript 5.9.3 while `tsc` remains 7.0.2.
+
+The complete runtime set measures 19,528,146,063 bytes (18.19 GiB) uncompressed.
+Because that exceeds the old 12 GiB target, the release gate budget is now
+20 GiB (raised explicitly in #15) rather than dropping an LSP from the catalog.
 
 The C/C++ toolchain includes `gcc`/`g++` (`build-essential`), `clang`/`LLD`/`LLVM 14`,
 CMake, Ninja, gdb, make, `pkg-config`, autotools, and `libpq-dev` for native PostgreSQL

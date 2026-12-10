@@ -157,6 +157,36 @@ ARG UV_VERSION=0.13.13
 ARG TYPESCRIPT_VERSION=7.0.2
 ARG TSX_VERSION=4.23.15
 
+# --- Pinned LSP server runtimes (scripts/install-lsp-servers.sh) -------------
+# JDK 21 (Temurin) matches Eclipse JDT.LS 1.60.0, the newest release whose OSGi
+# bundles require at most JavaSE-21. JDT.LS 1.62.0+ require JavaSE-25 (verified
+# from org.eclipse.core.filesystem's Bundle-RequiredExecutionEnvironment).
+# Debian 12 ships only OpenJDK 17, so the pinned, checksum-verified Temurin
+# tarball is used.
+ARG JDK_VERSION=21.0.13.1+2
+ARG JDK_SHA256=bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e
+ARG JDTLS_VERSION=1.60.0
+ARG JDTLS_TIMESTAMP=202606262232
+ARG JDTLS_SHA256=e94c303d8198f977930803582738771fd18c52c5492878410bf222b1aa81ef1d
+ARG KOTLIN_LSP_VERSION=271.3588.0
+ARG KOTLIN_LSP_SHA256=0232cf959ff59e138c7ce2e8665018ca4622cad1088d63aa727e5b4f6ce73717
+ARG LUALSP_VERSION=3.19.2
+ARG LUALSP_SHA256=93ad326b10f6c00911dd8c450fa098332dbd8f9f45d1052f5636a2d54479b947
+ARG SWIFT_VERSION=6.4.3
+ARG SWIFT_SHA256=fba513decc40ea792a30716e09da5ca531343e4b29768d37cb33406efb5ee6fb
+# csharp-ls 0.28.0 targets net10.0; 0.29.0 requires the .NET 11 SDK.
+ARG CSHARP_LS_VERSION=0.28.0
+ARG GOPLS_VERSION=v0.24.0
+ARG INTELEPHENSE_VERSION=1.18.5
+ARG PYRIGHT_VERSION=1.1.414
+ARG RUBY_LSP_VERSION=0.26.11
+ARG BUNDLER_VERSION=2.4.22
+ARG TYPESCRIPT_LANGUAGE_SERVER_VERSION=6.1.0
+# Legacy TypeScript only for tsserver: the global TypeScript 7.0.2 is the native
+# compiler and does not ship lib/tsserver.js.
+ARG TYPESCRIPT_LSP_VERSION=5.9.3
+ARG SHOPIFY_CLI_VERSION=5.2.3
+
 # --- Pinned developer CLI, browser, and package versions ----------------------
 ARG CHROMIUM_DEBIAN_VERSION=156.0.8078.129-1~deb12u1
 ARG CHROMIUM_PACKAGE_SHA256=8c973a18ae01920bc33dc20fdb73e27d027a7b1ad75eaa7227c615ea0718d535
@@ -196,6 +226,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     CHROMIUM_FLAGS="--no-sandbox --disable-gpu --disable-dev-shm-usage" \
     CHROME_PATH=/usr/bin/chromium \
     PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium \
+    JAVA_HOME=/opt/java \
     HOLYCLAUDER_DOWNLOAD_CACHE=/var/cache/holyclauder/downloads \
     HOLYCLAUDER_DOWNLOAD_JOBS=${HOLYCLAUDER_DOWNLOAD_JOBS} \
     HOLYCLAUDER_NPM_CACHE=/var/cache/holyclauder/npm \
@@ -297,6 +328,63 @@ RUN --mount=type=cache,target=/var/cache/holyclauder,sharing=locked \
     --mount=type=cache,id=holyclauder-apt-runtime,target=/var/cache/apt,sharing=locked \
     bash /tmp/install-developer-tools.sh \
     && rm -f /tmp/install-developer-tools.sh
+
+# LSP server runtimes (#15): every command declared by the 13 code-intelligence
+# plugins in the baked catalog. The script installs clangd, Temurin JDK 21,
+# Eclipse JDT.LS, Kotlin LSP, LuaLS, Swift 6 + SourceKit-LSP, csharp-ls 0.28.0,
+# gopls, intelephense, pyright, ruby-lsp, and typescript-language-server, and
+# records versions in /usr/local/share/holyclauder/lsp-servers.json. Every
+# downloaded archive is pinned and SHA-256 verified; downloads run four at a time.
+COPY scripts/install-lsp-servers.sh /tmp/install-lsp-servers.sh
+RUN --mount=type=cache,target=/var/cache/holyclauder,sharing=locked \
+    --mount=type=cache,id=holyclauder-apt-runtime,target=/var/cache/apt,sharing=locked \
+    env \
+      JDK_VERSION="${JDK_VERSION}" \
+      JDK_SHA256="${JDK_SHA256}" \
+      JDTLS_VERSION="${JDTLS_VERSION}" \
+      JDTLS_TIMESTAMP="${JDTLS_TIMESTAMP}" \
+      JDTLS_SHA256="${JDTLS_SHA256}" \
+      KOTLIN_LSP_VERSION="${KOTLIN_LSP_VERSION}" \
+      KOTLIN_LSP_SHA256="${KOTLIN_LSP_SHA256}" \
+      LUALSP_VERSION="${LUALSP_VERSION}" \
+      LUALSP_SHA256="${LUALSP_SHA256}" \
+      SWIFT_VERSION="${SWIFT_VERSION}" \
+      SWIFT_SHA256="${SWIFT_SHA256}" \
+      CSHARP_LS_VERSION="${CSHARP_LS_VERSION}" \
+      GOPLS_VERSION="${GOPLS_VERSION}" \
+      INTELEPHENSE_VERSION="${INTELEPHENSE_VERSION}" \
+      PYRIGHT_VERSION="${PYRIGHT_VERSION}" \
+      RUBY_LSP_VERSION="${RUBY_LSP_VERSION}" \
+      BUNDLER_VERSION="${BUNDLER_VERSION}" \
+      TYPESCRIPT_LANGUAGE_SERVER_VERSION="${TYPESCRIPT_LANGUAGE_SERVER_VERSION}" \
+      TYPESCRIPT_LSP_VERSION="${TYPESCRIPT_LSP_VERSION}" \
+      SHOPIFY_CLI_VERSION="${SHOPIFY_CLI_VERSION}" \
+      RUST_VERSION="${RUST_VERSION}" \
+      HOLYCLAUDER_DOWNLOAD_JOBS="${HOLYCLAUDER_DOWNLOAD_JOBS}" \
+    bash /tmp/install-lsp-servers.sh \
+    && rm -f /tmp/install-lsp-servers.sh
+
+# Assert every LSP server command resolves for the non-root dev user in both
+# non-login (s6/`docker exec`) and login (ttyd `bash -l`) environments, that the
+# pinned critical versions are in place, and that the version record exists.
+RUN set -eux; \
+    lsp_commands='clangd csharp-ls gopls jdtls kotlin-lsp lua-language-server intelephense pyright-langserver ruby-lsp rust-analyzer sourcekit-lsp typescript-language-server shopify'; \
+    runuser -u dev -- env HOME=/home/dev bash -c "for cmd in ${lsp_commands}; do command -v \"\$cmd\" >/dev/null || { echo \"missing \$cmd (non-login)\" >&2; exit 1; }; done"; \
+    runuser -u dev -- env HOME=/home/dev bash -lc "for cmd in ${lsp_commands}; do command -v \"\$cmd\" >/dev/null || { echo \"missing \$cmd (login)\" >&2; exit 1; }; done"; \
+    jq -e '.server_count == 13 and (.servers | length) == 13' \
+      /usr/local/share/holyclauder/lsp-servers.json >/dev/null; \
+    jq -r '.servers | to_entries[] | "\(.key)\t\(.value.version)"' \
+      /usr/local/share/holyclauder/lsp-servers.json; \
+    csharp_version="$(DOTNET_CLI_HOME=/tmp/dotnet-cli-home csharp-ls --version 2>/dev/null || true)"; \
+    case "${csharp_version}" in \
+      *0.28.0*) ;; \
+      *) echo "[build] ERROR: csharp-ls is '${csharp_version}', expected 0.28.0" >&2; exit 1 ;; \
+    esac; \
+    test "$(dotnet --version)" = "10.0.404"; \
+    java_major="$(java -version 2>&1 | sed -n 's/.*version "\([0-9]*\).*/\1/p' | head -n 1)"; \
+    test "${java_major}" = "21"; \
+    swift --version | grep -F 'Swift version 6.4.3'; \
+    rm -rf /tmp/dotnet-cli-home
 
 # Assert the developer tooling is visible to the non-root dev user in both
 # non-login (s6/`docker exec`) and login (ttyd `bash -l`) environments.
