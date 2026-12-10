@@ -41,8 +41,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "nav.upload": "Upload",
         "nav.uploadTitle": "Attach image or file",
         "upload.dropTitle": "Drop files to upload",
-        "upload.dropHintAgy": (
-            "Images & videos attach inline; other files insert as @path"
+        "upload.dropHintClaude": (
+            "Files save to /workspace/.uploads/ and insert as @path in Claude"
         ),
         "upload.dropHintShell": (
             "Files save to /workspace/.uploads/ and paste into shell"
@@ -93,7 +93,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "checklist.claudeTitle": "Claude Code (claude) — Sign in to start coding",
         "checklist.claudeHint": (
-            "Open /claude, choose Google OAuth, open the sign-in link, and paste the code."
+            "Open /claude to sign in with Claude Code, or configure an Anthropic API token."
         ),
         "checklist.claudeAction": "Open /claude",
         "checklist.gitTitle": "Git Identity & Shell — Optional personal commit author",
@@ -107,43 +107,19 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "checklist.dbAction": "Open /database",
         "checklist.item.claude.name": "Claude Code (claude)",
-        "checklist.item.claude.okOauth": "Signed in via Google OAuth.",
-        "checklist.item.claude.okApiKey": "Authenticated via Anthropic API token.",
-        "checklist.item.claude.okAdc": (
-            "Authenticated via Application Default Credentials (ADC)."
-        ),
+        "checklist.item.claude.okOauth": "Claude Code OAuth token is configured.",
+        "checklist.item.claude.okApiKey": "Anthropic API token is configured.",
         "checklist.item.claude.missing": (
-            "Not signed in yet. Open /claude, choose Google OAuth, open the sign-in link "
-            "in your browser, and paste the authorization code back into the terminal."
+            "Not configured yet. Open /claude to sign in with Claude Code, or set "
+            "ANTHROPIC_AUTH_TOKEN or ANTHROPIC_API_KEY."
         ),
-        "checklist.item.claude.corruptedRace": (
-            'OAuth token was corrupted ({"token": null} race). Do not start a second '
-            "claude process. Remove the broken token in /shell, then reopen /claude to sign in again."
+        "checklist.item.claude.placeholder": (
+            "The configured Claude credential is still a placeholder. Replace it with a real "
+            "Anthropic token, or sign in again at /claude."
         ),
-        "checklist.item.claude.corrupted": (
-            "OAuth token file is unreadable or invalid. Remove the broken file in /shell, "
-            "then reopen /claude to sign in again."
-        ),
-        "checklist.item.claude.expired": (
-            "Short-lived access token expired with no refresh token. Open /claude to sign in again."
-        ),
-        "checklist.item.claude.missingClaudeKey": (
-            'settings.json sets modelProvider: "claude", but ANTHROPIC_AUTH_TOKEN is unset. '
-            "Add ANTHROPIC_AUTH_TOKEN to your environment or switch settings.json back to OAuth."
-        ),
-        "checklist.item.claude.ignoredClaudeKey": (
-            "ANTHROPIC_AUTH_TOKEN is set, but ~/.claude/claude-cli/settings.json does not set "
-            '"modelProvider": "claude". Add that setting for API key mode, or sign in via Google OAuth in /claude.'
-        ),
-        "checklist.item.claude.adcMissing": (
-            "CLAUDE_ADC_AUTH=true is enabled, but ADC credentials are missing or invalid. "
-            "Provide a valid JSON file at GOOGLE_APPLICATION_CREDENTIALS or ~/.config/gcloud/application_default_credentials.json."
-        ),
-        "checklist.item.claude.permWarn": (
-            "Advisory: token permissions are too open — run chmod 600 ~/.claude/claude-cli/claude-oauth-token."
-        ),
-        "checklist.item.claude.mismatchWarn": (
-            'Advisory: ANTHROPIC_AUTH_TOKEN is ignored unless settings.json sets "modelProvider": "claude".'
+        "checklist.item.claude.unreadable": (
+            "Claude credential settings are unreadable. Check ~/.claude/settings.json or "
+            "~/.claude/.credentials.json in /shell, then reopen /claude."
         ),
         "checklist.item.postgres.name": "Companion PostgreSQL",
         "checklist.item.postgres.ok": (
@@ -221,7 +197,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "Ask claude to start a dev server or Docker app. Active web ports will appear "
             "here with one-click Preview and Studio links."
         ),
-        "apps.startAgy": "Start Coding (/claude)",
+        "apps.startClaude": "Start Coding (/claude)",
         "apps.emptyAction": "Open Studio",
         "apps.studio": "Studio",
         "apps.preview": "Preview",
@@ -452,8 +428,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "nav.upload": "แนบไฟล์",
         "nav.uploadTitle": "แนบรูปภาพหรือไฟล์",
         "upload.dropTitle": "วางไฟล์เพื่ออัปโหลด",
-        "upload.dropHintAgy": (
-            "รูปและวิดีโอจะแนบอัตโนมัติ ไฟล์อื่นจะแทรกเป็น @path"
+        "upload.dropHintClaude": (
+            "ไฟล์จะถูกบันทึกที่ /workspace/.uploads/ และแทรกเป็น @path ใน Claude"
         ),
         "upload.dropHintShell": (
             "บันทึกไฟล์ที่ /workspace/.uploads/ และวางพาธลงเทอร์มินัล"
@@ -504,7 +480,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "checklist.claudeTitle": "Claude Code (claude) — ล็อกอินเพื่อเริ่มเขียนโค้ด",
         "checklist.claudeHint": (
-            "เปิด /claude เลือก Google OAuth เปิดลิงก์ล็อกอิน แล้วนำโค้ดกลับมาวาง"
+            "เปิด /claude เพื่อล็อกอินด้วย Claude Code หรือตั้งค่า Anthropic API token"
         ),
         "checklist.claudeAction": "เปิด /claude",
         "checklist.gitTitle": "ชื่อผู้ใช้ Git และเทอร์มินัล — ตั้งชื่อผู้บันทึกโค้ดได้ตามต้องการ",
@@ -518,43 +494,19 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "checklist.dbAction": "เปิด /database",
         "checklist.item.claude.name": "Claude Code (claude)",
-        "checklist.item.claude.okOauth": "ล็อกอินผ่าน Google OAuth เรียบร้อยแล้ว",
-        "checklist.item.claude.okApiKey": "ยืนยันตัวตนด้วย Anthropic API token เรียบร้อยแล้ว",
-        "checklist.item.claude.okAdc": (
-            "ยืนยันตัวตนด้วย Application Default Credentials (ADC) เรียบร้อยแล้ว"
-        ),
+        "checklist.item.claude.okOauth": "ตั้งค่าโทเคน OAuth ของ Claude Code แล้ว",
+        "checklist.item.claude.okApiKey": "ตั้งค่า Anthropic API token แล้ว",
         "checklist.item.claude.missing": (
-            "ยังไม่ได้ล็อกอิน เปิด /claude เลือก Google OAuth เปิดลิงก์ล็อกอินในเบราว์เซอร์ "
-            "แล้วนำรหัสยืนยันกลับมาวางในเทอร์มินัล"
+            "ยังไม่ได้ตั้งค่า เปิด /claude เพื่อล็อกอินด้วย Claude Code "
+            "หรือตั้งค่า ANTHROPIC_AUTH_TOKEN หรือ ANTHROPIC_API_KEY"
         ),
-        "checklist.item.claude.corruptedRace": (
-            'โทเคน OAuth เสียหาย ({"token": null} จากการรันซ้อน) ห้ามเปิด claude ซ้อน '
-            "ให้ลบไฟล์โทเคนที่เสียใน /shell แล้วกลับไปล็อกอินใหม่ที่ /claude"
+        "checklist.item.claude.placeholder": (
+            "ข้อมูลรับรอง Claude ที่ตั้งค่าไว้ยังเป็นค่าตัวอย่าง กรุณาเปลี่ยนเป็นโทเคน Anthropic จริง "
+            "หรือล็อกอินใหม่ที่ /claude"
         ),
-        "checklist.item.claude.corrupted": (
-            "ไฟล์โทเคน OAuth อ่านไม่ได้หรือไม่ถูกต้อง ลบไฟล์ที่เสียใน /shell "
-            "แล้วกลับไปล็อกอินใหม่ที่ /claude"
-        ),
-        "checklist.item.claude.expired": (
-            "โทเคนหมดอายุและไม่มี refresh token กรุณาเปิด /claude เพื่อล็อกอินใหม่อีกครั้ง"
-        ),
-        "checklist.item.claude.missingClaudeKey": (
-            'settings.json ตั้งค่า modelProvider: "claude" แต่ยังไม่ได้ตั้ง ANTHROPIC_AUTH_TOKEN '
-            "กรุณาเพิ่ม ANTHROPIC_AUTH_TOKEN หรือเปลี่ยน settings.json กลับไปใช้ OAuth"
-        ),
-        "checklist.item.claude.ignoredClaudeKey": (
-            "มีการตั้งค่า ANTHROPIC_AUTH_TOKEN แต่ ~/.claude/claude-cli/settings.json ยังไม่ได้ตั้ง "
-            '"modelProvider": "claude" เพิ่มค่าดังกล่าวเพื่อใช้ API key หรือล็อกอิน Google OAuth ที่ /claude'
-        ),
-        "checklist.item.claude.adcMissing": (
-            "เปิดใช้งาน CLAUDE_ADC_AUTH=true แล้ว แต่ไม่พบไฟล์ข้อมูลรับรอง ADC ที่ถูกต้อง "
-            "กรุณาเตรียมไฟล์ JSON ที่ GOOGLE_APPLICATION_CREDENTIALS หรือ ~/.config/gcloud/application_default_credentials.json"
-        ),
-        "checklist.item.claude.permWarn": (
-            "คำแนะนำ: สิทธิ์ไฟล์โทเคนเปิดกว้างเกินไป ควรรัน chmod 600 ~/.claude/claude-cli/claude-oauth-token"
-        ),
-        "checklist.item.claude.mismatchWarn": (
-            'คำแนะนำ: ระบบจะไม่ใช้ ANTHROPIC_AUTH_TOKEN จนกว่า settings.json จะตั้ง "modelProvider": "claude"'
+        "checklist.item.claude.unreadable": (
+            "อ่านไฟล์ตั้งค่าข้อมูลรับรอง Claude ไม่ได้ ตรวจสอบ ~/.claude/settings.json "
+            "หรือ ~/.claude/.credentials.json ใน /shell แล้วเปิด /claude ใหม่"
         ),
         "checklist.item.postgres.name": "ฐานข้อมูล PostgreSQL",
         "checklist.item.postgres.ok": (
@@ -631,7 +583,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "apps.emptyBody": (
             "สั่งให้ claude รัน dev server หรือแอป Docker แล้วลิงก์ดูตัวอย่างสดและสตูดิโอจะแสดงที่นี่"
         ),
-        "apps.startAgy": "เริ่มคุยกับ AI (/claude)",
+        "apps.startClaude": "เริ่มเขียนโค้ด (/claude)",
         "apps.emptyAction": "เปิดสตูดิโอ",
         "apps.studio": "สตูดิโอ",
         "apps.preview": "ดูตัวอย่าง",
@@ -861,8 +813,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "nav.upload": "上传",
         "nav.uploadTitle": "附加图片或文件",
         "upload.dropTitle": "拖放文件以上传",
-        "upload.dropHintAgy": (
-            "图片和视频会内嵌附加；其他文件会以 @path 形式插入"
+        "upload.dropHintClaude": (
+            "文件保存到 /workspace/.uploads/ 并以 @path 插入 Claude"
         ),
         "upload.dropHintShell": (
             "文件保存到 /workspace/.uploads/ 并粘贴到终端"
@@ -909,7 +861,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "checklist.loadError": "无法加载 /api/status。请点击“重新检查”重试。",
         "checklist.claudeTitle": "Claude Code (claude) — 登录后开始编程",
         "checklist.claudeHint": (
-            "打开 /claude，选择 Google OAuth，打开登录链接，然后粘贴授权码。"
+            "打开 /claude 使用 Claude Code 登录，或配置 Anthropic API token。"
         ),
         "checklist.claudeAction": "打开 /claude",
         "checklist.gitTitle": "Git 身份与终端 — 可选的个人提交作者",
@@ -923,47 +875,19 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "checklist.dbAction": "打开 /database",
         "checklist.item.claude.name": "Claude Code (claude)",
-        "checklist.item.claude.okOauth": "已通过 Google OAuth 登录。",
-        "checklist.item.claude.okApiKey": "已通过 Claude API 密钥完成身份验证。",
-        "checklist.item.claude.okAdc": (
-            "已通过应用默认凭据 (ADC) 完成身份验证。"
-        ),
+        "checklist.item.claude.okOauth": "已配置 Claude Code OAuth 令牌。",
+        "checklist.item.claude.okApiKey": "已配置 Anthropic API token。",
         "checklist.item.claude.missing": (
-            "尚未登录。打开 /claude，选择 Google OAuth，在浏览器中打开登录链接，"
-            "然后将授权码粘贴回终端。"
+            "尚未配置。打开 /claude 使用 Claude Code 登录，或设置 "
+            "ANTHROPIC_AUTH_TOKEN 或 ANTHROPIC_API_KEY。"
         ),
-        "checklist.item.claude.corruptedRace": (
-            'OAuth 令牌已损坏（{"token": null} 竞态）。请勿启动第二个 claude 进程。'
-            "请在 /shell 中删除损坏的令牌，然后重新打开 /claude 再次登录。"
+        "checklist.item.claude.placeholder": (
+            "已配置的 Claude 凭据仍是占位值。请替换为真实的 Anthropic 令牌，"
+            "或在 /claude 重新登录。"
         ),
-        "checklist.item.claude.corrupted": (
-            "OAuth 令牌文件不可读或无效。请在 /shell 中删除损坏的文件，"
-            "然后重新打开 /claude 再次登录。"
-        ),
-        "checklist.item.claude.expired": (
-            "短期访问令牌已过期且没有刷新令牌。请打开 /claude 重新登录。"
-        ),
-        "checklist.item.claude.missingClaudeKey": (
-            'settings.json 设置了 modelProvider: "claude"，但未设置 ANTHROPIC_AUTH_TOKEN。'
-            "请将 ANTHROPIC_AUTH_TOKEN 添加到环境变量，或将 settings.json 切回 OAuth。"
-        ),
-        "checklist.item.claude.ignoredClaudeKey": (
-            "已设置 ANTHROPIC_AUTH_TOKEN，但 ~/.claude/claude-cli/settings.json 未设置 "
-            '"modelProvider": "claude"。请添加该设置以使用 API 密钥模式，'
-            "或在 /claude 中通过 Google OAuth 登录。"
-        ),
-        "checklist.item.claude.adcMissing": (
-            "已启用 CLAUDE_ADC_AUTH=true，但 ADC 凭据缺失或无效。请在 "
-            "GOOGLE_APPLICATION_CREDENTIALS 或 "
-            "~/.config/gcloud/application_default_credentials.json 提供有效的 JSON 文件。"
-        ),
-        "checklist.item.claude.permWarn": (
-            "提示：令牌权限过于开放 — 请运行 chmod 600 "
-            "~/.claude/claude-cli/claude-oauth-token。"
-        ),
-        "checklist.item.claude.mismatchWarn": (
-            '提示：除非 settings.json 设置 "modelProvider": "claude"，'
-            "否则 ANTHROPIC_AUTH_TOKEN 会被忽略。"
+        "checklist.item.claude.unreadable": (
+            "无法读取 Claude 凭据设置。请在 /shell 中检查 ~/.claude/settings.json "
+            "或 ~/.claude/.credentials.json，然后重新打开 /claude。"
         ),
         "checklist.item.postgres.name": "配套 PostgreSQL",
         "checklist.item.postgres.ok": (
@@ -1043,7 +967,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
             "让 claude 启动开发服务器或 Docker 应用。活跃的 Web 端口会出现在这里，"
             "并提供一键预览和工作室链接。"
         ),
-        "apps.startAgy": "开始编程 (/claude)",
+        "apps.startClaude": "开始编程 (/claude)",
         "apps.emptyAction": "打开工作室",
         "apps.studio": "工作室",
         "apps.preview": "预览",

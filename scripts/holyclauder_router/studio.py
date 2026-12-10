@@ -187,7 +187,7 @@ def _studio_script() -> str:
         '  var agentPane = document.getElementById("hc-studio-agent-pane");\n'
         '  var previewPane = document.getElementById("hc-studio-preview-pane");\n'
         '  var splitterEl = document.getElementById("hc-studio-splitter");\n'
-        '  var agyFrame = document.getElementById("hc-studio-claude-frame");\n'
+        '  var claudeFrame = document.getElementById("hc-studio-claude-frame");\n'
         '  var previewFrame = document.getElementById("hc-studio-preview-frame");\n'
         '  var frameWrap = document.getElementById("hc-studio-frame-wrap");\n'
         '  var emptyEl = document.getElementById("hc-studio-empty");\n'
@@ -303,28 +303,28 @@ def _studio_script() -> str:
         '    return norm === "/" ? base : base + norm;\n'
         "  }\n"
         "\n"
-        "  function refitAgyFrame() {\n"
+        "  function refitClaudeFrame() {\n"
         "    try {\n"
-        "      if (!agyFrame || !agyFrame.contentWindow) return;\n"
-        '      if (typeof agyFrame.contentWindow.dispatchEvent === "function" && typeof Event === "function") {\n'
-        '        agyFrame.contentWindow.dispatchEvent(new Event("resize"));\n'
+        "      if (!claudeFrame || !claudeFrame.contentWindow) return;\n"
+        '      if (typeof claudeFrame.contentWindow.dispatchEvent === "function" && typeof Event === "function") {\n'
+        '        claudeFrame.contentWindow.dispatchEvent(new Event("resize"));\n'
         "      }\n"
-        '      if (agyFrame.contentWindow.term && typeof agyFrame.contentWindow.term.fit === "function") {\n'
-        "        agyFrame.contentWindow.term.fit();\n"
+        '      if (claudeFrame.contentWindow.term && typeof claudeFrame.contentWindow.term.fit === "function") {\n'
+        "        claudeFrame.contentWindow.term.fit();\n"
         "      }\n"
         "    } catch (e) {}\n"
         "  }\n"
         "\n"
-        "  function syncAgyFrameLang(lang) {\n"
+        "  function syncClaudeFrameLang(lang) {\n"
         "    try {\n"
         "      if (\n"
-        "        agyFrame &&\n"
-        "        agyFrame.contentWindow &&\n"
-        "        agyFrame.contentWindow.HolyClauderI18n &&\n"
-        '        typeof agyFrame.contentWindow.HolyClauderI18n.setLang === "function" &&\n'
-        "        agyFrame.contentWindow.HolyClauderI18n.getLang() !== lang\n"
+        "        claudeFrame &&\n"
+        "        claudeFrame.contentWindow &&\n"
+        "        claudeFrame.contentWindow.HolyClauderI18n &&\n"
+        '        typeof claudeFrame.contentWindow.HolyClauderI18n.setLang === "function" &&\n'
+        "        claudeFrame.contentWindow.HolyClauderI18n.getLang() !== lang\n"
         "      ) {\n"
-        "        agyFrame.contentWindow.HolyClauderI18n.setLang(lang, true);\n"
+        "        claudeFrame.contentWindow.HolyClauderI18n.setLang(lang, true);\n"
         "      }\n"
         "    } catch (e) {}\n"
         "  }\n"
@@ -386,7 +386,7 @@ def _studio_script() -> str:
         '      tabPreviewBtn.setAttribute("aria-selected", isPreview ? "true" : "false");\n'
         "    }\n"
         "    syncPaneAria();\n"
-        '    if (mobileTab === "agent") refitAgyFrame();\n'
+        '    if (mobileTab === "agent") refitClaudeFrame();\n'
         "  }\n"
         "\n"
         "  function setViewportMode(nextMode) {\n"
@@ -658,7 +658,7 @@ def _studio_script() -> str:
         "    dragMode = null;\n"
         '    workspaceEl.classList.remove("is-resizing");\n'
         "    applySplitRatio(splitRatio, true);\n"
-        "    refitAgyFrame();\n"
+        "    refitClaudeFrame();\n"
         "  }\n"
         "\n"
         "  if (splitterEl) {\n"
@@ -666,7 +666,7 @@ def _studio_script() -> str:
         '    splitterEl.addEventListener("mousedown", function (ev) { startDrag("mouse", ev); });\n'
         '    splitterEl.addEventListener("dblclick", function () {\n'
         "      applySplitRatio(DEFAULT_RATIO, true);\n"
-        "      refitAgyFrame();\n"
+        "      refitClaudeFrame();\n"
         "    });\n"
         '    splitterEl.addEventListener("keydown", function (ev) {\n'
         "      if (!ev) return;\n"
@@ -674,23 +674,23 @@ def _studio_script() -> str:
         '      if (ev.key === "ArrowLeft") {\n'
         '        if (typeof ev.preventDefault === "function") ev.preventDefault();\n'
         "        applySplitRatio(splitRatio - step, true);\n"
-        "        refitAgyFrame();\n"
+        "        refitClaudeFrame();\n"
         '      } else if (ev.key === "ArrowRight") {\n'
         '        if (typeof ev.preventDefault === "function") ev.preventDefault();\n'
         "        applySplitRatio(splitRatio + step, true);\n"
-        "        refitAgyFrame();\n"
+        "        refitClaudeFrame();\n"
         '      } else if (ev.key === "Home") {\n'
         '        if (typeof ev.preventDefault === "function") ev.preventDefault();\n'
         "        applySplitRatio(MIN_RATIO, true);\n"
-        "        refitAgyFrame();\n"
+        "        refitClaudeFrame();\n"
         '      } else if (ev.key === "End") {\n'
         '        if (typeof ev.preventDefault === "function") ev.preventDefault();\n'
         "        applySplitRatio(MAX_RATIO, true);\n"
-        "        refitAgyFrame();\n"
+        "        refitClaudeFrame();\n"
         '      } else if (ev.key === "Enter") {\n'
         '        if (typeof ev.preventDefault === "function") ev.preventDefault();\n'
         "        applySplitRatio(DEFAULT_RATIO, true);\n"
-        "        refitAgyFrame();\n"
+        "        refitClaudeFrame();\n"
         "      }\n"
         "    });\n"
         "  }\n"
@@ -777,12 +777,12 @@ def _studio_script() -> str:
         "      } catch (e) {}\n"
         "    });\n"
         "  }\n"
-        "  if (agyFrame) {\n"
-        '    agyFrame.addEventListener("load", function () {\n'
+        "  if (claudeFrame) {\n"
+        '    claudeFrame.addEventListener("load", function () {\n'
         '      if (window.HolyClauderI18n && typeof window.HolyClauderI18n.getLang === "function") {\n'
-        "        syncAgyFrameLang(window.HolyClauderI18n.getLang());\n"
+        "        syncClaudeFrameLang(window.HolyClauderI18n.getLang());\n"
         "      }\n"
-        "      refitAgyFrame();\n"
+        "      refitClaudeFrame();\n"
         "    });\n"
         "  }\n"
         '  if (window.HolyClauderI18n && typeof window.HolyClauderI18n.subscribe === "function") {\n'
@@ -790,7 +790,7 @@ def _studio_script() -> str:
         "      renderRefreshButton();\n"
         "      renderAppSelect();\n"
         "      updateToolbarLinksAndStage(false);\n"
-        "      syncAgyFrameLang(lang);\n"
+        "      syncClaudeFrameLang(lang);\n"
         "    });\n"
         "  }\n"
         "\n"

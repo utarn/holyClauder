@@ -29,6 +29,7 @@ from holyclauder_router.dashboard import (  # noqa: E402
     DASHBOARD_MARKER,
     render_dashboard_html,
 )
+from holyclauder_router.studio import render_studio_html  # noqa: E402
 from holyclauder_router.i18n import (  # noqa: E402
     KEYBOARD_LANG_STORAGE_KEY,
     THEME_PREFERENCES,
@@ -161,7 +162,50 @@ class TestDashboardAndChromeRendering(unittest.TestCase):
         self.assertIn("html[data-hc-theme='light']", html)
         self.assertIn('<option value="zh"', html)
 
-    def test_terminal_rewriter_injects_bar_on_shell_and_agy_but_not_database(
+    def test_router_ui_copy_is_claude_native_in_en_th_zh(self) -> None:
+        forbidden = re.compile(
+            r"antigravity|gemini|google oauth|application default credentials|"
+            r"\bADC\b|GOOGLE_APPLICATION_CREDENTIALS|CLAUDE_ADC_AUTH|modelProvider|/agy\b",
+            re.IGNORECASE,
+        )
+        obsolete_keys = {
+            "apps.startAgy",
+            "upload.dropHintAgy",
+            "checklist.item.claude.okAdc",
+            "checklist.item.claude.corruptedRace",
+            "checklist.item.claude.adcMissing",
+            "checklist.item.claude.missingClaudeKey",
+            "checklist.item.claude.ignoredClaudeKey",
+            "checklist.item.claude.mismatchWarn",
+        }
+        for lang, catalog in UI_STRINGS.items():
+            for key, value in catalog.items():
+                self.assertNotRegex(value, forbidden, f"{lang}:{key}")
+            self.assertFalse(obsolete_keys & set(catalog), lang)
+            for key in (
+                "checklist.item.claude.name",
+                "checklist.item.claude.okOauth",
+                "checklist.item.claude.okApiKey",
+                "checklist.item.claude.missing",
+                "checklist.item.claude.placeholder",
+                "checklist.item.claude.unreadable",
+                "apps.startClaude",
+                "upload.dropHintClaude",
+            ):
+                self.assertIn(key, catalog, f"{lang} missing {key}")
+
+        sample = b"<html><head><title>ttyd</title></head><body><div id='terminal-container'></div></body></html>"
+        rendered = render_dashboard_html() + render_studio_html()
+        for target in ("/claude/", "/shell/"):
+            body, _ = terminal_router_html.rewrite_response(
+                "GET", target, sample, "text/html; charset=utf-8", ""
+            )
+            rendered += body.decode("utf-8")
+        self.assertNotRegex(rendered, forbidden)
+        self.assertIn('data-i18n="apps.startClaude"', rendered)
+        self.assertIn("upload.dropHintClaude", rendered)
+
+    def test_terminal_rewriter_injects_bar_on_shell_and_claude_but_not_database(
         self,
     ) -> None:
         sample = b"<html><head><title>ttyd</title></head><body><div id='terminal-container'></div></body></html>"
@@ -199,7 +243,7 @@ class TestDashboardAndChromeRendering(unittest.TestCase):
 
 @unittest.skipUnless(HAS_AIOHTTP, "aiohttp not installed in this Python interpreter")
 class TestRouterHttpIntegration(unittest.TestCase):
-    def test_real_http_requests_across_dashboard_shell_agy_and_database(self) -> None:
+    def test_real_http_requests_across_dashboard_shell_claude_and_database(self) -> None:
         async def scenario() -> None:
             previous_pw = os.environ.get("TTYD_PASSWORD")
             os.environ["TTYD_PASSWORD"] = "test-pass"
@@ -217,7 +261,7 @@ class TestRouterHttpIntegration(unittest.TestCase):
                     os.environ["TTYD_PASSWORD"] = previous_pw
 
             shell_hits: list[str] = []
-            agy_hits: list[str] = []
+            claude_hits: list[str] = []
             pgadmin_hits: list[tuple[str, str]] = []
 
             async def shell_handler(request: web.Request) -> web.Response:
@@ -227,8 +271,8 @@ class TestRouterHttpIntegration(unittest.TestCase):
                     content_type="text/html",
                 )
 
-            async def agy_handler(request: web.Request) -> web.Response:
-                agy_hits.append(request.raw_path)
+            async def claude_handler(request: web.Request) -> web.Response:
+                claude_hits.append(request.raw_path)
                 return web.Response(
                     text="<html><head><title>claude</title></head><body><div id='terminal-container'>claude-body</div></body></html>",
                     content_type="text/html",
@@ -262,9 +306,9 @@ class TestRouterHttpIntegration(unittest.TestCase):
                 shell_app.router.add_route("*", "/{tail:.*}", shell_handler)
                 shell_url, _ = await start_server(shell_app)
 
-                agy_app = web.Application()
-                agy_app.router.add_route("*", "/{tail:.*}", agy_handler)
-                agy_url, _ = await start_server(agy_app)
+                claude_app = web.Application()
+                claude_app.router.add_route("*", "/{tail:.*}", claude_handler)
+                claude_url, _ = await start_server(claude_app)
 
                 pg_app = web.Application()
                 pg_app.router.add_route("*", "/{tail:.*}", pgadmin_handler)
@@ -273,7 +317,7 @@ class TestRouterHttpIntegration(unittest.TestCase):
                 cfg = RouterConfig(
                     password=b"test-pass",
                     shell_backend=shell_url,
-                    claude_backend=agy_url,
+                    claude_backend=claude_url,
                     pgadmin_backend=pg_url,
                 )
                 router_app = router_mod.create_app(cfg)
@@ -339,7 +383,7 @@ class TestRouterHttpIntegration(unittest.TestCase):
                         self.assertIn('data-hc-active="claude"', body)
                         self.assertIn('class="hc-kb-toggle"', body)
                         self.assertIn('class="hc-kb-lang"', body)
-                    self.assertEqual(agy_hits, ["/claude/"])
+                    self.assertEqual(claude_hits, ["/claude/"])
 
                     # 6. Authenticated /database serves pgAdmin markup untouched with X-Script-Name
                     async with client.get(

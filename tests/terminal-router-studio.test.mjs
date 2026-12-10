@@ -333,11 +333,11 @@ function mountStudio(opts = {}) {
   const storage = createMemoryStorage(opts.storage || {});
   const historyCalls = [];
   const fetchUrls = [];
-  const agyRefits = [];
-  const agyLangCalls = [];
+  const claudeRefits = [];
+  const claudeLangCalls = [];
   const previewReloads = [];
 
-  attachFrameMocks(doc, agyRefits, agyLangCalls, previewReloads);
+  attachFrameMocks(doc, claudeRefits, claudeLangCalls, previewReloads);
   doc.getElementById('hc-studio-workspace').getBoundingClientRect = () => ({
     left: 0,
     width: 1000,
@@ -349,20 +349,20 @@ function mountStudio(opts = {}) {
   const ctx = vm.createContext({ ...win, globalThis: win });
   for (const script of extractScripts(html)) vm.runInContext(script, ctx);
 
-  return { doc, win, storage, historyCalls, fetchUrls, agyRefits, agyLangCalls, previewReloads };
+  return { doc, win, storage, historyCalls, fetchUrls, claudeRefits, claudeLangCalls, previewReloads };
 }
 
-function attachFrameMocks(doc, agyRefits, agyLangCalls, previewReloads) {
-  const agyFrame = doc.getElementById('hc-studio-claude-frame');
-  let agyLang = 'en';
-  agyFrame.contentWindow = {
-    dispatchEvent: (ev) => agyRefits.push(ev.type),
-    term: { fit: () => agyRefits.push('term.fit') },
+function attachFrameMocks(doc, claudeRefits, claudeLangCalls, previewReloads) {
+  const claudeFrame = doc.getElementById('hc-studio-claude-frame');
+  let claudeLang = 'en';
+  claudeFrame.contentWindow = {
+    dispatchEvent: (ev) => claudeRefits.push(ev.type),
+    term: { fit: () => claudeRefits.push('term.fit') },
     HolyClauderI18n: {
-      getLang: () => agyLang,
+      getLang: () => claudeLang,
       setLang: (next) => {
-        agyLang = next;
-        agyLangCalls.push(next);
+        claudeLang = next;
+        claudeLangCalls.push(next);
       },
     },
   };
@@ -475,9 +475,9 @@ test('toggles Desktop and Mobile (390x844) viewport without reloading iframes', 
   await flushMicrotasks();
 
   const shell = env.doc.getElementById('hc-studio-shell');
-  const agyFrame = env.doc.getElementById('hc-studio-claude-frame');
+  const claudeFrame = env.doc.getElementById('hc-studio-claude-frame');
   const previewFrame = env.doc.getElementById('hc-studio-preview-frame');
-  const agyCountBefore = agyFrame.srcHistory.length;
+  const claudeCountBefore = claudeFrame.srcHistory.length;
   const previewCountBefore = previewFrame.srcHistory.length;
 
   env.doc.getElementById('hc-studio-vp-mobile').dispatch('click');
@@ -487,7 +487,7 @@ test('toggles Desktop and Mobile (390x844) viewport without reloading iframes', 
 
   env.doc.getElementById('hc-studio-vp-desktop').dispatch('click');
   assert.equal(shell.getAttribute('data-hc-viewport'), 'desktop');
-  assert.equal(agyFrame.srcHistory.length, agyCountBefore);
+  assert.equal(claudeFrame.srcHistory.length, claudeCountBefore);
   assert.equal(previewFrame.srcHistory.length, previewCountBefore);
 });
 
@@ -507,7 +507,7 @@ test('drags and keyboard-resizes splitter, clamps ratio, persists in localStorag
   env.win.dispatchEvent({ type: 'pointerup' });
   assert.equal(workspace.classList.contains('is-resizing'), false);
   assert.equal(env.storage.getItem('holyclauder.studio.splitRatio'), '0.62');
-  assert.ok(env.agyRefits.includes('term.fit'));
+  assert.ok(env.claudeRefits.includes('term.fit'));
 
   splitter.dispatch('keydown', { key: 'End' });
   assert.equal(splitter.getAttribute('aria-valuenow'), '80');
@@ -525,9 +525,9 @@ test('mobile <900px switches Agent and Preview tabs while keeping both iframes m
   const shell = env.doc.getElementById('hc-studio-shell');
   const agentPane = env.doc.getElementById('hc-studio-agent-pane');
   const previewPane = env.doc.getElementById('hc-studio-preview-pane');
-  const agyFrame = env.doc.getElementById('hc-studio-claude-frame');
+  const claudeFrame = env.doc.getElementById('hc-studio-claude-frame');
   const previewFrame = env.doc.getElementById('hc-studio-preview-frame');
-  const agyWrites = agyFrame.srcHistory.length;
+  const claudeWrites = claudeFrame.srcHistory.length;
   const previewWrites = previewFrame.srcHistory.length;
 
   assert.equal(shell.getAttribute('data-hc-studio-tab'), 'agent');
@@ -539,14 +539,14 @@ test('mobile <900px switches Agent and Preview tabs while keeping both iframes m
   assert.equal(shell.getAttribute('data-hc-studio-tab'), 'preview');
   assert.equal(agentPane.getAttribute('aria-hidden'), 'true');
   assert.equal(previewPane.getAttribute('aria-hidden'), 'false');
-  assert.equal(env.doc.getElementById('hc-studio-claude-frame'), agyFrame);
+  assert.equal(env.doc.getElementById('hc-studio-claude-frame'), claudeFrame);
   assert.equal(env.doc.getElementById('hc-studio-preview-frame'), previewFrame);
 
   env.doc.getElementById('hc-studio-tab-agent').dispatch('click');
   assert.equal(shell.getAttribute('data-hc-studio-tab'), 'agent');
-  assert.equal(agyFrame.srcHistory.length, agyWrites);
+  assert.equal(claudeFrame.srcHistory.length, claudeWrites);
   assert.equal(previewFrame.srcHistory.length, previewWrites);
-  assert.ok(env.agyRefits.includes('resize'));
+  assert.ok(env.claudeRefits.includes('resize'));
 });
 
 test('shows bilingual empty state, refreshes /api/apps?refresh=1, and switches EN/TH without reload', async () => {
@@ -575,7 +575,7 @@ test('shows bilingual empty state, refreshes /api/apps?refresh=1, and switches E
   assert.equal(env.doc.getElementById('hc-studio-error-banner').hidden, true);
   assert.equal(env.doc.getElementById('hc-studio-empty').hidden, true);
 
-  const agyWrites = env.doc.getElementById('hc-studio-claude-frame').srcHistory.length;
+  const claudeWrites = env.doc.getElementById('hc-studio-claude-frame').srcHistory.length;
   const previewWrites = env.doc.getElementById('hc-studio-preview-frame').srcHistory.length;
   const studioLangSelect = env.doc.querySelector('[data-hc-lang-select]');
   studioLangSelect.value = 'th';
@@ -586,7 +586,7 @@ test('shows bilingual empty state, refreshes /api/apps?refresh=1, and switches E
   assert.equal(env.doc.getElementById('hc-studio-tab-preview').querySelector('[data-i18n]').textContent, 'ดูตัวอย่าง');
   assert.equal(env.doc.getElementById('hc-studio-path-input').getAttribute('placeholder'), '/พาธ?พารามิเตอร์');
   assert.ok(env.doc.getElementById('hc-studio-app-select').children[0].textContent.includes('ในคอนเทนเนอร์'));
-  assert.deepEqual(env.agyLangCalls, ['th']);
-  assert.equal(env.doc.getElementById('hc-studio-claude-frame').srcHistory.length, agyWrites);
+  assert.deepEqual(env.claudeLangCalls, ['th']);
+  assert.equal(env.doc.getElementById('hc-studio-claude-frame').srcHistory.length, claudeWrites);
   assert.equal(env.doc.getElementById('hc-studio-preview-frame').srcHistory.length, previewWrites);
 });

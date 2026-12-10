@@ -66,6 +66,26 @@ class TestProbeClaude(unittest.TestCase):
             self.assertEqual(result["mode"], "none")
             self.assertEqual(result["detail_code"], "missing")
 
+    def test_reports_configured_placeholder_and_unreadable_without_model_call(
+        self,
+    ) -> None:
+        cases = (
+            ({"env": {"ANTHROPIC_AUTH_TOKEN": "fake-anthropic-token"}}, "ok", "configured"),
+            ({"env": {"ANTHROPIC_API_KEY": "fake-api-key"}}, "ok", "configured"),
+            ({"env": {"ANTHROPIC_AUTH_TOKEN": "[PLACEHOLDER]"}}, "unconfigured", "placeholder"),
+            ("{not json", "corrupted", "unreadable"),
+        )
+        for content, expected_status, expected_detail in cases:
+            with self.subTest(detail=expected_detail), tempfile.TemporaryDirectory() as tmp:
+                settings_path = Path(tmp) / ".claude" / "settings.json"
+                rendered = content if isinstance(content, str) else json.dumps(content)
+                _write_file(settings_path, rendered, mode=0o600)
+                with mock.patch("asyncio.create_subprocess_exec") as spawn_mock:
+                    result = asyncio.run(probe_claude(env={"HOME": tmp}, home=tmp))
+                spawn_mock.assert_not_called()
+                self.assertEqual(result["status"], expected_status)
+                self.assertEqual(result["detail_code"], expected_detail)
+
     def test_reads_anthropic_auth_token_from_settings(self) -> None:
         secret = "cpk_SUPERSECRETTOKEN123456"
         with tempfile.TemporaryDirectory() as tmp:

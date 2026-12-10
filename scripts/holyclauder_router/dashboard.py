@@ -294,45 +294,23 @@ def _dashboard_script() -> str:
         "      info.required = true;\n"
         '      if (st === "ok") {\n'
         '        info.dot = "ok";\n'
-        '        if (item.mode === "claude_api_key") info.hintKey = "checklist.item.claude.okApiKey";\n'
-        '        else if (item.mode === "adc") info.hintKey = "checklist.item.claude.okAdc";\n'
-        '        else info.hintKey = "checklist.item.claude.okOauth";\n'
+        '        if (item.mode === "oauth") info.hintKey = "checklist.item.claude.okOauth";\n'
+        '        else info.hintKey = "checklist.item.claude.okApiKey";\n'
         '        if (item.mode) info.meta = item.mode;\n'
-        '        if (item.permissions_warning === "permissions_too_open") {\n'
-        '          info.warnKey = "checklist.item.claude.permWarn";\n'
-        '          info.cmd = "chmod 600 ~/.claude/claude-cli/claude-oauth-token";\n'
-        '        } else if (item.warning_code === "claude_api_key_ignored_without_provider") {\n'
-        '          info.warnKey = "checklist.item.claude.mismatchWarn";\n'
-        "        }\n"
         '        info.actions.push({ href: "/claude", labelKey: "checklist.claudeAction", primary: false });\n'
         '      } else if (st === "corrupted") {\n'
         '        info.dot = "err";\n'
-        '        info.hintKey = dc === "token_null_race" ? "checklist.item.claude.corruptedRace" : "checklist.item.claude.corrupted";\n'
-        '        info.cmd = "rm -f ~/.claude/claude-cli/claude-oauth-token";\n'
+        '        info.hintKey = "checklist.item.claude.unreadable";\n'
         '        info.actions.push({ href: "/shell", labelKey: "checklist.gitAction", primary: false });\n'
-        '        info.actions.push({ href: "/claude", labelKey: "checklist.claudeAction", primary: true });\n'
-        '      } else if (st === "misconfigured") {\n'
-        '        info.dot = "err";\n'
-        '        if (dc === "missing_claude_api_key") info.hintKey = "checklist.item.claude.missingClaudeKey";\n'
-        '        else if (dc === "claude_api_key_ignored_without_provider") info.hintKey = "checklist.item.claude.ignoredClaudeKey";\n'
-        '        else if (dc === "adc_credentials_missing_or_invalid") info.hintKey = "checklist.item.claude.adcMissing";\n'
-        '        info.actions.push({ href: "/shell", labelKey: "checklist.gitAction", primary: false });\n'
-        '        info.actions.push({ href: "/claude", labelKey: "checklist.claudeAction", primary: true });\n'
-        '      } else if (st === "expired") {\n'
-        '        info.dot = "warn";\n'
-        '        info.hintKey = "checklist.item.claude.expired";\n'
         '        info.actions.push({ href: "/claude", labelKey: "checklist.claudeAction", primary: true });\n'
         '      } else if (st === "unconfigured") {\n'
         '        info.dot = "warn";\n'
-        '        info.hintKey = "checklist.item.claude.missing";\n'
+        '        info.hintKey = dc === "placeholder" ? "checklist.item.claude.placeholder" : "checklist.item.claude.missing";\n'
         '        info.actions.push({ href: "/claude", labelKey: "checklist.claudeAction", primary: true });\n'
         "      } else {\n"
         '        info.dot = "err";\n'
         '        info.hintKey = "checklist.item.genericError";\n'
         '        info.actions.push({ href: "/claude", labelKey: "checklist.claudeAction", primary: true });\n'
-        "      }\n"
-        '      if (!info.warnKey && item && item.warning_code === "claude_api_key_ignored_without_provider" && dc !== "claude_api_key_ignored_without_provider") {\n'
-        '        info.warnKey = "checklist.item.claude.mismatchWarn";\n'
         "      }\n"
         '    } else if (id === "postgres") {\n'
         "      info.required = true;\n"
@@ -1356,17 +1334,17 @@ def _dashboard_script() -> str:
         '    emptyBody.textContent = t("apps.emptyBody");\n'
         '    var emptyActions = document.createElement("div");\n'
         '    emptyActions.className = "hc-empty-actions";\n'
-        '    var agyLink = document.createElement("a");\n'
-        '    agyLink.className = "hc-btn primary sm";\n'
-        '    agyLink.setAttribute("href", "/claude");\n'
-        '    var agyIcon = document.createElement("span");\n'
-        '    agyIcon.setAttribute("aria-hidden", "true");\n'
-        '    agyIcon.textContent = "🤖 ";\n'
-        '    var agySpan = document.createElement("span");\n'
-        '    agySpan.setAttribute("data-i18n", "apps.startAgy");\n'
-        '    agySpan.textContent = t("apps.startAgy");\n'
-        "    agyLink.appendChild(agyIcon);\n"
-        "    agyLink.appendChild(agySpan);\n"
+        '    var claudeLink = document.createElement("a");\n'
+        '    claudeLink.className = "hc-btn primary sm";\n'
+        '    claudeLink.setAttribute("href", "/claude");\n'
+        '    var claudeIcon = document.createElement("span");\n'
+        '    claudeIcon.setAttribute("aria-hidden", "true");\n'
+        '    claudeIcon.textContent = "🤖 ";\n'
+        '    var claudeSpan = document.createElement("span");\n'
+        '    claudeSpan.setAttribute("data-i18n", "apps.startClaude");\n'
+        '    claudeSpan.textContent = t("apps.startClaude");\n'
+        "    claudeLink.appendChild(claudeIcon);\n"
+        "    claudeLink.appendChild(claudeSpan);\n"
         '    var studioLink = document.createElement("a");\n'
         '    studioLink.className = "hc-btn sm";\n'
         '    studioLink.setAttribute("href", "/studio");\n'
@@ -1378,7 +1356,7 @@ def _dashboard_script() -> str:
         '    studioSpan.textContent = t("apps.emptyAction");\n'
         "    studioLink.appendChild(studioIcon);\n"
         "    studioLink.appendChild(studioSpan);\n"
-        "    emptyActions.appendChild(agyLink);\n"
+        "    emptyActions.appendChild(claudeLink);\n"
         "    emptyActions.appendChild(studioLink);\n"
         "    emptyBox.appendChild(emptyTitle);\n"
         "    emptyBox.appendChild(emptyBody);\n"
@@ -1677,7 +1655,7 @@ def render_dashboard_html(lang: str = DEFAULT_LANG) -> str:
         f'          <div class="hc-empty-title" data-i18n="apps.emptyTitle">{t("apps.emptyTitle")}</div>\n'
         f'          <div class="hc-empty-body" data-i18n="apps.emptyBody">{t("apps.emptyBody")}</div>\n'
         '          <div class="hc-empty-actions">\n'
-        f'            <a class="hc-btn primary sm" href="/claude"><span aria-hidden="true">🤖</span> <span data-i18n="apps.startAgy">{t("apps.startAgy")}</span></a>\n'
+        f'            <a class="hc-btn primary sm" href="/claude"><span aria-hidden="true">🤖</span> <span data-i18n="apps.startClaude">{t("apps.startClaude")}</span></a>\n'
         f'            <a class="hc-btn sm" href="/studio"><span aria-hidden="true">◫</span> <span data-i18n="apps.emptyAction">{t("apps.emptyAction")}</span></a>\n'
         "          </div>\n"
         "        </div>\n"

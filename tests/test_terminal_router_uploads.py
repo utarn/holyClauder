@@ -251,7 +251,7 @@ class TestUploadUnitHelpers(unittest.TestCase):
     def test_injected_terminal_html_includes_upload_controls_and_i18n_keys(self) -> None:
         sample = b"<html><head><title>ttyd</title></head><body><div id='terminal-container'></div></body></html>"
         for target, expected_hint in (
-            ("/claude/", "upload.dropHintAgy"),
+            ("/claude/", "upload.dropHintClaude"),
             ("/shell/", "upload.dropHintShell"),
         ):
             body, _ = terminal_router_html.rewrite_response(
