@@ -317,6 +317,20 @@ for suite in "${compose_suites[@]}"; do
 done
 
 # ------------------------------------------------------------------------------
+# 6. The image contract fails closed on the managed rules file's mode *and*
+#    owner. A root-owned COPY at mode 0644 is the intended state; a drifted
+#    owner would let the runtime user rewrite the managed policy.
+# ------------------------------------------------------------------------------
+if grep -Fq "stat -c '%a' /etc/claude-code/CLAUDE.md" "$GATE" \
+    && grep -Fq "stat -c '%U:%G' /etc/claude-code/CLAUDE.md" "$GATE" \
+    && grep -Fq '"root:root"' "$GATE"; then
+    pass "managed rules check asserts root:root mode 0644"
+else
+    OUTPUT="release-verify.sh does not assert /etc/claude-code/CLAUDE.md ownership"
+    fail "managed rules check asserts root:root mode 0644"
+fi
+
+# ------------------------------------------------------------------------------
 # Summary.
 # ------------------------------------------------------------------------------
 printf '\n[release-verify-unit] %s passed, %s failed\n' "$PASSES" "$FAILURES"

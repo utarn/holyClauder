@@ -1233,13 +1233,16 @@ check_managed_rules() {
     summary="$(image_exec "$(cat <<'EOS'
 set -e
 test "$(stat -c '%a' /etc/claude-code/CLAUDE.md)" = "644"
+test "$(stat -c '%U:%G' /etc/claude-code/CLAUDE.md)" = "root:root"
 grep -Fq 'managed-by: holyclauder' /etc/claude-code/CLAUDE.md
 for heading in '## Companion PostgreSQL' '## Published dev-server ports' '## Deployment' '## Checkpoints'; do
     grep -Fq "$heading" /etc/claude-code/CLAUDE.md
 done
-printf 'mode=%s marker=managed-by:holyclauder sections=4\n' "$(stat -c '%a' /etc/claude-code/CLAUDE.md)"
+printf 'mode=%s owner=%s marker=managed-by:holyclauder sections=4\n' \
+    "$(stat -c '%a' /etc/claude-code/CLAUDE.md)" \
+    "$(stat -c '%U:%G' /etc/claude-code/CLAUDE.md)"
 EOS
-)")" || fail_check "claude.rules" "managed rules file is missing, wrong mode, or incomplete"
+)")" || fail_check "claude.rules" "managed rules file is missing, wrong mode/owner, or incomplete"
     pass_check "claude.rules" "$summary"
 }
 
