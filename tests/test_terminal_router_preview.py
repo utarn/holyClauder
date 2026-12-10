@@ -1121,13 +1121,13 @@ class TestPreviewRouterIntegration(unittest.IsolatedAsyncioTestCase):
             return backend_app
 
         shell_app = await _make_backend("shell-backend")
-        agy_app = await _make_backend("claude-backend")
+        claude_app = await _make_backend("claude-backend")
         db_app = await _make_backend("pgadmin-backend")
 
         a_runner, port_a = await self._start_server(app_a)
         b_runner, port_b = await self._start_server(app_b)
         shell_runner, shell_port = await self._start_server(shell_app)
-        agy_runner, agy_port = await self._start_server(agy_app)
+        claude_runner, claude_port = await self._start_server(claude_app)
         db_runner, db_port = await self._start_server(db_app)
 
         apps_service = AppsService(
@@ -1140,7 +1140,7 @@ class TestPreviewRouterIntegration(unittest.IsolatedAsyncioTestCase):
         config = RouterConfig(
             password=b"ws-fallback-pw",
             shell_backend=f"http://127.0.0.1:{shell_port}",
-            claude_backend=f"http://127.0.0.1:{agy_port}",
+            claude_backend=f"http://127.0.0.1:{claude_port}",
             pgadmin_backend=f"http://127.0.0.1:{db_port}",
         )
         router_app = router_mod.create_app(config=config, apps_service=apps_service)
@@ -1296,7 +1296,7 @@ class TestPreviewRouterIntegration(unittest.IsolatedAsyncioTestCase):
             await a_runner.cleanup()
             await b_runner.cleanup()
             await shell_runner.cleanup()
-            await agy_runner.cleanup()
+            await claude_runner.cleanup()
             await db_runner.cleanup()
 
 

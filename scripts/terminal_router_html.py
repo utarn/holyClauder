@@ -306,7 +306,6 @@ _UPLOAD_SCRIPT = (
     '    var absPath = String((item && item.path) || "");\n'
     '    if (!absPath) return "";\n'
     '    if (mode === "shell") return absPath + " ";\n'
-    "    if (isMediaFile(item)) return absPath;\n"
     '    return "@" + absPath + " ";\n'
     "  }\n"
     "  function sendPayload(payload) {\n"
@@ -752,7 +751,7 @@ def _upload_bar_action_html() -> str:
 def _upload_overlay_and_toast_html(active_tab: str = "") -> str:
     drop_title = escape(translate("upload.dropTitle"))
     hint_key = (
-        "upload.dropHintShell" if active_tab == "shell" else "upload.dropHintAgy"
+        "upload.dropHintShell" if active_tab == "shell" else "upload.dropHintClaude"
     )
     drop_hint = escape(translate(hint_key))
     return (

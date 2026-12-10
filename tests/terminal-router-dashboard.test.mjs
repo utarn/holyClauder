@@ -461,7 +461,7 @@ test('Dashboard language select switches EN/TH/ZH chrome & copy and persists acr
 
 test('language select stays coordinated across Dashboard, /claude/, and /shell/ while keyboard layout stays independent', () => {
   const dashboardHtml = getDashboardHtml();
-  const agyHtml = getTerminalHtml('/claude/');
+  const claudeHtml = getTerminalHtml('/claude/');
   const shellHtml = getTerminalHtml('/shell/');
   const storage = createStorage();
 
@@ -471,7 +471,7 @@ test('language select stays coordinated across Dashboard, /claude/, and /shell/ 
   assert.equal(storage.getItem('holyclauder.lang'), 'th');
 
   // Open /claude/ on desktop (fine pointer): Thai UI, Thai keyboard layout defaulted from UI, keyboard hidden
-  const claude = mountPage(agyHtml, { pathname: '/claude', storage, finePointer: true });
+  const claude = mountPage(claudeHtml, { pathname: '/claude', storage, finePointer: true });
   assert.equal(claude.document.documentElement.classList.contains('hc-th-active'), true);
   assert.equal(claude.document.documentElement.classList.contains('hc-kb-hidden'), true);
   assert.equal(claude.document.querySelector('[data-i18n="nav.agent"]').textContent, 'เอเจนต์');
@@ -614,7 +614,7 @@ test('Dashboard checklist stays expanded when required checks fail, renders EN/T
     checked_at: '2026-12-07T06:00:00Z',
     required_ready: false,
     checks: {
-      claude: { status: 'corrupted', mode: 'oauth', detail_code: 'token_null_race' },
+      claude: { status: 'corrupted', mode: 'none', detail_code: 'unreadable' },
       postgres: {
         status: 'ok',
         host: 'postgres',
@@ -648,7 +648,7 @@ test('Dashboard checklist stays expanded when required checks fail, renders EN/T
     checked_at: '2026-12-07T06:05:00Z',
     required_ready: true,
     checks: {
-      claude: { status: 'ok', mode: 'oauth', detail_code: 'oauth_configured', permissions_ok: true },
+      claude: { status: 'ok', mode: 'oauth', detail_code: 'configured' },
       postgres: {
         status: 'ok',
         host: 'postgres',
@@ -718,23 +718,11 @@ test('Dashboard checklist stays expanded when required checks fail, renders EN/T
     rows.map((r) => r.getAttribute('data-hc-check')),
     ['claude', 'postgres', 'gh', 'git', 'docker'],
   );
-  const agyRow = body.querySelector('[data-hc-check="claude"]');
-  assert.ok(agyRow.textContent.includes('{"token": null}'));
-  assert.ok(agyRow.querySelector('[href="/claude"]'));
-  assert.ok(agyRow.querySelector('[href="/shell"]'));
-
-  // Copy button works for recovery command
-  const agyCopyBtn = agyRow.querySelector('[data-hc-copy-cmd]');
-  assert.equal(
-    agyCopyBtn.getAttribute('data-hc-copy-cmd'),
-    'rm -f ~/.claude/claude-cli/claude-oauth-token',
-  );
-  agyCopyBtn.dispatch('click');
-  await flushMicrotasks();
-  assert.deepEqual(page.copiedTexts, [
-    'rm -f ~/.claude/claude-cli/claude-oauth-token',
-  ]);
-  assert.equal(agyCopyBtn.textContent, 'Copied!');
+  const claudeRow = body.querySelector('[data-hc-check="claude"]');
+  assert.ok(claudeRow.textContent.includes('Claude credential settings are unreadable'));
+  assert.ok(claudeRow.querySelector('[href="/claude"]'));
+  assert.ok(claudeRow.querySelector('[href="/shell"]'));
+  assert.equal(claudeRow.querySelector('[data-hc-copy-cmd]'), null);
 
   // Git metadata is rendered as plain text (no injected <img> element)
   const gitRow = body.querySelector('[data-hc-check="git"]');
@@ -750,7 +738,7 @@ test('Dashboard checklist stays expanded when required checks fail, renders EN/T
   setLang(page, 'th');
   assert.equal(summary.textContent, 'ต้องตั้งค่าก่อนเริ่ม');
   assert.equal(recheck.textContent, 'ตรวจสอบอีกครั้ง');
-  assert.ok(body.querySelector('[data-hc-check="claude"]').textContent.includes('โทเคน OAuth เสียหาย'));
+  assert.ok(body.querySelector('[data-hc-check="claude"]').textContent.includes('อ่านไฟล์ตั้งค่าข้อมูลรับรอง Claude ไม่ได้'));
 
   // Now simulate both required services becoming healthy and click Recheck
   currentPayload = allReadyPayload;

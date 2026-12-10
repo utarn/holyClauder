@@ -184,7 +184,7 @@ class TestStudioRenderingAndRouting(unittest.TestCase):
             holyclauder_router.STUDIO_SPLIT_STORAGE_KEY, STUDIO_SPLIT_STORAGE_KEY
         )
 
-    def test_terminal_embed_mode_chrome_present_for_agy(self) -> None:
+    def test_terminal_embed_mode_chrome_present_for_claude(self) -> None:
         sample = b"<html><head><title>claude</title></head><body><div id='terminal-container'></div></body></html>"
         rewritten, removed = terminal_router_html.rewrite_response(
             "GET", "/claude/", sample, "text/html; charset=utf-8", ""

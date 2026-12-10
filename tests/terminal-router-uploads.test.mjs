@@ -535,7 +535,7 @@ test('capture-phase paste intercepts clipboard files while leaving text paste co
   assert.equal(textRes.propagationStopped, false);
   assert.equal(fetchCalls.length, 0);
 
-  // 2. Clipboard screenshot paste -> intercepted, uploaded, bracketed-pasted as bare path (no Enter)
+  // 2. Clipboard screenshot paste -> intercepted, uploaded, inserted as @path (no Enter)
   const clipFile = { name: 'image.png', type: 'image/png', size: 512 };
   const imgRes = env.document.dispatchCapture('paste', {
     clipboardData: {
@@ -558,12 +558,12 @@ test('capture-phase paste intercepts clipboard files while leaving text paste co
   assert.equal(fetchCalls[0].opts.headers['X-Requested-With'], 'holyclauder');
   assert.equal(fetchCalls[0].opts.body.entries.length, 1);
 
-  assert.deepEqual(env.pasted, ['/workspace/.uploads/20261207-063000-a1b2-image.png']);
+  assert.deepEqual(env.pasted, ['@/workspace/.uploads/20261207-063000-a1b2-image.png ']);
   assert.equal(env.rawInputs.length, 0);
   assert.ok(!env.pasted[0].includes('\r') && !env.pasted[0].includes('\n'));
 });
 
-test('mixed multi-file drag-and-drop on /claude/ guards Files, toggles overlay, and dispatches media vs @path individually without Enter', async () => {
+test('mixed multi-file drag-and-drop on /claude/ guards Files, toggles overlay, and dispatches every file as @path individually without Enter', async () => {
   const fetchCalls = [];
   const fetchImpl = (url, opts) => {
     fetchCalls.push({ url, opts });
@@ -652,12 +652,12 @@ test('mixed multi-file drag-and-drop on /claude/ guards Files, toggles overlay, 
   await flushMicrotasks();
 
   // File 0 dispatched immediately; files 1..3 spaced by 30ms
-  assert.deepEqual(env.pasted, ['/workspace/.uploads/20261207-063000-0001-ui.png']);
+  assert.deepEqual(env.pasted, ['@/workspace/.uploads/20261207-063000-0001-ui.png ']);
 
   env.flushTimersUpTo(120);
   assert.deepEqual(env.pasted, [
-    '/workspace/.uploads/20261207-063000-0001-ui.png',
-    '/workspace/.uploads/20261207-063000-0002-demo.mp4',
+    '@/workspace/.uploads/20261207-063000-0001-ui.png ',
+    '@/workspace/.uploads/20261207-063000-0002-demo.mp4 ',
     '@/workspace/.uploads/20261207-063000-0003-spec.pdf ',
     '@/workspace/.uploads/20261207-063000-0004-data.csv ',
   ]);
