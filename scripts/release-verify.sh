@@ -11,7 +11,7 @@
 #   HOLYCLAUDER_IMAGE              default image tag (holyclauder:release-verify)
 #   HOLYCLAUDER_FORCE_BUILD=1      build even when the image already exists
 #   HOLYCLAUDER_SKIP_BUILD=1       reuse the image and refuse to build
-#   HOLYCLAUDER_MAX_IMAGE_BYTES    image size budget (default 12 GiB)
+#   HOLYCLAUDER_MAX_IMAGE_BYTES    image size budget (default 20 GiB)
 #   HOLYCLAUDER_MAX_BUILD_SECONDS  build wall-clock budget (default 3600)
 #   HOLYCLAUDER_ALLOW_OVER_BUDGET=1  downgrade over-budget failures to warnings
 #   HOLYCLAUDER_EVIDENCE_DIR       report directory (default release-evidence/)
@@ -38,7 +38,12 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE_FILE="$REPO_ROOT/docker-compose.yml"
 
 DEFAULT_IMAGE="holyclauder:release-verify"
-DEFAULT_MAX_IMAGE_BYTES=12884901888   # 12 GiB
+# 20 GiB (raised from 12 GiB in #15). The complete 13-server LSP runtime set
+# (Swift 6 SourceKit-LSP, Temurin JDK 21 + JDT.LS, Kotlin LSP, LuaLS, Ruby,
+# PHP, and the npm servers) does not fit the old 12 GiB gate. The catalog is
+# kept complete rather than dropping an LSP; the measured image size is
+# recorded in README.md (Toolstack → LSP server runtimes).
+DEFAULT_MAX_IMAGE_BYTES=21474836480   # 20 GiB
 DEFAULT_MAX_BUILD_SECONDS=3600
 if [ -n "${HOLYCLAUDER_CPU_MASK:-}" ]; then
     CPU_MASK="$HOLYCLAUDER_CPU_MASK"
@@ -85,7 +90,7 @@ Environment:
   HOLYCLAUDER_IMAGE                default image tag (holyclauder:release-verify)
   HOLYCLAUDER_FORCE_BUILD=1        build even when the image already exists
   HOLYCLAUDER_SKIP_BUILD=1         reuse the image and refuse to build
-  HOLYCLAUDER_MAX_IMAGE_BYTES      image size budget (default 12 GiB)
+  HOLYCLAUDER_MAX_IMAGE_BYTES      image size budget (default 20 GiB)
   HOLYCLAUDER_MAX_BUILD_SECONDS    build wall-clock budget (default 3600)
   HOLYCLAUDER_ALLOW_OVER_BUDGET=1  downgrade over-budget failures to warnings
   HOLYCLAUDER_EVIDENCE_DIR         report directory (default release-evidence/)

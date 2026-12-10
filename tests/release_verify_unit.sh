@@ -144,7 +144,7 @@ assert_status 0 "print-config default"
 assert_line "MODE=print-config" "print-config mode"
 assert_line "IMAGE_TAG=holyclauder:release-verify" "default image tag"
 assert_line "BUILD_MODE=auto" "default build decision"
-assert_line "MAX_IMAGE_BYTES=12884901888" "default 12 GiB image budget"
+assert_line "MAX_IMAGE_BYTES=21474836480" "default 20 GiB image budget"
 assert_line "MAX_BUILD_SECONDS=3600" "default 3600 s build budget"
 assert_line "ALLOW_OVER_BUDGET=0" "default over-budget policy"
 assert_line "CPU_MASK=$EXPECTED_CPU_MASK" "auto CPU mask (at most four vCPUs)"
@@ -194,7 +194,7 @@ assert_line "BUILD_BUDGET=pass" "build budget passes"
 assert_line "OVER_BUDGET=0" "over-budget flag is clear"
 assert_line "VERDICT=pass" "verdict passes"
 
-run_script clean_env bash "$GATE" --check-budget 12884901889 10
+run_script clean_env bash "$GATE" --check-budget 21474836481 10
 assert_status 1 "image over budget fails"
 assert_line "IMAGE_BUDGET=fail" "image budget fails"
 assert_line "OVER_BUDGET=1" "over-budget flag is set"
@@ -207,7 +207,7 @@ assert_line "BUILD_BUDGET=fail" "build budget fails"
 assert_line "VERDICT=fail" "build verdict fails"
 
 run_script clean_env HOLYCLAUDER_ALLOW_OVER_BUDGET=1 \
-    bash "$GATE" --check-budget 12884901889 10
+    bash "$GATE" --check-budget 21474836481 10
 assert_status 0 "allowed over budget exits zero"
 assert_line "VERDICT=warn" "allowed over budget downgrades to warn"
 assert_line "OVER_BUDGET=1" "allowed over budget still reports the overage"
