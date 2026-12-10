@@ -21,6 +21,8 @@ relative to it.
 | `NODE_OPTIONS` | empty | Node.js runtime options, e.g. `--max-old-space-size=4096`. |
 | `DISABLE_AUTOUPDATER` | `1` | Set by the Compose file; keeps the pinned Claude Code binary from self-updating at runtime. Leave it at `1` unless you deliberately want an unpinned CLI. |
 | `CLAUDE_CONFIG_DIR` | `/home/dev/.claude` | Relocates `.claude.json` (and all Claude Code state) into the persisted config mount. Set by Compose. |
+| `CLAUDE_CODE_PLUGIN_SEED_DIR` | `/usr/local/share/holyclauder/plugins` | Read-only seed of the baked plugin catalog. Set by Compose; see [Plugin seed](#plugin-seed). |
+| `CLAUDE_CODE_PLUGIN_PREFER_HTTPS` | `1` | Set by Compose; forces HTTPS for any future marketplace clone/update because the container has no SSH key. |
 
 ### Terminal routing and images
 
@@ -38,7 +40,7 @@ relative to it.
 | Variable | Default | Meaning / override |
 | --- | --- | --- |
 | `HOLYCLAUDER_WORKSPACE` | `./workspace` | Host directory mounted at `/workspace`; your projects and the container working directory. Absolute or relative. |
-| `HOLYCLAUDER_CLAUDE_DIR` | `./data/claude` | Host directory mounted at `/home/dev/.claude`; Claude Code settings (token), credentials, plugins, trust, transcripts, and `.claude.json`. Keep it private (`0700`). |
+| `HOLYCLAUDER_CLAUDE_DIR` | `./data/claude` | Host directory mounted at `/home/dev/.claude`; Claude Code settings (token, `0600`), credentials, plugins, trust, transcripts, and `.claude.json`. `CLAUDE_CONFIG_DIR` points here. Keep it private (`0700`). |
 | `HOLYCLAUDER_TERMINAL_STATE` | `./data/terminal` | Host directory mounted at `/home/dev/.local/state`; terminal/tmux state kept separate from agent state. |
 | `HOLYCLAUDER_GH_CONFIG_DIR` | `./data/gh` | Host directory mounted at `/home/dev/.config/gh`; persisted GitHub CLI (`gh`) auth and config. Treat as a credential store (`chmod 700`). |
 | `HOLYCLAUDER_GLAB_CONFIG_DIR` | `./data/glab` | Host directory mounted at `/home/dev/.config/glab-cli`; persisted GitLab CLI (`glab`) auth and config. Treat as a credential store (`chmod 700`). |
@@ -107,16 +109,63 @@ The image bakes four managed operating rules into `/etc/claude-code/CLAUDE.md`
 PostgreSQL, run dev servers on the `HOLYCLAUDER_PUBLISHED_PORTS` ports, deploy
 every app with Docker Compose and `run.sh`/`run.ps1`, and save checkpoints with
 `hc-checkpoint`. A project `CLAUDE.md` takes precedence over the managed file.
-There is no runtime rule seeder and no `~/.gemini` or `~/.claude/config/rules`
-state; the file changes only when the image is rebuilt.
+There is no runtime rule or skill seeder and no `~/.claude/config/rules` state;
+the file is part of the image and changes only when the image is rebuilt.
 
-### Authentication
+### Authentication and token contract
 
-The setup scripts prompt for an `ANTHROPIC_AUTH_TOKEN` (hidden) and render
-`data/claude/settings.json` at mode `0600`. For non-interactive setup, export
-`HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN` in the setup process; never put the token in
-`.env`, Git, or the image. The dashboard probe checks configuration presence,
-not token validity. The OAuth alternative is `claude auth login` in `/shell`.
+The setup scripts own the token flow. They render the supplied settings template
+into `${HOLYCLAUDER_CLAUDE_DIR}/settings.json` with the token in
+`env.ANTHROPIC_AUTH_TOKEN`:
+
+- **Input.** `HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN` in the setup process, otherwise a
+  hidden prompt. A piped `curl ... | bash` reads the prompt from `/dev/tty`.
+- **Validation.** Non-empty, not `[PLACEHOLDER]`, at least 8 characters, and no
+  whitespace. A non-interactive run with no usable token fails.
+- **Modes.** The config directory is `0700`; `settings.json` is `0600`.
+- **Preserve on re-run.** An existing file with a usable token is preserved.
+  Invalid JSON or a placeholder/empty token fails with instructions.
+- **Reset.** `--reset-key` (Bash) or `-ResetKey` (PowerShell), or
+  `HOLYCLAUDER_SETUP_RESET_KEY=1`, re-prompts and replaces the token.
+- **Never in** `.env`, argv, logs, setup stdout, Git, or the image. The
+  repository template ships `[PLACEHOLDER]`; the image's settings seed carries no
+  token.
+- **Readiness only.** The Dashboard checks that a credential is configured; it
+  does not spend a model request. `claude auth status --json` in `/shell` is the
+  equivalent probe.
+
+The Bash renderer requires `jq`; the PowerShell renderer uses PowerShell's own
+JSON support. An interactive Anthropic account login (`claude auth login`) is an
+alternative path and stores its credentials in the same persisted config
+directory. Never reuse the credential in another client.
+
+### Setup-only variables
+
+These are read by `scripts/setup.sh` / `scripts/setup.ps1` and are not Compose
+settings. Do not put the token in `.env`.
+
+| Variable | Flag | Meaning |
+| --- | --- | --- |
+| `HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN` | — | Anthropic-compatible API token supplied to the renderer; when unset, setup prompts hidden. |
+| `HOLYCLAUDER_SETUP_RESET_KEY` | `--reset-key` / `-ResetKey` | `1` re-prompts and replaces an existing token. |
+| `HOLYCLAUDER_SETUP_ALLOW_ROOT` | — | `1` permits running setup as root (unsupported; root-owned bind mounts are not recommended). |
+| `HOLYCLAUDER_SETUP_SOURCE_URL` | — | Windows only: URL used when a piped run relaunches itself elevated. |
+
+### Plugin seed
+
+The image bakes the 29-plugin catalog from three pinned, image-local
+marketplaces: the official marketplace (commit `4f1a475`), utarn-skills (`1.8.4`,
+commit `5d4b54a`), and firebase (`1.1.0`, commit `c95b901`). Thirteen plugins are
+enabled; sixteen are installed but disabled. `CLAUDE_CODE_PLUGIN_SEED_DIR` points
+at the read-only plugin root, `/usr/local/share/holyclauder/plugins`.
+
+On first start the entrypoint copies missing plugin files into
+`/home/dev/.claude/plugins` and merges `installed_plugins.json` and
+`known_marketplaces.json`. It preserves user-installed plugins and user edits,
+and re-seeds only when the baked manifest hash changes. The catalog itself loads
+offline; the MCP-backed `firebase`, `playwright`, and `github` plugins can still
+need network access on first use (see the README). Plugins and language servers
+are enabled through `settings.json`, not flat skill staging.
 
 ## Published ports
 
@@ -201,7 +250,7 @@ Docker-managed named volume so database files stay owned by the container's
 | Mapping | Contents and notes |
 | --- | --- |
 | `${HOLYCLAUDER_WORKSPACE:-./workspace}:/workspace` | Projects and code. The only place user files should live. |
-| `${HOLYCLAUDER_CLAUDE_DIR:-./data/claude}:/home/dev/.claude` | `settings.json` (token, mode `0600`), credentials, plugins, trust, transcripts, and `.claude.json` (`CLAUDE_CONFIG_DIR`). Baked plugin roots are seeded from `/usr/local/share/holyclauder/plugins`. Survives `down`/`up` and `--force-recreate`. |
+| `${HOLYCLAUDER_CLAUDE_DIR:-./data/claude}:/home/dev/.claude` | The whole Claude config directory (`0700` on the host): `settings.json` (token, mode `0600`), credentials, plugins, trust, transcripts, and `.claude.json` (`CLAUDE_CONFIG_DIR`). The baked plugin catalog is seeded from `/usr/local/share/holyclauder/plugins` on first start and merged into the existing plugin registry. Survives `down`/`up` and `--force-recreate`. |
 | `${HOLYCLAUDER_TERMINAL_STATE:-./data/terminal}:/home/dev/.local/state` | Terminal and tmux state, kept separate so it can be deleted or backed up independently. |
 | `${HOLYCLAUDER_GH_CONFIG_DIR:-./data/gh}:/home/dev/.config/gh` | GitHub CLI (`gh`) auth and config. Survives `down`/`up` and `--force-recreate`. |
 | `${HOLYCLAUDER_GLAB_CONFIG_DIR:-./data/glab}:/home/dev/.config/glab-cli` | GitLab CLI (`glab`) auth and config. Survives `down`/`up` and `--force-recreate`. |

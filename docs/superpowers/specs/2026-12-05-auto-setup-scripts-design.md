@@ -34,8 +34,8 @@ can fetch the setup script over HTTPS.
   2. On success: `docker compose up -d`.
   3. On pull failure: warn and run `docker compose up -d --build` (Compose tags
      the local build with the same `HOLYCLAUDER_IMAGE` name).
-- Print the terminal URL, the generated `TTYD_PASSWORD`, and the next step
-  (`/claude` → Google OAuth) at the end.
+- Print the terminal URL, the `TTYD_PASSWORD`, and the next step
+  (`/claude` with a token rendered by setup) at the end.
 
 ## Non-goals
 

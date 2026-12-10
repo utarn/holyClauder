@@ -13,6 +13,9 @@ function read(relativePath) {
 const readme = read('README.md');
 const configuration = read('docs/configuration.md');
 const authDoc = read('docs/claude-auth.md');
+const context = read('CONTEXT.md');
+const notice = read('NOTICE');
+const version = read('VERSION').trim();
 const docs = `${readme}\n${configuration}`;
 
 const compose = read('docker-compose.yml');
@@ -389,4 +392,89 @@ test('docs use canonical glossary terminology and avoid forbidden synonyms', () 
   const combinedText = `${readme}\n${configuration}\n${envExample}`;
   const foundAvoid = avoidTerms.filter((pattern) => pattern.test(combinedText));
   assert.deepEqual(foundAvoid, [], `docs/env use non-canonical glossary terms: ${foundAvoid.join(', ')}`);
+});
+
+test('the user-facing docs contain no legacy agent or cloud-credential claims', () => {
+  const userFacing = `${readme}\n${configuration}\n${authDoc}\n${context}\n${notice}`;
+  const forbidden = [
+    /\/agy\b/,
+    /\bagyy\b/,
+    /Antigravity/i,
+    /Gemini/i,
+    /\bADC\b/,
+    /GOOGLE_APPLICATION_CREDENTIALS/,
+    /CLAUDE_ADC_AUTH/,
+  ];
+  const found = forbidden.filter((pattern) => pattern.test(userFacing));
+  assert.deepEqual(found, [], `docs contain legacy claims: ${found.join(', ')}`);
+});
+
+test('the docs and VERSION agree on 1.0.0 and the published image tags', () => {
+  assert.match(version, /^\d+\.\d+\.\d+$/, 'VERSION must be a bare X.Y.Z version');
+  assert.match(
+    readme,
+    new RegExp(`application version \\(${version.replaceAll('.', '\\.')}\\)`),
+    'README repository layout must state the VERSION application version',
+  );
+  assert.match(
+    readme,
+    new RegExp(`\\(currently \`${version.replaceAll('.', '\\.')}\`\\)`),
+    'README publishing section must state the current VERSION',
+  );
+  assert.ok(
+    readme.includes(`registry2.zarimpun.com/ddmt/holyclauder:${version}`),
+    'README must document the default image tag for VERSION',
+  );
+  for (const tag of ['sha-<12>', 'X.Y.Z', 'vX.Y.Z', 'latest']) {
+    assert.ok(readme.includes(tag), `README is missing the ${tag} tag`);
+  }
+});
+
+test('the configuration docs document the Claude config directory, token, and plugin seed', () => {
+  const combined = `${readme}\n${configuration}\n${authDoc}`;
+  for (const token of [
+    'HOLYCLAUDER_CLAUDE_DIR',
+    'CLAUDE_CONFIG_DIR',
+    'CLAUDE_CODE_PLUGIN_SEED_DIR',
+    'HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN',
+    'ANTHROPIC_AUTH_TOKEN',
+    '--reset-key',
+    '0600',
+    '0700',
+    'Plugin seed',
+  ]) {
+    assert.ok(combined.includes(token), `docs are missing ${token}`);
+  }
+});
+
+test('CONTEXT.md is the single glossary with HolyGravity vocabulary', () => {
+  assert.match(context, /HolyGravity/);
+  for (const term of [
+    'Core stack',
+    'Terminal router',
+    'Dashboard',
+    'Database route',
+    'Preview route',
+    'Studio',
+    'Files route',
+    'Published port',
+    'Checkpoint',
+    'Claude config directory',
+    'Token',
+    'Plugin catalog',
+    'Plugin seed',
+    'Managed rules',
+  ]) {
+    assert.ok(context.includes(term), `CONTEXT.md is missing ${term}`);
+  }
+});
+
+test('NOTICE credits HolyGravity without inventing a license', () => {
+  assert.match(notice, /HolyGravity/);
+  assert.match(notice, /does[\s\S]*include a `LICENSE` file/);
+  assert.doesNotMatch(
+    notice,
+    /\bMIT License\b|\bApache License\b|\bGNU General Public License\b/i,
+    'NOTICE must not invent a license',
+  );
 });

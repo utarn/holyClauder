@@ -1,13 +1,16 @@
 # Claude Code authentication and agent state
 
 HolyClauder runs the Claude Code CLI (`claude`) inside the container behind the
-`/claude` browser terminal. `claude` authenticates with Google OAuth. The container
-has no desktop browser and no D-Bus session bus, so it uses the **headless
-manual OAuth flow** and stores the resulting token on the bind-mounted agent
-state. Once authenticated, the login survives `docker compose down`/`up` and
-container recreation.
+`/claude` browser terminal. The supported authentication path is an
+**Anthropic-compatible API token** supplied to setup, rendered into the
+persisted Claude settings at mode `0600`. An interactive account login
+(`claude auth login`) is also available; both paths store their credentials in
+the bind-mounted Claude config directory, so the login survives
+`docker compose down`/`up` and container recreation.
 
-This document is the source material for docs ticket #28.
+The product ships no other authentication mode. There is no separate API-key
+environment variable in the image, no cloud credential discovery, and no
+second agent. The token is per user and never baked into the image.
 
 ## Endpoints
 
@@ -29,89 +32,111 @@ Basic auth is only base64-encoded, not encrypted. Keep the port on loopback or
 put TLS / reverse-proxy authentication in front before widening the binding.
 
 The tmux session is named `claude`. `tmux new -A` attaches to the existing
-session, so closing the browser tab and reconnecting to `/claude` resumes the same
-conversation. Only one tmux session is started deliberately: concurrent `claude`
-processes can race on the token file (see below).
+session, so closing the browser tab and reconnecting to `/claude` resumes the
+same conversation. Only one tmux session is started deliberately: concurrent
+`claude` processes can race while updating the shared config state.
 
-## Headless OAuth walkthrough
+## Prompted token flow
 
-No local browser is required, and no callback port needs to be published.
+The setup scripts own the token flow:
 
-1. Open `http://127.0.0.1:7681/claude` and authenticate with `TTYD_PASSWORD`
-   (leave the username field empty).
-2. On first start `claude` shows:
+1. Read `HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN` when it is set.
+2. Otherwise prompt with hidden input. When setup arrived through
+   `curl ... | bash`, stdin is at EOF, so the prompt reads from `/dev/tty`
+   instead.
+3. Accept a token only when it is non-empty, not `[PLACEHOLDER]`, at least
+   eight characters, and contains no whitespace. The prompt retries up to three
+   times.
+4. Fail clearly in a non-interactive run with no usable token. Setup never
+   starts with a placeholder credential.
+5. Create the config directory at mode `0700`, render the settings template with
+   the token substituted into `env.ANTHROPIC_AUTH_TOKEN`, then write
+   `settings.json` at mode `0600` through a temporary file.
 
-   ```text
-   Welcome to the Claude Code CLI. You are currently not signed in.
+The Bash flow runs `jq`, so `jq` is a prerequisite for `setup.sh` and
+`scripts/render-claude-settings.sh`. The PowerShell flow uses PowerShell's own
+JSON support and needs no `jq`. The token is passed to `jq` in its environment,
+never in its argv.
 
-   Select login method:
-   > 1. Google OAuth
-     2. Use a Google Cloud project
-   ```
+### Preserve on re-run
 
-   Choose **1. Google OAuth**.
-3. `claude` tries to open a browser, which does not exist in the container. It
-   prints:
+Re-running either setup script is safe. If `settings.json` already exists and
+its `env.ANTHROPIC_AUTH_TOKEN` is usable, setup preserves the file unchanged.
+If the file is not valid JSON, or has a placeholder/empty token, setup stops with
+instructions instead of silently overwriting it.
 
-   ```text
-   Your browser should open automatically. If not:
+### Rotate the token (`--reset-key` / `-ResetKey`)
 
-   https://accounts.google.com/o/oauth2/auth?access_type=offline&...
-   ```
-
-   Open that URL on any device that has a browser (your laptop or phone),
-   sign in to the Google account you want to use, and approve access. The
-   redirect target is `https://claude.google/oauth-callback`.
-4. Copy the authorization code shown by Google and paste it into the `claude`
-   prompt in the terminal. `claude` exchanges the code and writes the token.
-
-If the web terminal is unavailable, attach to the **same** session rather than
-starting a second `claude`:
+To replace an existing token deliberately:
 
 ```bash
-docker exec -it -u dev -e HOME=/home/dev holyclauder tmux attach -t claude
+# Bash setup
+HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN='<new-token>' ./scripts/setup.sh --reset-key
+
+# Direct renderer (no clone/setup side effects)
+HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN='<new-token>' \
+  ./scripts/render-claude-settings.sh --dir ./data/claude --reset-key
 ```
 
-Starting a second `claude` instead (`docker exec -it ... claude`) invites the
-concurrent-token race described below.
+On Windows use `setup.ps1 -ResetKey`, or set `HOLYCLAUDER_SETUP_RESET_KEY=1`.
+After a reset, reconnect to `/claude`.
 
 ## State paths and permissions
 
-| What                  | Path                                                        | Mode   |
-| --------------------- | ----------------------------------------------------------- | ------ |
-| OAuth token           | `~/.claude/claude-cli/claude-oauth-token`          | `0600` |
-| CLI settings          | `~/.claude/claude-cli/settings.json`                    | written by `claude` |
-| Other agent state     | `~/.claude/...` (config, projects, conversation data)        | user   |
+| What | Path | Mode |
+| --- | --- | --- |
+| Claude config directory | `/home/dev/.claude` (host `./data/claude`) | `0700` |
+| Settings (token) | `/home/dev/.claude/settings.json` | `0600` |
+| Claude project state | `/home/dev/.claude/...` plus `/home/dev/.claude/.claude.json` | user |
+| Plugins and marketplaces | `/home/dev/.claude/plugins` | user |
 
-Check them with:
+`CLAUDE_CONFIG_DIR=/home/dev/.claude` puts `.claude.json` and all Claude Code
+state inside the bind mount instead of the container home. The entrypoint
+creates and chowns the directory but never writes a token itself; only setup
+(or `claude auth login`) writes credentials.
+
+Check the modes with:
 
 ```bash
 docker exec -u dev -e HOME=/home/dev holyclauder \
   stat -c '%a %U:%G %n' \
   /home/dev/.claude \
-  /home/dev/.claude/claude-cli \
-  /home/dev/.claude/claude-cli/claude-oauth-token
+  /home/dev/.claude/settings.json
 ```
 
-Expected token mode is `600`. The entrypoint creates `~/.claude` and
-`~/.claude/claude-cli` with mode `0755` and never creates a token itself;
-only `claude` writes the token.
+Expected: the directory is `700` and settings are `600`.
 
-The container has no D-Bus session bus, so `claude` cannot reach the Desktop
-Secret Service and falls back to the file store. **The token file is
-authoritative.** Do not delete it while the session is running.
+## Token contract
+
+- **Location.** The token lives only in `settings.json` under
+  `env.ANTHROPIC_AUTH_TOKEN`, inside the persisted config directory.
+- **Inputs.** `HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN` (setup process environment) or
+  the hidden prompt.
+- **Never in** `.env`, shell argv, command logs, the image, Git, or setup
+  stdout. The repository template contains `[PLACEHOLDER]` and the image's
+  settings seed carries no token.
+- **Non-interactive failure.** With no token and no terminal, setup exits
+  non-zero with a message instead of writing a placeholder.
+- **Reset.** `--reset-key` / `-ResetKey` re-prompts and replaces the token;
+  without it an existing valid file is preserved.
+- **Readiness, not validation.** The Dashboard checks that the settings file
+  contains a usable-looking credential. It does not spend a model request to
+  verify the token. Run `claude auth status --json` in `/shell` for the
+  equivalent shell probe.
 
 ## Persistence
 
-`docker-compose.yml` stores agent state and terminal state separately:
+`docker-compose.yml` bind-mounts the whole Claude config directory and keeps
+terminal state separate:
 
-| Host mount (default)                      | Container path          |
-| ----------------------------------------- | ----------------------- |
-| `claude` Docker named volume (`HOLYCLAUDER_AGENT_DIR`) | `/home/dev/.claude`     |
+| Host mount (default) | Container path |
+| --- | --- |
+| `${HOLYCLAUDER_CLAUDE_DIR:-./data/claude}` | `/home/dev/.claude` |
 | `${HOLYCLAUDER_TERMINAL_STATE:-./data/terminal}` | `/home/dev/.local/state` |
-| `${HOLYCLAUDER_WORKSPACE:-./workspace}`    | `/workspace`            |
+| `${HOLYCLAUDER_WORKSPACE:-./workspace}` | `/workspace` |
 
-Therefore the token and settings survive all of these:
+Therefore the token, settings, plugins, trust, and transcripts survive all of
+these:
 
 ```bash
 docker compose down
@@ -119,82 +144,57 @@ docker compose up -d
 docker compose up -d --force-recreate
 ```
 
-The `claude` volume is Docker-managed. If you override `HOLYCLAUDER_AGENT_DIR`
-with a host path, set that directory to `chmod 700`; the token inside is
-`0600`.
+The host config directory is a credential store: keep it `chmod 700`, and keep
+`settings.json` at `0600`. A restored config directory is a credential move, so
+treat it as a secret and avoid copying it to untrusted machines.
 
-Back up the `claude` named volume if you want to preserve the login. Restoring
-it to another machine is equivalent to moving the credential, so treat it as a
-secret.
+Back up the config directory from the host:
 
-## Alternatives to browser OAuth
-
-These are supported by `claude` and can be used for automation:
-
-### `ANTHROPIC_AUTH_TOKEN`
-
-Set `ANTHROPIC_AUTH_TOKEN` in the container environment and select the Claude
-provider in `~/.claude/claude-cli/settings.json`:
-
-```json
-{
-  "modelProvider": "claude"
-}
+```bash
+tar -C ./data/claude -czf claude-config.tgz .
 ```
 
-For Compose, add `ANTHROPIC_AUTH_TOKEN` to the service `environment` (or an
-`env_file`) and recreate the container. Do not bake the key into the image.
+Do not commit the backup. The baked plugin seed is recreated automatically on a
+fresh config directory; user-installed plugins and edits are preserved by the
+entrypoint's merge.
 
-### Application Default Credentials (ADC)
+## Account login (`claude auth login`)
 
-Set `CLAUDE_ADC_AUTH=true` and provide ADC through the usual Google mechanism,
-for example `GOOGLE_APPLICATION_CREDENTIALS` pointing at a service-account
-file mounted into the container. `claude` then uses ADC instead of the interactive
-OAuth token.
+If you prefer an interactive Anthropic account login instead of a supplied API
+token, run `claude auth login` in `/shell` (or from the `/claude` session when it
+prompts). The login is an OAuth-style browser flow: `claude` prints an
+authorization URL, you open it on any device with a browser, and the credentials
+are written into the persisted config directory. No callback port needs to be
+published.
 
-There is **no environment variable for an OAuth token**. The token is read
-from the file path above; `ANTHROPIC_AUTH_TOKEN` and ADC are separate auth modes.
+Switching between the token in `settings.json` and an account login is a
+deliberate credential change. Do not keep two `claude` sessions competing for
+the same config directory.
 
-## Concurrent-token bug and recovery
+## Concurrent-session note
 
-Upstream `claude` has a known race: concurrent `claude` processes can overwrite the
-token file with `{"token": null}`. HolyClauder mitigates this by launching a
-single tmux session (`claude`) from a single `ttyd` service. Do not run a second
-`claude` in the same agent home.
+HolyClauder starts one tmux session (`claude`) from one `ttyd` service. Do not
+run a second `claude` process in the same config directory. Use the existing
+session if the browser terminal is unavailable:
 
-If the token is corrupted or you see repeated "not signed in" prompts:
-
-1. Stop extra `claude` processes. Inside the container:
-   `tmux list-sessions` should show only `claude`; detach other clients.
-2. Remove the invalid token:
-   `rm -f ~/.claude/claude-cli/claude-oauth-token`
-3. Reconnect to `/claude` and repeat the headless OAuth walkthrough.
-
-## `claude --remote-control`
-
-`claude` supports `--remote-control` to create a remote connection for the CLI
-session on startup (and `--remote-agent` for running conversations on remote
-agents). These flags are not enabled by default because they change where
-conversation execution and credentials live. If you enable remote agents,
-review Google's terms and your organization's policy first.
+```bash
+docker exec -it -u dev -e HOME=/home/dev holyclauder tmux attach -t claude
+```
 
 ## Policy
 
 Running the unmodified Claude Code harness headless/server-side is permitted.
-Reusing its OAuth tokens in third-party software as a raw model proxy is
-prohibited. Use the built-in `claude` CLI; do not extract the token for other
-clients.
+Reusing its credentials in third-party software as a raw model proxy is
+prohibited. Use the built-in `claude` CLI; do not extract or repurpose its
+credential for another client.
 
 ## Verification status
 
-The state and persistence contract above is covered by
-`tests/claude_session_smoke.sh`: it writes a sentinel file and a **dummy** token
-at the documented path with mode `0600`, then verifies survival across
-`docker compose down`/`up` and `--force-recreate`. It also verifies the
-`/claude` WebSocket session and tmux state.
+The config persistence and token contract above are covered by the setup-script
+and entrypoint tests: they assert the config directory `0700`, `settings.json`
+`0600`, token substitution, preserve-on-rerun, `--reset-key`, non-interactive
+failure, and plugin seeding. The session smoke suite additionally verifies that
+`/claude` authenticates, starts the tmux session, and survives reconnects.
 
-A real Google OAuth round-trip cannot be automated without a Google account
-and a browser, so it is **not** claimed by the automated tests. The headless
-flow is verified interactively: without a token, `claude` presents
-"Google OAuth" and prints the authorization URL instead of requiring a local
-browser callback.
+A real account login cannot be automated without an account and a browser, so it
+is not claimed by the automated tests.

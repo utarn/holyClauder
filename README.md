@@ -2,10 +2,11 @@
 
 **Run it in one line.** The setup script clones the repository, writes a `.env`
 with the default terminal password (`mdmt`) and a generated PostgreSQL password,
-creates the bind-mount directories, renders the Claude settings with your API
-token, pulls the published image (reusing an already-present local image, then
-falling back to a local build), and starts the stack. It prints the terminal URL
-and password when it finishes.
+creates the bind-mount directories, copies your Git identity, prompts (hidden)
+for your Anthropic-compatible API token and renders `data/claude/settings.json`
+at `0600`, pulls the published image (reusing an already-present local image,
+then falling back to a local build), and starts the stack. It prints the
+terminal URL and password when it finishes.
 
 Linux and macOS:
 
@@ -24,27 +25,34 @@ Docker Desktop (all users; Docker VMM on a fresh install), and VS Code (all
 users) only when they are missing. Set `HOLYCLAUDER_SETUP_PREREQS=0` or pass
 `-SkipPrereqs` to manage those tools yourself.
 
+Prerequisites for the Bash script are Docker Engine or Docker Desktop with
+Compose v2, `git`, and `jq`. The PowerShell script uses PowerShell's own JSON
+support and needs no `jq`.
+
 The setup scripts configure a missing Git identity first (prompting only when
 it is missing, and copying your global Git config into `./data/git` for the
 container), then render the Claude settings with your API token. The token is
 read from `HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN` when set; otherwise the renderer
 prompts (hidden) from the terminal, including when setup itself arrived through
-the piped one-liner (it reads `/dev/tty` when stdin is at EOF). Pressing Enter at
-either Git prompt accepts the defaults: `HolyClauder User` and
-`holyclauder@localhost`.
+the piped one-liner (it reads `/dev/tty` when stdin is at EOF). An existing valid
+settings file is preserved on a re-run; pass `--reset-key` (or `-ResetKey`) to
+replace the token deliberately. Pressing Enter at either Git prompt accepts the
+defaults: `HolyClauder User` and `holyclauder@localhost`.
 
 Prefer the manual path, or need the annotated Compose file? Use the
 [manual quick start](#manual-quick-start).
 
-HolyClauder is an **Claude Code-first coding container**: a standalone, amd64 Linux
+HolyClauder is a **Claude Code-first coding container**: a standalone, amd64 Linux
 image that vendors the pinned Claude Code CLI (`claude`), an authenticated browser
 **terminal router**, and a broad language/compiler toolchain. It runs on any
 Docker host as a compact **core stack** (`holyclauder`, companion `postgres`, and
-internal `pgadmin`), keeps your workspace and agent credentials persisted across
-restarts, and exposes one authenticated browser entry point on port `7681`.
+internal `pgadmin`), keeps your workspace and Claude Code credentials persisted
+across restarts, and exposes one authenticated browser entry point on port
+`7681`.
 
 - `claude` is fetched from the upstream auto-updater manifest at image build time
   and verified against the manifest's SHA-512; runtime auto-update is disabled.
+  The resolved version and SHA-256 are recorded in the image.
 - One authenticated **terminal router** on port `7681` serves the **Dashboard**
   at `/`, **Studio** at `/studio`, the **Files route** at `/files`, the
   **Preview route** at `/preview/<port>/`, the **Database route** at `/database`,
@@ -65,7 +73,8 @@ restarts, and exposes one authenticated browser entry point on port `7681`.
 
 ## Manual quick start
 
-Prerequisites: Docker Engine or Docker Desktop with Compose v2, network reach to
+Prerequisites: Docker Engine or Docker Desktop with Compose v2, `git`, `jq` if
+you use the Bash settings renderer, network reach to
 `registry2.zarimpun.com` for the publicly pullable `ddmt/debian-dev` base image
 (no credentials required), and enough disk for the image plus your workspace.
 
@@ -83,22 +92,27 @@ openssl rand -base64 24
 
 # 4. Create the host bind-mount roots (Docker can create them, but this keeps
 #    ownership predictable and lets you lock down credential directories).
-#    The agent state uses the `claude` Docker named volume, so there is no host
-#    directory to create for it.
-mkdir -p workspace data/terminal data/gh data/glab data/bdata
-chmod 700 data/gh data/glab data/bdata
+mkdir -p workspace data/claude data/terminal data/gh data/glab data/bdata data/git
+chmod 700 data/claude data/gh data/glab data/bdata
 
-# 5. Build and start.
+# 5. Render the Claude settings with your API token (requires jq). Omit the
+#    variable to be prompted with hidden input. Skip this step if you prefer
+#    an interactive account login later with `claude auth login` in /shell.
+HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN='<your-token>' \
+  ./scripts/render-claude-settings.sh --dir ./data/claude
+
+# 6. Build and start.
 docker compose up -d --build
 
-# 6. Open the Dashboard and log in with an empty username and the
+# 7. Open the Dashboard and log in with an empty username and the
 #    TTYD_PASSWORD you configured (the Compose default is `mdmt`).
 xdg-open http://127.0.0.1:7681   # or open the URL in any browser
 ```
 
 On Windows, run the same commands in PowerShell (the image is still Linux; Docker
 Desktop provides the Linux VM). `xdg-open` is optional — open
-`http://127.0.0.1:7681` yourself.
+`http://127.0.0.1:7681` yourself. Use `setup.ps1` for the settings renderer on
+Windows; `render-claude-settings.sh` needs a POSIX shell and `jq`.
 
 The first build compiles nothing locally. It pulls the Debian build layer as the
 pinned `registry2.zarimpun.com/ddmt/debian-dev:12.15` base image (apt build
@@ -129,9 +143,13 @@ Bash also accepts the equivalent flags.
 | `HOLYCLAUDER_SETUP_COMPOSE` | `--full` | `quick` | Deprecated: `docker-compose.yml` is the only Compose file; `full` prints a warning and proceeds. |
 | `HOLYCLAUDER_SETUP_PREREQS` | `-SkipPrereqs` (PowerShell) | `1` | Set to `0` to skip installing Git, Docker Desktop, and VS Code on Windows. |
 | `HOLYCLAUDER_SETUP_GIT` | `--skip-git-config` / `-SkipGitConfig` | `1` | Set to `0` to skip Git identity setup and copying the host config. |
+| `HOLYCLAUDER_SETUP_RESET_KEY` | `--reset-key` / `-ResetKey` | `0` | Set to `1` to re-prompt for the API token and replace an existing `settings.json`. |
+| `HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN` | — | empty | Anthropic-compatible API token supplied to the settings renderer. When unset, setup prompts hidden. Never write it to `.env`. |
 | `HOLYCLAUDER_GIT_NAME` | — | empty | Git `user.name` to set when the host has none. |
 | `HOLYCLAUDER_GIT_EMAIL` | — | empty | Git `user.email` to set when the host has none. |
 | `HOLYCLAUDER_GIT_CONFIG_DIR` | — | `./data/git` | Host directory mounted at `/home/dev/.config/git`; the setup scripts copy the global Git config here. |
+| `HOLYCLAUDER_SETUP_ALLOW_ROOT` | — | `0` | Set to `1` to allow running setup as root (unsupported; root-owned bind mounts are not recommended). |
+| `HOLYCLAUDER_SETUP_SOURCE_URL` | — | — | Windows only: URL used when a piped run relaunches itself elevated. |
 
 A newly created `.env` sets
 `HOLYCLAUDER_IMAGE=registry2.zarimpun.com/ddmt/holyclauder:1.0.0`. An existing
@@ -149,25 +167,34 @@ On Windows, `HOLYCLAUDER_SETUP_SOURCE_URL` overrides the URL used when a piped
 run relaunches itself elevated.
 
 Apart from ensuring `HOLYCLAUDER_IMAGE` is present and current, an existing
-`.env` is never modified. Re-running the script is safe. Run it as your normal
+`.env` is never modified. An existing valid `settings.json` is preserved unless
+you pass `--reset-key`. Re-running the script is safe. Run it as your normal
 user: it refuses to run as root unless `HOLYCLAUDER_SETUP_ALLOW_ROOT=1` is set,
 because root-owned bind mounts are unsupported.
 
-### Sign in to Claude Code (`claude`)
+The Bash script requires `jq` to render the settings; the PowerShell script uses
+PowerShell's own JSON support. A non-interactive run with no token and no
+terminal fails instead of writing a placeholder.
 
-1. Open `http://127.0.0.1:7681/claude`.
-2. Choose **1. Google OAuth**.
-3. `claude` cannot open a local browser. It prints a Google authorization URL; open
-   that URL on any device with a browser, approve access, and copy the code Google
-   shows.
-4. Paste the code into the `claude` prompt. `claude` writes the OAuth token to the
-   agent bind mount, where it survives restarts.
+### Set up Claude Code authentication (`claude`)
 
-The full walkthrough — including token paths and permissions, the concurrent-token
-bug, and the `--remote-control` note — is in
-[docs/claude-auth.md](docs/claude-auth.md). For unattended automation,
-`claude` also supports a `ANTHROPIC_AUTH_TOKEN` provider mode or Application Default
-Credentials (ADC); both are documented there.
+Setup already rendered your token into `data/claude/settings.json` at mode
+`0600` inside the config directory `data/claude` (mode `0700`). Open
+`http://127.0.0.1:7681/claude` and start working; the token survives restarts
+because the whole config directory is bind-mounted at `/home/dev/.claude` with
+`CLAUDE_CONFIG_DIR` set.
+
+- **Rotate the token.** Re-run setup with `--reset-key` / `-ResetKey`, or run
+  `HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN='<new-token>' ./scripts/render-claude-settings.sh --dir ./data/claude --reset-key`.
+- **Use an account login instead.** Run `claude auth login` in `/shell` and
+  follow the printed authorization URL on any device with a browser. The login
+  is stored in the same persisted config directory.
+- **Do not** put the token in `.env`, Git, argv, logs, or another client. Never
+  commit `data/claude`.
+
+The full walkthrough — token paths and permissions, preserve-on-rerun and reset,
+the config persistence contract, and the concurrent-session note — is in
+[docs/claude-auth.md](docs/claude-auth.md).
 
 ## Browser routes and workspace UX
 
@@ -184,7 +211,7 @@ between them with a shared persisted `EN / ไทย / 中文` language selector
 | `/claude` | Claude Code CLI (`claude`) TUI in a persistent tmux session, with drag-and-drop, clipboard paste, and mobile `📎 Upload` plus `⌨`, language, and theme controls in the top bar. |
 | `/studio` | **Studio** — resizable desktop split-screen (`>= 900px`) pairing `/claude` beside a live **Preview route** viewport (app/port selector, Refresh, `?port=` deep-link, path bar, Reload, Desktop/Mobile `390×844` toggle, Open Preview, Open Direct); switches to a two-tab Agent/Preview view below `900px` while keeping both iframes mounted. |
 | `/files` | **Files route** — workspace-contained (`/workspace`) file browser with upload/download, folder creation, confirmed rename/delete, plain-text editor (<= 1 MiB) with masked `.env` editing (`0600` creation and automatic `.gitignore` check/fix), and streamed Smart Project ZIP export (<= 250 MiB, excluding `node_modules`, `.git`, caches, `.uploads`, and `.env*` by default; opt-in `?include_env=1`). |
-| `/shell` | Login shell (`bash -l` in `/workspace`) with `claudey`, `checkpoint`, and `undo` aliases plus drag-and-drop, clipboard paste, and mobile uploads. |
+| `/shell` | Login shell (`bash -l` in `/workspace`) with `claudey`/`ccc` (start Claude with permissions bypassed), `checkpoint`, and `undo` aliases plus drag-and-drop, clipboard paste, and mobile uploads. |
 | `/preview/<port>/` | **Preview route** — streaming HTTP and WebSocket proxy over single port `7681` for detected in-container dev servers (IPv4 and IPv6-only `[::1]`) and sibling Docker Compose web containers. Strips router Basic Auth while preserving app `Bearer`/custom headers, streams SSE/SSR, negotiates WebSocket subprotocols (such as `vite-hmr`), and provides a direct `http://127.0.0.1:<port>` escape hatch. |
 | `/database` | **Database route** — proxies the internal pgAdmin 4 service (opens in a new tab from the Mission Control Strip; no host port published). |
 
@@ -224,10 +251,10 @@ snapshotted to a hidden Git ref (`refs/holyclauder/undo-backups/<timestamp>`)
 first, and restoring an earlier checkpoint appends a new restore commit without
 rewriting branch history. Before staging, `hc-checkpoint` enforces a secret
 guardrail that keeps `.env`, `.env*.local`, `*.pem`, and `*.key` ignored and out
-of Git (while allowing safe templates such as `.env.example`). At startup,
-HolyClauder also seeds `~/.claude/config/rules/holyclauder-checkpoints.md` so
-`claude` initializes new projects safely and saves named checkpoints around risky
-edits.
+of Git (while allowing safe templates such as `.env.example`). The baked managed
+rules in `/etc/claude-code/CLAUDE.md` tell `claude` to initialize new projects
+safely and save named checkpoints around risky edits; there is no runtime rule
+seeder.
 
 ## Platform support matrix
 
@@ -257,7 +284,7 @@ closed.
 
 | Component | Version | Notes |
 | --- | --- | --- |
-| Claude Code CLI (`claude`) | latest at build | Fetched from the upstream manifest on every CI build (SHA-512 verified). Runtime auto-update is disabled (`DISABLE_AUTOUPDATER=true`). |
+| Claude Code CLI (`claude`) | latest at build | Fetched from the upstream manifest on every CI build (SHA-512 verified). The resolved version and SHA-256 are recorded in `/usr/local/share/holyclauder/claude-version.json` and asserted at build time. Runtime auto-update is disabled (`DISABLE_AUTOUPDATER=1`, `DISABLE_UPDATES=1`). |
 | ttyd-mobile | 1.7.9 | Mobile-friendly ttyd fork built from its pinned source archive; two loopback instances behind the authenticated router. |
 | tmux | 3.8 | Compiled into the Debian dev base for OSC 8 hyperlinks and extended keys in `/claude`. |
 | s6-overlay | 3.2.3.2 | PID 1 process supervision. |
@@ -282,9 +309,17 @@ closed.
 | Docker CLI (`docker`) | 29.10.1 | Static client binary; works with the host Docker socket mounted in `docker-compose.yml`. |
 | Docker Compose plugin (`docker compose`) | 5.8.1 | Installed in `/usr/local/lib/docker/cli-plugins`. |
 | Docker Buildx plugin (`docker buildx`) | 0.39.1 | Installed in `/usr/local/lib/docker/cli-plugins`. |
-| Claude Code plugin catalog | official `4f1a475`, utarn-skills `1.8.4`, firebase `1.1.0` | 29 plugins baked from pinned, image-local marketplaces: 13 enabled, 16 installed but disabled. Seeded into `~/.claude/plugins` on first start; `CLAUDE_CODE_PLUGIN_SEED_DIR` points at the read-only root. |
+| Claude Code plugin catalog | official `4f1a475`, utarn-skills `1.8.4`, firebase `1.1.0` | 29 plugins baked from pinned, image-local marketplaces: 13 enabled, 16 installed but disabled. The entrypoint seeds the catalog into the persisted `~/.claude/plugins`, merges the registry without overwriting user installs, and re-seeds only when the baked manifest hash changes; `CLAUDE_CODE_PLUGIN_SEED_DIR` points at the read-only root. |
 | PostgreSQL (Compose service) | 19.0-trixie | Companion database container on the shared bridge network with persistent volume `postgres_data:/var/lib/postgresql`. |
 | PostgreSQL client (`psql`) | 19.x | Installed from the PGDG PostgreSQL 19 apt repository (Debian bookworm only ships the 15 client); connects to the companion `postgres:19.0-trixie` service. |
+
+The enabled set is clangd, csharp, php, pyright, rust-analyzer, and typescript
+LSPs plus `code-review`, `frontend-design`, `github`, `playwright`,
+`superpowers`, `utarn-skills`, and `firebase`. The sixteen installed-but-disabled
+plugins are the seven remaining LSPs, `claude-md-management`, `code-simplifier`,
+`feature-dev`, `security-guidance`, `skill-creator`, `context7`,
+`brightdata-plugin`, `stripe`, and `figma`; enable any of them in the persisted
+settings without rebuilding.
 
 The baked plugin catalog itself loads without network. Three enabled plugins
 declare MCP servers that can still fetch packages or reach a remote API on first
@@ -309,7 +344,7 @@ SHA-256 verified. Versions are recorded at build time in
 | `csharp-lsp` | `csharp-ls` | csharp-ls 0.28.0 on .NET SDK 10.0.404 |
 | `gopls-lsp` | `gopls` | gopls v0.24.0 (Go 1.27.4) |
 | `jdtls-lsp` | `jdtls` | Eclipse JDT.LS 1.60.0 on Temurin JDK 21.0.13.1+2 |
-| `kotlin-lsp` | `kotlin-lsp --stdio` | JetBrains Kotlin LSP 271.3588.0 |
+| `kotlin-lsp` | `kotlin-lsp --stdio` | JetBrains Kotlin LSP 271.3588.0-EAP |
 | `liquid-lsp` | `shopify theme language-server` | Shopify CLI 5.2.3 (external server) |
 | `lua-lsp` | `lua-language-server` | LuaLS 3.19.2 (Lua 5.4 present) |
 | `php-lsp` | `intelephense --stdio` | Intelephense 1.18.5 (PHP 8.2) |
@@ -362,12 +397,11 @@ The image keeps a deliberately slim surface.
   img2pdf, matplotlib, seaborn) are intentionally **excluded**; the shipped
   readers cover text extraction, inspection, and signature checks.
 - `CloudCLI` is out of scope and not shipped.
-- The Claude Code Claude proxy (`claude-claude-proxy`) is out of scope and
-  not shipped.
-- `Claude Code` is out of scope and not shipped.
+- The `claude-claude-proxy` compatibility proxy is out of scope and not shipped.
 - Other third-party AI CLIs are out of scope and not shipped.
 
-Use the built-in `claude` CLI; do not extract its OAuth token for another client.
+Use the built-in `claude` CLI; do not extract or repurpose its credential for
+another client.
 
 ## Compose configuration
 
@@ -381,22 +415,23 @@ route** can lazily connect native-Linux loopback sibling Compose web containers
 without DNS collisions or disrupting sibling `docker compose down`. It publishes
 the terminal router (`127.0.0.1:${HOLYCLAUDER_TERMINAL_PORT:-7681}:7681`),
 thirteen loopback dev-server **published ports**, the web port, SSH
-(`127.0.0.1:2222:22`), and the Postgres host port by default, declares six core
-host bind mounts plus the `claude` Docker named volume, PostgreSQL's persistent
-volume (`postgres_data:/var/lib/postgresql`), and pgAdmin's `pgadmin_data`
-volume. The same file mounts the host Docker daemon socket
+(`127.0.0.1:2222:22`), and the Postgres host port by default, declares seven
+core host bind mounts (workspace, Claude config, terminal state, three CLI
+credential stores, and host Git config), PostgreSQL's persistent volume
+(`postgres_data:/var/lib/postgresql`), and pgAdmin's `pgadmin_data` volume. The
+same file mounts the host Docker daemon socket
 (`${HOLYCLAUDER_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock`) so
 `docker`, `docker compose`, and `docker buildx` inside the container can create
 sibling containers on the host daemon (the entrypoint automatically adds `dev` to
 the socket's GID group; on Docker Desktop, which presents the socket as
 `root:root`, it adds `dev` to the container's root group).
-`tests/compose_contract_smoke.sh` enforces the contract. On startup the container
-also auto-generates Claude Code global rules telling `claude` to prefer the
-companion PostgreSQL database (using the existing `DATABASE_URL`/`PG*`
-credentials), to prefer those published ports for in-container dev servers unless
-`HOLYCLAUDER_PUBLISHED_PORTS` is explicitly emptied, to deploy every app it
-creates with Docker Compose, PostgreSQL, and `run.sh` / `run.ps1`, and to save
-named **checkpoints** with `hc-checkpoint` around risky edits.
+`tests/compose_contract_smoke.sh` enforces the contract.
+
+On startup the entrypoint seeds the baked plugin catalog into the persisted
+Claude config directory, preserving user installs and re-seeding only when the
+baked manifest changes. The four organization-wide rules (companion PostgreSQL,
+published ports, Docker Compose deployment, and checkpoints) are baked into
+`/etc/claude-code/CLAUDE.md`; there is no runtime rule seeder.
 
 Start it with `docker compose up -d --build`. Every environment variable,
 published port, and mount is described in
@@ -455,60 +490,64 @@ sibling container on the `holyclauder` network). The only allowed SSH user is
 `dev`, and password authentication uses the same `TTYD_PASSWORD` as the browser
 terminal.
 
-### Claude Code app-deployment rule
+### Managed operating rules (`/etc/claude-code/CLAUDE.md`)
 
-At startup the container always writes
-`~/.claude/config/rules/holyclauder-app-deployment.md` (inside the agent-state
-mount, `HOLYCLAUDER_AGENT_DIR`). The rule tells `claude` that every app it creates
-must:
+The image bakes four organization-wide rules into `/etc/claude-code/CLAUDE.md`
+(mode `0644`, marker `<!-- managed-by: holyclauder -->`). A project `CLAUDE.md`
+takes precedence when it is more specific. The rules tell `claude` to:
 
-- deploy with Docker Compose (a `docker-compose.yml` at the app root; a bare
-  `npm run dev` or an ad-hoc background process is not the deployment path);
-- ship `run.sh` and `run.ps1` supporting `start`, `stop`, `restart`, and `list`,
-  with `start` and `list` printing every access URL/port;
-- use PostgreSQL for persistence (never SQLite, an in-memory store, or JSON
-  files), including the companion `postgres` service in the app's own Compose
-  file for local deployment.
+- prefer the companion `postgres` service and its `DATABASE_URL`/`PG*`
+  credentials instead of starting a second database;
+- run dev servers on the ports in `HOLYCLAUDER_PUBLISHED_PORTS` and expose apps
+  through the authenticated **Preview route** rather than publishing new host
+  ports;
+- deploy with Docker Compose (a `docker-compose.yml` at the app root), ship
+  `run.sh` and `run.ps1` supporting `start`, `stop`, `restart`, and `list`, and
+  use PostgreSQL for persistence;
+- initialize projects with `hc-checkpoint init` and save named checkpoints before
+  risky edits, using non-destructive `undo`/`redo`.
 
-The image ships reference implementations at
+The image ships reference launchers at
 `/usr/local/share/holyclauder/templates/run.sh` and
 `/usr/local/share/holyclauder/templates/run.ps1`; `claude` copies and adapts them
-instead of inventing a launcher. The rule is marked
-`<!-- managed-by: holyclauder -->`, rewritten only when its content changes, and
-never overwrites a user-authored file at that path.
+instead of inventing a launcher. There is no runtime rule seeder: the managed
+file is part of the image and changes only when the image is rebuilt. Skills and
+plugins are delivered through the baked plugin catalog, not flat staging.
 
 ## Persistence and backup
 
-Five host directories are bind-mounted into `holyclauder`, and two Docker named
-volumes persist agent state (`claude`) and PostgreSQL data (`postgres_data`).
-Bind-mount defaults are relative to the repository root, so run Compose from
-there; every path is overridable.
+Seven host directories are bind-mounted into `holyclauder` (the workspace, the
+Claude config directory, terminal state, three CLI credential stores, and the
+host Git config), plus the host Docker socket. Two Docker named volumes persist
+PostgreSQL data and pgAdmin configuration. Bind-mount defaults are relative to
+the repository root, so run Compose from there; every path is overridable.
 
 | Host default / volume | Container path | Contents |
 | --- | --- | --- |
 | `./workspace` (`HOLYCLAUDER_WORKSPACE`) | `/workspace` | Your projects; the container's working directory. |
-| Named volume `claude` (`HOLYCLAUDER_AGENT_DIR`) | `/home/dev/.claude` | OAuth token, CLI settings, auto-seeded skills, conversation and project state. Set `HOLYCLAUDER_AGENT_DIR` to a host path to bind-mount it instead. |
-| `./data/terminal` (`HOLYCLAUDER_TERMINAL_STATE`) | `/home/dev/.local/state` | Terminal/tmux history, independent of agent state. |
+| `./data/claude` (`HOLYCLAUDER_CLAUDE_DIR`) | `/home/dev/.claude` | The whole Claude config directory (`0700`): `settings.json` (token, `0600`), credentials, plugins, project trust, transcripts, and `.claude.json` (`CLAUDE_CONFIG_DIR`). The baked plugin catalog is seeded here on first start. |
+| `./data/terminal` (`HOLYCLAUDER_TERMINAL_STATE`) | `/home/dev/.local/state` | Terminal/tmux history, independent of Claude state. |
 | `./data/gh` (`HOLYCLAUDER_GH_CONFIG_DIR`) | `/home/dev/.config/gh` | GitHub CLI (`gh`) authentication and configuration. |
 | `./data/glab` (`HOLYCLAUDER_GLAB_CONFIG_DIR`) | `/home/dev/.config/glab-cli` | GitLab CLI (`glab`) authentication and configuration. |
 | `./data/bdata` (`HOLYCLAUDER_BDATA_CONFIG_DIR`) | `/home/dev/.config/brightdata-cli` | Bright Data CLI (`bdata`/`brightdata`) credentials and scraper catalog. |
-| Named volume `postgres_data` | `/var/lib/postgresql` (`postgres` service) | PostgreSQL 19 data directory (`/var/lib/postgresql/19/docker`). |
+| `./data/git` (`HOLYCLAUDER_GIT_CONFIG_DIR`) | `/home/dev/.config/git` | Host global Git config copied by setup as `config`. |
+| `postgres_data` | `/var/lib/postgresql` (`postgres` service) | PostgreSQL 19 data directory (`/var/lib/postgresql/19/docker`). |
+| `pgadmin_data` | `/var/lib/pgadmin` (`pgadmin` service) | pgAdmin configuration, sessions, and generated `servers.json`/`.pgpass`. |
 
-The `claude` volume preserves the claude login across `down`/`up` and
-`--force-recreate`. Back it up with a temporary container (the Compose project
-prefixes the volume name, so the default is `holyclauder_claude`):
+The `data/claude` bind mount preserves the token and login across `down`/`up`
+and `--force-recreate`. Back it up from the host:
 
 ```bash
-docker run --rm -v holyclauder_claude:/agent -v "$PWD":/backup \
-  alpine tar -C /agent -czf /backup/claude.tgz .
+tar -C ./data/claude -czf claude-config.tgz .
 ```
 
-Back up `./workspace` for your work. A restored agent volume is a credential
-move, so treat it as a secret and avoid copying it to untrusted machines. The
-OAuth token inside is written with mode `0600`; `claude` is the only writer.
+Back up `./workspace` for your work. A restored Claude config directory is a
+credential move, so treat it as a secret and avoid copying it to untrusted
+machines. `settings.json` is mode `0600`; the config directory should be `0700`.
 
-The host bind-mount credential stores (`data/gh`, `data/glab`, `data/bdata`) are
-set to `chmod 700`; Docker manages the `claude` volume.
+The host credential stores (`data/claude`, `data/gh`, `data/glab`, `data/bdata`)
+are set to `chmod 700`. The Docker socket mount grants host-root-equivalent
+control over the Docker daemon; see [Compose configuration](#compose-configuration).
 
 ## Security posture
 
@@ -532,8 +571,10 @@ set to `chmod 700`; Docker manages the `claude` volume.
   sandbox; `shm_size: 2g` supplies enough `/dev/shm`.
 - **`claude`'s own sandbox may degrade.** Inside the container it can fall back to
   `request-review`; that is expected and does not require extra capabilities.
-- **Credentials stay on the bind mount.** The OAuth token is mode `0600`; the
-  agent directory should be `0700` on the host.
+- **Credentials stay on the bind mount.** The token is in
+  `data/claude/settings.json` at mode `0600`; `data/claude` should be `0700` on
+  the host. The repository template carries `[PLACEHOLDER]` and the image's
+  settings seed carries no token.
 - **PUID/PGID ownership.** The entrypoint remaps the `dev` user to `PUID:PGID`.
   On Linux set these to `id -u`/`id -g` so files in the workspace and state
   directories are owned by you, not root. `0` is rejected.
@@ -560,8 +601,10 @@ Bump the version with `node scripts/bump-version.mjs patch` (or `minor`,
 default, and the two version mentions in this README.
 
 Runner setup, SELinux notes, and operational rules are in
-[docs/runner-provisioning.md](docs/runner-provisioning.md). First-publish results
-are recorded separately when the pipeline runs; this document does not claim any.
+[docs/runner-provisioning.md](docs/runner-provisioning.md). Pulled-artifact
+verification is described in
+[docs/first-publish.md](docs/first-publish.md); this document does not claim a
+`1.0.0` publish has already been pull-verified.
 
 ### Debian dev base image
 
@@ -585,20 +628,21 @@ builds pull it instead of compiling tmux.
 
 ## Troubleshooting
 
-### Headless OAuth
+### Authentication, token, and account login
 
-- **No browser in the container.** `claude` prints an authorization URL. Open it on
-  your laptop or phone, approve, and paste the code back into the terminal. No
-  callback port needs to be published.
-- **Do not start a second `claude`.** Only one process should own the token. Use the
-  existing tmux session:
+- **Missing or rejected token.** Confirm `data/claude/settings.json` exists at
+  mode `0600` and has a usable `env.ANTHROPIC_AUTH_TOKEN`. Re-run setup with
+  `--reset-key` / `-ResetKey` to replace it. The token is never in `.env`; do not
+  add it there.
+- **Prefer an account login?** Run `claude auth login` in `/shell`. It prints an
+  authorization URL for an OAuth-style browser flow; open it on your laptop or
+  phone. No callback port needs to be published.
+- **Do not start a second `claude`.** Use the existing tmux session:
   `docker exec -it -u dev -e HOME=/home/dev holyclauder tmux attach -t claude`.
-- **Recover a bad token.** Stop extra `claude` processes, delete
-  `~/.claude/claude-cli/claude-oauth-token`, reconnect to `/claude`, and
-  sign in again. Concurrent `claude` processes can overwrite the token with
-  `{"token": null}`; keep a single tmux session.
-- **Still signed out?** Check file ownership and mode as described in
-  [docs/claude-auth.md](docs/claude-auth.md).
+  Concurrent `claude` processes can race while updating the shared config state.
+- **Still signed out?** Check file ownership and modes as described in
+  [docs/claude-auth.md](docs/claude-auth.md), and run
+  `claude auth status --json` in `/shell` for the local readiness probe.
 
 ### CRLF line endings
 
@@ -639,8 +683,8 @@ Do not edit repository files with an editor that writes CRLF.
 ### Terminal rendering
 
 - The terminal exports `TERM=xterm-256color` and the image seeds a tmux 3.8 config
-  with truecolor (`tmux-256color`), OSC 8 hyperlinks (for wrapped multi-line links
-  such as Google OAuth URLs), extended keys, mouse support, and a large scrollback.
+  with truecolor (`tmux-256color`), OSC 8 hyperlinks (for wrapped multi-line
+  authorization URLs), extended keys, mouse support, and a large scrollback.
 - If colors or mouse behavior are wrong, verify your browser isn't forcing a
   reduced palette, and run `tmux -V` inside `/shell`. Re-seed the config by
   removing `~/.tmux.conf` only if you have not customized it (it lives on the
@@ -697,13 +741,25 @@ with `TTYD_PASSWORD`.
 - GPU passthrough
 - Mosh access (SSH itself is published on loopback host port 2222)
 - `CloudCLI`
-- `Claude Code`
-- The Claude Code Claude proxy (`claude-claude-proxy`)
+- The `claude-claude-proxy` compatibility proxy
 - Other third-party AI CLIs
 - Per-OS launcher scripts
 - Scheduled automatic dependency/tool bumps, with one deliberate exception: the
   daily Debian point-release base image workflow (`publish-debian-dev.yml`)
 - SBOM generation and slim/minimal image variants
+
+## Attribution and license
+
+HolyClauder is a Claude Code-first derivative of **HolyGravity**, the
+browser-first coding container by the same author. It reuses HolyGravity's
+architecture, routes, browser UX, setup contract, and vocabulary with Claude
+Code as the agent. See [NOTICE](NOTICE) for the full attribution.
+
+This repository has **no `LICENSE` file**, and nothing in the README or NOTICE
+grants or implies a license to HolyClauder or HolyGravity. Third-party
+components (Claude Code, ttyd-mobile, tmux, s6-overlay, Debian, the language
+toolchains, PostgreSQL, pgAdmin, Playwright/Chromium, and the plugin
+marketplaces) remain under their own licenses and terms.
 
 ## Repository layout
 
@@ -713,17 +769,19 @@ with `TTYD_PASSWORD`.
 ├── Dockerfile                 # amd64 build; pinned downloads and checksums
 ├── Dockerfile.debian-dev      # reusable Debian build base (deps + tmux 3.8)
 ├── docker-compose.yml         # the Compose stack (holyclauder + postgres + pgadmin)
-├── GLOSSARY.md                # project vocabulary
+├── CONTEXT.md                 # project vocabulary (single-context glossary)
+├── NOTICE                     # HolyGravity attribution and license status
 ├── .env.example               # every supported setting with defaults
 ├── config/tmux.conf           # seeded tmux defaults
 ├── docs/
 │   ├── adr/                   # architecture decision records
-│   ├── claude-auth.md    # headless OAuth and agent state
+│   ├── claude-auth.md         # token contract, config persistence, and account login
 │   ├── configuration.md       # env vars, ports, and mounts reference
+│   ├── first-publish.md       # pulled-artifact verification and publish tags
 │   └── runner-provisioning.md # self-hosted publish runner runbook
 ├── s6-overlay/s6-rc.d/        # supervised services (terminals + sshd)
 ├── scripts/                   # entrypoint, terminal router (`holyclauder_router/`),
-│                              # `hc-checkpoint`, installers, rule seeders, release gate,
+│                              # `hc-checkpoint`, plugin/LSP installers, release gate,
 │                              # auto-setup (setup.sh / setup.ps1), and
 │                              # publish-debian-dev.mjs
 └── tests/                     # smoke suites and contract tests
@@ -731,10 +789,15 @@ with `TTYD_PASSWORD`.
 
 ## Where to go next
 
+- [CONTEXT.md](CONTEXT.md) — the single glossary for HolyGravity vocabulary and
+  HolyClauder terms.
+- [NOTICE](NOTICE) — HolyGravity attribution and the license status.
 - [docs/configuration.md](docs/configuration.md) — every environment variable,
   port, and mount with defaults and overrides.
-- [docs/claude-auth.md](docs/claude-auth.md) — authentication, token
-  recovery, persistence, and remote-control notes.
+- [docs/claude-auth.md](docs/claude-auth.md) — the token contract, config
+  persistence, reset, and account login.
+- [docs/first-publish.md](docs/first-publish.md) — image tags and pulled-artifact
+  verification.
 - [docs/runner-provisioning.md](docs/runner-provisioning.md) — publishing runner
   setup.
 - [docker-compose.yml](docker-compose.yml) — the Compose stack.

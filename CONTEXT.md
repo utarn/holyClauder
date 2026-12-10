@@ -1,10 +1,27 @@
 # HolyClauder
 
-A containerized development environment that exposes one authenticated browser
-entry point for a dashboard, a shell, an agent, a database UI, a file browser,
-and live app previews.
+A Claude Code-first, containerized development environment that exposes one
+authenticated browser entry point for a dashboard, a shell, the Claude Code
+agent, a database UI, a file browser, and live app previews. It reproduces the
+feature surface of HolyGravity with Claude Code as the agent.
 
 ## Language
+
+**HolyGravity**:
+The upstream browser-first coding container created by the same author. It
+provides the architecture, routes, browser UX, setup contract, and vocabulary
+that HolyClauder reproduces; HolyGravity is not shipped in this image.
+_Avoid_: the old product, upstream
+
+**HolyClauder**:
+This project: a Claude Code-first clone of HolyGravity distributed as an
+amd64-only image plus host setup scripts.
+_Avoid_: fork, wrapper
+
+**Claude Code**:
+The coding agent CLI installed in the image as `claude` (latest at build time,
+exact version recorded; runtime auto-update disabled). The only agent shipped.
+_Avoid_: the agent, AI CLI
 
 **Core stack**:
 The `holyclauder` container, the companion `postgres` service, and the
@@ -68,5 +85,49 @@ _Avoid_: workspace root, repo folder
 
 **Checkpoint**:
 A Git commit inside a project that serves as a beginner-facing restore point
-for Time Machine / Undo.
+for Time Machine / Undo, managed by the `hc-checkpoint` CLI and its
+`checkpoint` and `undo` aliases.
 _Avoid_: backup archive, snapshot store
+
+**Claude config directory**:
+The host bind mount `${HOLYCLAUDER_CLAUDE_DIR}` (default `./data/claude`)
+mounted at `/home/dev/.claude` and selected by `CLAUDE_CONFIG_DIR`. It holds
+`settings.json` (token, mode `0600`), credentials, plugins, project trust,
+transcripts, and `.claude.json`; the host directory is kept `0700`.
+_Avoid_: agent volume, OAuth token file
+
+**Token**:
+The Anthropic-compatible API token in `settings.json` under
+`env.ANTHROPIC_AUTH_TOKEN`. Setup reads it from
+`HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN` or a hidden prompt and renders the settings
+at mode `0600`; `--reset-key` / `-ResetKey` rotates it. It is never written to
+`.env`, argv, logs, Git, or the image.
+_Avoid_: API key in .env, OAuth token
+
+**Plugin catalog**:
+The 29 Claude Code plugins baked into the image from three pinned, image-local
+marketplaces (official, utarn, firebase): 13 enabled and 16 installed but
+disabled.
+_Avoid_: pip market, agent extensions
+
+**Plugin seed**:
+The read-only image tree at `CLAUDE_CODE_PLUGIN_SEED_DIR`
+(`/usr/local/share/holyclauder/plugins`). On first start the entrypoint copies
+missing files into the persisted config directory and merges the plugin and
+marketplace registries, preserving user installs and re-seeding only when the
+baked manifest changes.
+_Avoid_: plugin sync, plugin volume
+
+**Managed rules**:
+The four organization-wide Claude instructions baked into
+`/etc/claude-code/CLAUDE.md` (mode `0644`, marker
+`managed-by: holyclauder`): prefer the companion PostgreSQL, use the published
+dev-server ports, deploy with Docker Compose and `run.sh`/`run.ps1`, and save
+checkpoints. A project `CLAUDE.md` takes precedence.
+_Avoid_: global prompt, system prompt file
+
+**Image tag**:
+A published reference for `registry2.zarimpun.com/ddmt/holyclauder`:
+`X.Y.Z`/`vX.Y.Z` (read from `VERSION`, currently `1.0.0`), `sha-<12>`, and
+`latest`, for `linux/amd64` only.
+_Avoid_: build number, release ID

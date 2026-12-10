@@ -1,0 +1,27 @@
+# NOTICE
+
+HolyClauder is a Claude Code-first derivative of **HolyGravity**, the
+browser-first, containerized development environment created by Utharn
+Buranasaksee. HolyGravity provides the architecture, browser routes, Mission
+Control Strip, setup contract, persistence model, checkpoint UX, and project
+vocabulary that HolyClauder reproduces with Claude Code as the coding agent.
+
+Upstream project: <https://github.com/utarn/holygravity>
+
+HolyClauder replaces HolyGravity's original agent with the Claude Code CLI
+(`claude`), removes the original agent's authentication modes, and bakes the
+Claude Code plugin and language-server catalog described in the README.
+
+Third-party components remain subject to their own licenses and terms,
+including Claude Code, ttyd-mobile, tmux, s6-overlay, Debian, Node.js, Python,
+Go, Rust, .NET, Flutter/Dart, PostgreSQL, pgAdmin 4, Playwright, Chromium, and
+the plugin marketplaces (official, utarn, and firebase). Claude Code is
+installed unmodified, and each user supplies their own credential.
+
+## License status
+
+This repository does **not** include a `LICENSE` file, and nothing in this
+NOTICE grants, transfers, or implies a license to HolyClauder or HolyGravity.
+Consult the repository owner or the upstream project for licensing terms. Do
+not assume the project is open source, redistributable, or usable under any
+particular license.
