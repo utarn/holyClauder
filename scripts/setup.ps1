@@ -4,15 +4,19 @@
 #
 # Locates (or shallow-clones) the repository, writes a .env with the default
 # terminal password and a generated Postgres password, creates the bind-mount
-# roots, pulls the published image (falling back to a local build), and starts
-# the Compose stack.
+# roots, pulls the published image (falling back to an already-present local
+# image, then to a local build), and starts the Compose stack.
 #
 # Usage:
-#   setup.ps1 [-Dir DIR] [-Ref REF] [-NoStart] [-Build] [-Full] [-Help]
+#   setup.ps1 [-Dir DIR] [-Ref REF] [-NoStart] [-Build] [-Full]
+#             [-SkipPrereqs] [-SkipGitConfig] [-ResetKey] [-Help]
 #
 # The same settings can be given as environment variables:
 #   HOLYCLAUDER_SETUP_DIR, HOLYCLAUDER_SETUP_REF, HOLYCLAUDER_SETUP_START,
-#   HOLYCLAUDER_SETUP_BUILD, HOLYCLAUDER_SETUP_COMPOSE
+#   HOLYCLAUDER_SETUP_BUILD, HOLYCLAUDER_SETUP_COMPOSE,
+#   HOLYCLAUDER_SETUP_PREREQS, HOLYCLAUDER_SETUP_GIT,
+#   HOLYCLAUDER_SETUP_RESET_KEY, HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN,
+#   HOLYCLAUDER_GIT_NAME, HOLYCLAUDER_GIT_EMAIL
 #
 # Typical one-liner:
 #   irm https://raw.githubusercontent.com/utarn/holyclauder/main/scripts/setup.ps1 | iex
@@ -81,8 +85,9 @@ usage: setup.ps1 [options]
   -SkipPrereqs Do not install Git, Docker Desktop, or VS Code
                (env HOLYCLAUDER_SETUP_PREREQS=0)
   -SkipGitConfig Do not configure the Git identity or copy the host config
+               (env HOLYCLAUDER_SETUP_GIT=0)
   -ResetKey   Re-prompt for the Claude API token and replace an existing one
-                 (env HOLYCLAUDER_SETUP_GIT=0)
+               (env HOLYCLAUDER_SETUP_RESET_KEY=1)
   -Help       Show this help
 '@
     }
@@ -138,6 +143,15 @@ usage: setup.ps1 [options]
             return $Default
         }
         return $value
+    }
+
+    # True when KEY appears in an env file. Get-EnvValue cannot distinguish an
+    # absent key from one whose value falls back to the default.
+    function Test-EnvKey {
+        param([string]$Path, [string]$Key)
+        $pattern = '^\s*' + [regex]::Escape($Key) + '='
+        $line = Get-Content -LiteralPath $Path | Where-Object { $_ -match $pattern } | Select-Object -First 1
+        return [bool]$line
     }
 
     function Set-EnvValue {
@@ -611,6 +625,9 @@ usage: setup.ps1 [options]
             if ($chmod) {
                 try {
                     & chmod 700 $path
+                    # `chmod 700` preserves a directory's setgid bit on Linux
+                    # when the parent is setgid; clear it for an exact 0700.
+                    & chmod g-s $path
                 } catch {
                     # Best effort.
                 }
@@ -619,6 +636,37 @@ usage: setup.ps1 [options]
         Write-Info "  $path"
     }
 
+
+    # True when the exact Compose image reference already exists locally. Used
+    # when the registry pull fails (offline host or registry outage): an image
+    # built or pulled earlier must be reused instead of triggering a rebuild.
+    function Test-LocalImage {
+        param([string]$Reference)
+        & docker image inspect $Reference *> $null
+        return ($LASTEXITCODE -eq 0)
+    }
+
+    # The image Compose will actually start, honoring process-environment
+    # precedence over .env. `docker compose config` applies Compose's own
+    # interpolation rules, so this is exactly the reference pull/up use. Fall
+    # back to the published tag when Compose cannot answer.
+    function Get-EffectiveImage {
+        param([string]$ComposeFile, [string]$Fallback)
+        try {
+            $json = (& docker compose -f $ComposeFile config --format json 2>$null | Out-String)
+            if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($json)) {
+                return $Fallback
+            }
+            $config = $json | ConvertFrom-Json
+            $effective = [string]$config.services.holyclauder.image
+            if ([string]::IsNullOrWhiteSpace($effective)) {
+                return $Fallback
+            }
+            return $effective
+        } catch {
+            return $Fallback
+        }
+    }
 
     function Resolve-ClaudeTemplate {
         param([string]$RepoRoot, [string]$ScriptRoot)
@@ -656,7 +704,11 @@ usage: setup.ps1 [options]
                 throw "Existing Claude settings are not valid JSON: $target (use -ResetKey)"
             }
             $existingToken = [string]$existing.env.ANTHROPIC_AUTH_TOKEN
-            if ([string]::IsNullOrWhiteSpace($existingToken) -or $existingToken -eq '[PLACEHOLDER]') {
+            $existingValid = -not ([string]::IsNullOrWhiteSpace($existingToken) -or
+                $existingToken -eq '[PLACEHOLDER]' -or
+                $existingToken.Length -lt 8 -or
+                $existingToken -match '\s')
+            if (-not $existingValid) {
                 throw "Existing Claude settings have no usable token: $target (use -ResetKey)"
             }
             Write-Info "Preserving existing Claude settings: $target"
@@ -677,6 +729,12 @@ usage: setup.ps1 [options]
         $json = $settings | ConvertTo-Json -Depth 20
         $tmp = Join-Path $targetDir ('.settings.' + [guid]::NewGuid().ToString('N'))
         [IO.File]::WriteAllText($tmp, $json, (New-Object System.Text.UTF8Encoding($false)))
+        # Restrict the secret-bearing temp file before it is renamed into place
+        # so settings.json is never briefly readable by group/other.
+        if ($env:OS -ne 'Windows_NT') {
+            $chmod = Get-Command chmod -ErrorAction SilentlyContinue
+            if ($chmod) { & chmod 600 $tmp }
+        }
         Move-Item -Force -LiteralPath $tmp -Destination $target
         if ($env:OS -ne 'Windows_NT') {
             $chmod = Get-Command chmod -ErrorAction SilentlyContinue
@@ -847,10 +905,18 @@ usage: setup.ps1 [options]
             if ([string]::IsNullOrEmpty($existingPassword) -or $existingPassword -eq 'mdmt') {
                 Write-Warn 'Existing .env uses the public default TTYD_PASSWORD. Change it before exposing the terminal.'
             }
-            $existingImage = Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_IMAGE' -Default 'registry2.zarimpun.com/ddmt/holyclauder:1.0.0'
-            if ($existingImage -ne $image) {
+            # The key must exist so Compose does not silently fall back to its
+            # `holyclauder:local` default. An absent *or* empty key is repaired;
+            # a different value is updated to the published tag.
+            if (-not (Test-EnvKey -Path '.env' -Key 'HOLYCLAUDER_IMAGE')) {
                 Set-EnvValue -Path '.env' -Key 'HOLYCLAUDER_IMAGE' -Value $image
-                Write-Info "Updated HOLYCLAUDER_IMAGE to $image"
+                Write-Info "Added HOLYCLAUDER_IMAGE=$image to .env"
+            } else {
+                $existingImage = Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_IMAGE' -Default ''
+                if ($existingImage -ne $image) {
+                    Set-EnvValue -Path '.env' -Key 'HOLYCLAUDER_IMAGE' -Value $image
+                    Write-Info "Updated HOLYCLAUDER_IMAGE to $image"
+                }
             }
             Write-Info 'Using existing .env (other values left unchanged)'
         }
@@ -885,6 +951,7 @@ usage: setup.ps1 [options]
         $composeFile = 'docker-compose.yml'
 
         if ($SetupStart -eq '1') {
+            $effectiveImage = Get-EffectiveImage -ComposeFile $composeFile -Fallback $image
             if ($SetupBuild -eq '1') {
                 Write-Info 'Building the image locally'
                 & docker compose -f $composeFile up -d --build
@@ -892,7 +959,7 @@ usage: setup.ps1 [options]
                     throw "docker compose up failed (exit $LASTEXITCODE)"
                 }
             } else {
-                Write-Info "Pulling $image"
+                Write-Info "Pulling $effectiveImage"
                 & docker compose -f $composeFile pull holyclauder
                 if ($LASTEXITCODE -eq 0) {
                     & docker compose -f $composeFile up -d
@@ -900,10 +967,15 @@ usage: setup.ps1 [options]
                         throw "docker compose up failed (exit $LASTEXITCODE)"
                     }
                 } else {
-                    Write-Warn 'Pull failed; building the image locally instead.'
-                    & docker compose -f $composeFile up -d --build
+                    if (Test-LocalImage -Reference $effectiveImage) {
+                        Write-Warn "Pull failed; using the existing local $effectiveImage image (no rebuild)."
+                        & docker compose -f $composeFile up -d --no-build
+                    } else {
+                        Write-Warn "Pull failed and $effectiveImage is not present locally; building the image locally instead."
+                        & docker compose -f $composeFile up -d --build
+                    }
                     if ($LASTEXITCODE -ne 0) {
-                        throw "docker compose build failed (exit $LASTEXITCODE)"
+                        throw "docker compose up failed (exit $LASTEXITCODE)"
                     }
                 }
             }

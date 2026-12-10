@@ -2,9 +2,10 @@
 
 **Run it in one line.** The setup script clones the repository, writes a `.env`
 with the default terminal password (`mdmt`) and a generated PostgreSQL password,
-creates the bind-mount directories, pulls the published image (falling back to a
-local build), and starts the stack. It prints the terminal URL and password when
-it finishes.
+creates the bind-mount directories, renders the Claude settings with your API
+token, pulls the published image (reusing an already-present local image, then
+falling back to a local build), and starts the stack. It prints the terminal URL
+and password when it finishes.
 
 Linux and macOS:
 
@@ -23,9 +24,14 @@ Docker Desktop (all users; Docker VMM on a fresh install), and VS Code (all
 users) only when they are missing. Set `HOLYCLAUDER_SETUP_PREREQS=0` or pass
 `-SkipPrereqs` to manage those tools yourself.
 
-The setup scripts prompt only for a missing Git identity and copy your global
-Git config into `./data/git` for the container. Pressing Enter at either prompt
-accepts the defaults: `HolyClauder User` and `mdmt@scigrad.com`.
+The setup scripts configure a missing Git identity first (prompting only when
+it is missing, and copying your global Git config into `./data/git` for the
+container), then render the Claude settings with your API token. The token is
+read from `HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN` when set; otherwise the renderer
+prompts (hidden) from the terminal, including when setup itself arrived through
+the piped one-liner (it reads `/dev/tty` when stdin is at EOF). Pressing Enter at
+either Git prompt accepts the defaults: `HolyClauder User` and
+`holyclauder@localhost`.
 
 Prefer the manual path, or need the annotated Compose file? Use the
 [manual quick start](#manual-quick-start).
@@ -128,18 +134,24 @@ Bash also accepts the equivalent flags.
 | `HOLYCLAUDER_GIT_CONFIG_DIR` | — | `./data/git` | Host directory mounted at `/home/dev/.config/git`; the setup scripts copy the global Git config here. |
 
 A newly created `.env` sets
-`HOLYCLAUDER_IMAGE=registry2.zarimpun.com/ddmt/holyclauder:latest`, and an
-existing `.env` is updated to that tag when it differs; all other values are
-preserved. Both scripts refresh an existing checkout with `git pull --ff-only`
-before configuring it.
+`HOLYCLAUDER_IMAGE=registry2.zarimpun.com/ddmt/holyclauder:1.0.0`. An existing
+`.env` gets the key added when it is absent (or repaired when empty) and
+updated to that tag when it differs; all other values are preserved. When
+starting the stack, both scripts resolve the image Compose will actually use
+with `docker compose config`, so a process-environment `HOLYCLAUDER_IMAGE`
+override takes precedence over `.env`. If the registry pull fails, the scripts
+reuse that exact effective image when it is already present locally (for
+example from an earlier run) and only build locally when it is absent. Both
+scripts refresh an existing checkout with `git pull --ff-only` before
+configuring it.
 
 On Windows, `HOLYCLAUDER_SETUP_SOURCE_URL` overrides the URL used when a piped
 run relaunches itself elevated.
 
-An existing `.env` is never modified. Re-running the script is safe. Run it as
-your normal user: it refuses to run as root unless
-`HOLYCLAUDER_SETUP_ALLOW_ROOT=1` is set, because root-owned bind mounts are
-unsupported.
+Apart from ensuring `HOLYCLAUDER_IMAGE` is present and current, an existing
+`.env` is never modified. Re-running the script is safe. Run it as your normal
+user: it refuses to run as root unless `HOLYCLAUDER_SETUP_ALLOW_ROOT=1` is set,
+because root-owned bind mounts are unsupported.
 
 ### Sign in to Claude Code (`claude`)
 

@@ -4,8 +4,8 @@
 #
 # Locates (or shallow-clones) the repository, writes a .env with the default
 # terminal password and a generated Postgres password, creates the bind-mount
-# roots, pulls the published image (falling back to a local build), and starts
-# the Compose stack.
+# roots, pulls the published image (falling back to an already-present local
+# image, then to a local build), and starts the Compose stack.
 #
 # Usage:
 #   setup.sh [--dir DIR] [--ref REF] [--no-start] [--build] [--full] [--help]
@@ -21,8 +21,6 @@
 #     | bash
 # ==============================================================================
 set -Eeuo pipefail
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 REPO_URL="https://github.com/utarn/holyclauder.git"
 IMAGE_REPO="registry2.zarimpun.com/ddmt/holyclauder"
@@ -250,6 +248,9 @@ ensure_dir() {
       die "refusing to use the repository root as a credential mount ($value)"
     fi
     chmod 700 "$target"
+    # `chmod 700` preserves a directory's setgid bit on Linux when the parent
+    # directory is setgid. Clear it so the credential mount is exactly 0700.
+    chmod g-s "$target" 2>/dev/null || true
   fi
   info "  $target"
 }
@@ -396,6 +397,33 @@ version="$(tr -d '[:space:]' <VERSION)"
 [ -n "$version" ] || die "VERSION is empty"
 image="$IMAGE_REPO:1.0.0"
 
+# True when the exact image reference already exists locally. Used when the
+# registry pull fails (offline host or registry outage): an image that was
+# built or pulled earlier must be reused instead of triggering a full rebuild.
+# The reference passed in is the effective image Compose resolved, which may be
+# a process-environment override rather than the .env value.
+local_image_present() {
+  docker image inspect "$1" >/dev/null 2>&1
+}
+
+# The image Compose will actually start, honoring process-environment
+# precedence over .env. `docker compose config` applies Compose's own
+# interpolation rules, so this is exactly the reference pull/up use. Fall back
+# to the published tag when Compose or jq cannot answer.
+resolve_effective_image() {
+  local compose_file="$1" fallback="$2" resolved=""
+  if command -v jq >/dev/null 2>&1; then
+    resolved="$(
+      docker compose -f "$compose_file" config --format json 2>/dev/null |
+        jq -r '.services.holyclauder.image // empty' 2>/dev/null || true
+    )"
+  fi
+  case "$resolved" in
+    '' | null) resolved="$fallback" ;;
+  esac
+  printf '%s\n' "$resolved"
+}
+
 created_env=0
 if [ ! -f .env ]; then
   cp .env.example .env
@@ -419,10 +447,18 @@ else
       warn "Existing .env uses the public default TTYD_PASSWORD. Change it before exposing the terminal."
       ;;
   esac
-  existing_image="$(env_get .env HOLYCLAUDER_IMAGE registry2.zarimpun.com/ddmt/holyclauder:1.0.0)"
-  if [ "$existing_image" != "$image" ]; then
+  # The key must exist so Compose does not silently fall back to its
+  # `holyclauder:local` default. An absent *or* empty key is repaired; a
+  # different value is updated to the published tag.
+  if ! grep -qE "^[[:space:]]*HOLYCLAUDER_IMAGE=" .env 2>/dev/null; then
     env_set .env HOLYCLAUDER_IMAGE "$image"
-    info "Updated HOLYCLAUDER_IMAGE to $image"
+    info "Added HOLYCLAUDER_IMAGE=$image to .env"
+  else
+    existing_image="$(env_get .env HOLYCLAUDER_IMAGE "")"
+    if [ "$existing_image" != "$image" ]; then
+      env_set .env HOLYCLAUDER_IMAGE "$image"
+      info "Updated HOLYCLAUDER_IMAGE to $image"
+    fi
   fi
   info "Using existing .env (other values left unchanged)"
 fi
@@ -457,36 +493,45 @@ if [ "$SETUP_GIT" = "1" ]; then
   fi
 fi
 
-# Render the Claude settings before starting. The renderer prompts (hidden)
-# when no token is supplied and preserves an existing valid file otherwise.
+# Render the Claude settings before starting. The renderer prompts (hidden,
+# from the terminal even when this script itself arrived on a pipe) when no
+# token is supplied and preserves an existing valid file otherwise. Resolve the
+# renderer through the repository root: under `curl ... | bash` or
+# `cat scripts/setup.sh | bash`, BASH_SOURCE points at stdin, not a directory.
 claude_dir="$(env_get .env HOLYCLAUDER_CLAUDE_DIR ./data/claude)"
 case "$claude_dir" in
   /*) claude_dir_abs="$claude_dir" ;;
   *) claude_dir_abs="$repo_root/$claude_dir" ;;
 esac
+renderer="$repo_root/scripts/render-claude-settings.sh"
+[ -f "$renderer" ] || die "renderer not found: $renderer"
 render_args=(--dir "$claude_dir_abs")
 [ "$SETUP_RESET_KEY" = "1" ] && render_args+=(--reset-key)
 if [ -n "$AUTH_TOKEN" ]; then
   HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN="$AUTH_TOKEN" \
-    "$SCRIPT_DIR/render-claude-settings.sh" "${render_args[@]}" ||
+    "$renderer" "${render_args[@]}" ||
     die "Could not render ${claude_dir_abs}/settings.json"
 else
-  "$SCRIPT_DIR/render-claude-settings.sh" "${render_args[@]}" ||
+  "$renderer" "${render_args[@]}" ||
     die "Could not render ${claude_dir_abs}/settings.json (the API token is required)"
 fi
 
 compose_file="docker-compose.yml"
 
 if [ "$SETUP_START" = "1" ]; then
+  effective_image="$(resolve_effective_image "$compose_file" "$image")"
   if [ "$SETUP_BUILD" = "1" ]; then
     info "Building the image locally"
     docker compose -f "$compose_file" up -d --build
   else
-    info "Pulling $image"
+    info "Pulling $effective_image"
     if docker compose -f "$compose_file" pull holyclauder; then
       docker compose -f "$compose_file" up -d
+    elif local_image_present "$effective_image"; then
+      warn "Pull failed; using the existing local $effective_image image (no rebuild)."
+      docker compose -f "$compose_file" up -d --no-build
     else
-      warn "Pull failed; building the image locally instead."
+      warn "Pull failed and $effective_image is not present locally; building the image locally instead."
       docker compose -f "$compose_file" up -d --build
     fi
   fi

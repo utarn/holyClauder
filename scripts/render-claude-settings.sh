@@ -6,8 +6,10 @@
 #   render-claude-settings.sh [--dir DIR] [--reset-key] [--template PATH]
 #
 # The token is read from HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN, or prompted for
-# (hidden) when stdin is a TTY. It is never written to argv, .env, stdout, or
-# Git. An existing valid settings file is preserved unless --reset-key is given.
+# (hidden) from stdin when it is a TTY, or from /dev/tty when the script's stdin
+# is a pipe/EOF but a terminal is still attached (the `curl | bash` case). It is
+# never written to argv, .env, stdout, or Git. An existing valid settings file
+# is preserved unless --reset-key is given.
 # ==============================================================================
 set -Eeuo pipefail
 
@@ -25,11 +27,15 @@ usage: render-claude-settings.sh [options]
   --reset-key      Re-prompt and replace an existing token
   --template PATH  Settings template (default: ../templates/claude-settings.json)
   --help           Show this help
+
+The token is read from HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN. Without it, the
+script prompts (hidden) from stdin when it is a TTY, else from /dev/tty when a
+terminal is attached, and fails clearly when there is no terminal.
 USAGE
 }
 
 die() {
-  printf '[holyclauder-settings] ERROR: %s\n' "$*" >&2
+  printf '[holyclauder-settings] ERROR: %s\n' "$1" >&2
   exit "${2:-1}"
 }
 
@@ -88,25 +94,50 @@ if [ -e "$TARGET" ] && [ "$RESET" -ne 1 ]; then
   exit 0
 fi
 
-if ! is_valid_token "$TOKEN" && [ -t 0 ]; then
+# Where the hidden prompt reads from. A piped `curl ... | bash` has stdin at
+# EOF, but the invoking shell usually still owns a controlling terminal, so
+# /dev/tty is the right source. `{ : </dev/tty; }` only succeeds when the
+# terminal can actually be opened (a readable /dev/tty node is not enough).
+prompt_source=none
+if [ -t 0 ]; then
+  prompt_source=stdin
+elif { : </dev/tty; } 2>/dev/null; then
+  prompt_source=tty
+fi
+
+if ! is_valid_token "$TOKEN" && [ "$prompt_source" != "none" ]; then
   attempts=0
   while ! is_valid_token "$TOKEN" && [ "$attempts" -lt 3 ]; do
     attempts=$((attempts + 1))
-    if ! read -r -s -p "Enter your Anthropic-compatible API token (hidden): " TOKEN; then
-      TOKEN=""
+    if [ "$prompt_source" = "stdin" ]; then
+      if ! read -r -s -p "Enter your Anthropic-compatible API token (hidden): " TOKEN; then
+        TOKEN=""
+      fi
+      printf '\n' >&2
+    else
+      printf 'Enter your Anthropic-compatible API token (hidden): ' >/dev/tty
+      if ! IFS= read -r -s TOKEN </dev/tty; then
+        TOKEN=""
+      fi
+      printf '\n' >/dev/tty
     fi
-    printf '\n' >&2
   done
 fi
 
 if ! is_valid_token "$TOKEN"; then
-  die "no usable token. Set HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN or run interactively (token must be non-empty, not [PLACEHOLDER], and at least 8 characters)." 2
+  if [ "$prompt_source" = "none" ]; then
+    die "no usable token and no terminal to prompt on. Set HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN (token must be non-empty, not [PLACEHOLDER], at least 8 characters, and contain no whitespace)." 2
+  fi
+  die "no usable token. Set HOLYCLAUDER_ANTHROPIC_AUTH_TOKEN or run from a terminal (token must be non-empty, not [PLACEHOLDER], at least 8 characters, and contain no whitespace)." 2
 fi
 
 if ! mkdir -p "$CLAUDE_DIR" 2>/dev/null; then
   die "cannot create $CLAUDE_DIR" 1
 fi
 chmod 700 "$CLAUDE_DIR"
+# Clear an inherited directory setgid bit so the credential directory is
+# exactly 0700 even when the checkout lives under a setgid parent.
+chmod g-s "$CLAUDE_DIR" 2>/dev/null || true
 
 tmp="$(mktemp "${CLAUDE_DIR}/.settings.XXXXXX")"
 cleanup() {
