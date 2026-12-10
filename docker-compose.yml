@@ -199,6 +199,9 @@ services:
       - CLAUDE_CONFIG_DIR=/home/dev/.claude
       # Read-only seed of the baked plugin catalog (see ADR-0004).
       - CLAUDE_CODE_PLUGIN_SEED_DIR=/usr/local/share/holyclauder/plugins
+      # Force HTTPS for any future GitHub marketplace clone/update; the
+      # container has no SSH key, so an SSH remote would fail auth.
+      - CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1
 
       # Comma- or whitespace-separated list of published application ports.
       # Defaults to the thirteen dev ports published above so the entrypoint

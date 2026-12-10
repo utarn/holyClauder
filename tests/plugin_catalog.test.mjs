@@ -143,6 +143,11 @@ test('Compose points the seed at the baked plugin root', () => {
   );
 });
 
+test('Compose forces HTTPS for future marketplace clones', () => {
+  const text = readFileSync(compose, 'utf8');
+  assert.match(text, /CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1/);
+});
+
 test('the entrypoint seeds idempotently from the manifest hash', () => {
   const text = readFileSync(entrypoint, 'utf8');
   assert.match(text, /CLAUDE_PLUGIN_SEED_DIR.*manifest\.json/);
