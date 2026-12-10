@@ -467,7 +467,7 @@ inside the container must listen on the same port.
 | `127.0.0.1:4173:4173`, `127.0.0.1:4174:4174`, `127.0.0.1:4175:4175` | Vite preview servers |
 | `127.0.0.1:8000:8000`, `127.0.0.1:8001:8001`, `127.0.0.1:8002:8002` | Django, Flask, `python3 -m http.server`, `http-server` |
 | `127.0.0.1:${HOLYCLAUDER_WEB_PORT:-8080}:${HOLYCLAUDER_WEB_PORT:-8080}` | Arbitrary web app on an overridable port |
-| `127.0.0.1:2222:22` | SSH server (host `2222` → container `22`) |
+| `127.0.0.1:${HOLYCLAUDER_SSH_PORT:-2222}:22` | SSH server (host `2222` by default → container `22`) |
 
 PostgreSQL is also published on loopback at
 `127.0.0.1:${HOLYCLAUDER_POSTGRES_PORT:-5432}:5432` for host GUI clients.

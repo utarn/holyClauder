@@ -117,7 +117,7 @@ services:
       - "127.0.0.1:8001:8001"  # Generic HTTP server (second instance)
       - "127.0.0.1:8002:8002"  # Generic HTTP server (third instance)
       - "127.0.0.1:${HOLYCLAUDER_WEB_PORT:-8080}:${HOLYCLAUDER_WEB_PORT:-8080}"  # Arbitrary app web port
-      - "127.0.0.1:2222:22"    # SSH (host 2222 -> container 22)
+      - "127.0.0.1:${HOLYCLAUDER_SSH_PORT:-2222}:22"    # SSH (host 2222 -> container 22)
 
     # --------------------------------------------------------------------------
     # Volumes

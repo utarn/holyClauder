@@ -535,6 +535,48 @@ RUN chmod 0755 /etc/s6-overlay/s6-rc.d/terminal-shell/run \
              /etc/s6-overlay/user-bundles.d/user/contents.d/terminal-router \
              /etc/s6-overlay/user-bundles.d/user/contents.d/sshd
 
+# Purge build-time user state before the runtime entrypoint takes over (#19).
+# Every layer above validated tools by running them as `dev`; that leaves state
+# (npm logs, telemetry tokens, CLI configs, gh/glab state, caches) behind. The
+# image must ship binaries only: the Compose bind mounts supply /home/dev/.claude,
+# /home/dev/.config/{gh,glab-cli,brightdata-cli,git}, and /home/dev/.local/state
+# at runtime, and the release gate fails closed if any of it is baked in.
+# Also fail closed on Antigravity/Gemini/ADC residue from the pre-Claude design.
+RUN set -eux; \
+    rm -rf \
+      /home/dev/.claude /home/dev/.claude.json \
+      /home/dev/.config /home/dev/.cache /home/dev/.npm \
+      /home/dev/.local/state \
+      /home/dev/.netrc /home/dev/.git-credentials /home/dev/.aws /home/dev/.docker \
+      /home/dev/.env /workspace/.env \
+      /root/.claude /root/.claude.json /root/.config /root/.cache /root/.npm \
+      /root/.local/state /root/.netrc /root/.git-credentials; \
+    install -d -o dev -g dev -m 0755 /home/dev/.config; \
+    test -x /home/dev/.local/bin/claude; \
+    test -x "$(readlink -f /home/dev/.local/bin/claude)"; \
+    test -d /home/dev/.local/share/claude; \
+    test ! -e /home/dev/.claude; \
+    test ! -e /home/dev/.claude.json; \
+    test ! -e /home/dev/.npm; \
+    test ! -e /home/dev/.cache; \
+    test ! -e /home/dev/.local/state; \
+    test ! -e /home/dev/.config/go; \
+    test ! -e /home/dev/.env; \
+    test ! -e /workspace/.env; \
+    test ! -e /root/.claude; \
+    test ! -e /root/.claude.json; \
+    test ! -e /agy; \
+    test ! -e /home/dev/.gemini; \
+    test ! -e /root/.gemini; \
+    test ! -e /usr/local/bin/seed-agy; \
+    test ! -e /usr/local/bin/seed-claude; \
+    test ! -e /usr/local/share/holyclauder/seed-agy; \
+    ! env | grep -Eq '^(CLAUDE_ADC_AUTH|GOOGLE_APPLICATION_CREDENTIALS)='; \
+    for name in application_default_credentials.json credentials.db hosts.yml; do \
+      ! find /home/dev /root -name "$name" -print -quit 2>/dev/null | grep -q .; \
+    done; \
+    ! find /home/dev /workspace -maxdepth 4 \( -name '.env' -o -name '*.env' \) -print -quit 2>/dev/null | grep -q .
+
 # The web terminal is published on 7681. SSH (22) is intentionally internal to
 # the container network and is never published to the Docker host.
 # DISABLE_AUTOUPDATER (set above) stops background checks; DISABLE_UPDATES is

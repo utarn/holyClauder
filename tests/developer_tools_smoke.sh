@@ -182,7 +182,9 @@ check_contains "fzf --version" "0.75.0" "$(dev_exec fzf --version | tr -d '\r')"
 check_contains "tmux -V" "tmux" "$(dev_exec tmux -V | tr -d '\r')"
 check_exact "node --version" "v26.14.0" "$(dev_exec node --version | tr -d '\r')"
 check_contains "playwright --version" "1.65.2" "$(dev_exec playwright --version | tr -d '\r')"
-check_contains "pnpm --version" "12.16.1" "$(dev_exec pnpm --version | tr -d '\r')"
+# pnpm 12 installs a shebang-less shim that the kernel rejects with ENOEXEC
+# unless a shell retries it; the runtime always reaches it through bash -l.
+check_contains "pnpm --version" "12.16.1" "$(dev_exec bash -lc 'pnpm --version' | tr -d '\r')"
 check_contains "ssh -V" "OpenSSH" "$(dev_exec ssh -V 2>&1 | head -n 1 | tr -d '\r')"
 check_contains "sshd -V" "OpenSSH" "$(dev_exec sshd -V 2>&1 | head -n 1 | tr -d '\r')"
 check_contains "pdfinfo -v" "pdfinfo version" "$(dev_exec pdfinfo -v 2>&1 | head -n 1 | tr -d '\r')"
@@ -195,10 +197,12 @@ check_contains "openssl version" "OpenSSL" "$(dev_exec openssl version | head -n
 ssh_listen="$(dev_exec sh -c 'ss -ltn 2>/dev/null | grep -E ":22[[:space:]]" || true' | tr -d '\r')"
 [ -n "$ssh_listen" ] || fail "sshd is not listening on container port 22"
 printf '[devtools] %-20s %s\n' "sshd listen" "$ssh_listen"
-# Compose publishes SSH on loopback host port 2222 only.
+# Compose publishes SSH on loopback; the host port defaults to 2222 but is
+# overridable so release verification can use a temporary port.
+ssh_host_port="${HOLYCLAUDER_SSH_PORT:-2222}"
 ssh_mapping="$(docker port "$CONTAINER_ID" 22/tcp 2>/dev/null || true)"
-if [ "$ssh_mapping" != "127.0.0.1:2222" ]; then
-    fail "SSH must be published on 127.0.0.1:2222, got ${ssh_mapping:-none}"
+if [ "$ssh_mapping" != "127.0.0.1:${ssh_host_port}" ]; then
+    fail "SSH must be published on 127.0.0.1:${ssh_host_port}, got ${ssh_mapping:-none}"
 fi
 printf '[devtools] %-20s %s\n' "sshd host mapping" "$ssh_mapping"
 

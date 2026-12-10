@@ -285,7 +285,7 @@ compose_suites=(
     docker_lifecycle_smoke.sh
     toolchains_smoke.sh
     developer_tools_smoke.sh
-    agy_session_smoke.sh
+    claude_session_smoke.sh
     host_integration_smoke.sh
     compose_contract_smoke.sh
 )

@@ -29,6 +29,7 @@ relative to it.
 | Variable | Default | Meaning / override |
 | --- | --- | --- |
 | `HOLYCLAUDER_TERMINAL_PORT` | `7681` | Host published port for the **terminal router** (`/` **Dashboard**, `/studio` **Studio**, `/files` **Files route**, `/claude`, `/shell`, `/preview/<port>/` **Preview route**, and `/database` **Database route**). The container side is fixed at `7681`. Published on `127.0.0.1` only. |
+| `HOLYCLAUDER_SSH_PORT` | `2222` | Host published port for the OpenSSH server. The container side is fixed at `22`. Published on `127.0.0.1` only; change it when port `2222` is already taken or when running release verification with temporary ports. |
 | `HOLYCLAUDER_WEB_PORT` | `8080` | Host and container port used by the active `HOLYCLAUDER_WEB_PORT` mapping. The app inside the container must listen on the same port. Loopback-bound like every other published port. |
 | `HOLYCLAUDER_PUBLISHED_PORTS` | `3000,5173,5174,5175,4321,4322,4323,4173,4174,4175,8000,8001,8002` | Comma- or whitespace-separated list of published application ports. The thirteen dev-server ports are published by default, and an unset value (or one absent from `.env`) resolves to the same list. Change it only when you alter the Compose mappings (for example `13000:3000`) so the managed `/etc/claude-code/CLAUDE.md` rules use that preference order. Set it to an explicitly empty value (`HOLYCLAUDER_PUBLISHED_PORTS=`) to write no rule and remove a HolyClauder-managed one. |
 | `HOLYCLAUDER_UPLOAD_TTL_DAYS` | `7` | Retention period (in days) for browser-uploaded files stored in `/workspace/.uploads/` via `/claude`, `/shell`, or the **Files route** (`/files`). Expired files are lazily pruned on upload requests. Set to `0` to disable automatic pruning. |
@@ -190,7 +191,7 @@ only behind TLS and authentication.
 | `127.0.0.1:8001:8001` | Active default: generic HTTP server (second instance). |
 | `127.0.0.1:8002:8002` | Active default: generic HTTP server (third instance). |
 | `127.0.0.1:${HOLYCLAUDER_WEB_PORT:-8080}:${HOLYCLAUDER_WEB_PORT:-8080}` | Active default: arbitrary app on an overridable port. Both sides use the variable, so the app must listen on `HOLYCLAUDER_WEB_PORT`. |
-| `127.0.0.1:2222:22` | Active default: SSH, host port `2222` to container port `22`. |
+| `127.0.0.1:${HOLYCLAUDER_SSH_PORT:-2222}:22` | Active default: SSH, host port `2222` (overridable) to container port `22`. |
 | `127.0.0.1:${HOLYCLAUDER_POSTGRES_PORT:-5432}:5432` | Active default on `postgres`: loopback-only host access from GUI clients. Inside the bridge network, applications use `postgres:5432`. |
 
 The dev-server mappings and the web and Postgres host ports are active by

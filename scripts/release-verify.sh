@@ -339,7 +339,9 @@ dry_run() {
     printf '  4. tests/claude_session_smoke.sh\n'
     printf '  5. tests/host_integration_smoke.sh\n'
     printf '  6. tests/compose_contract_smoke.sh\n'
-    printf 'extra checks: image metadata, auth, security, persistence, lifecycle, budgets\n'
+    printf 'image checks: claude version+sha256, 29-plugin inventory, 13 LSP servers,\n'
+    printf '  managed rules, residue, secrets, pinned Python suite, real-image registry\n'
+    printf 'extra checks: image metadata, auth, route matrix, security, seeding, persistence, lifecycle, budgets\n'
     printf 'no Docker commands were run\n'
 }
 
@@ -364,6 +366,12 @@ TMP_ROOT=""
 GATE_PROJECT=""
 GATE_CONTAINER_NAME=""
 GATE_PORT=""
+RUNTIME_COMPOSE_FILE=""
+RUNTIME_WEB_PORT=""
+RUNTIME_SSH_PORT=""
+RUNTIME_POSTGRES_PORT=""
+RUNTIME_REACH_PORT=""
+RUNTIME_GIT_DIR=""
 GATE_WORKSPACE=""
 GATE_AGENT=""
 GATE_TERMINAL=""
@@ -388,6 +396,11 @@ HEALTH_TIMEOUT="${HOLYCLAUDER_HEALTH_TIMEOUT:-180}"
 RESTART_TIMEOUT="${HOLYCLAUDER_RESTART_TIMEOUT:-90}"
 TOKEN_PATH="/home/dev/.claude/claude-cli/claude-oauth-token"
 TOKEN_CREATED=0
+CLAUDE_VERSION_JSON="/usr/local/share/holyclauder/claude-version.json"
+CLAUDE_VERSION_FILE="/usr/local/share/holyclauder/claude-version"
+PLUGIN_ROOT="/usr/local/share/holyclauder/plugins"
+PLUGIN_SEED_ROOT="/usr/local/share/holyclauder/plugins-state/plugins"
+PLUGIN_FIXTURE="$REPO_ROOT/tests/fixtures/claude-plugin-list.json"
 LAST_RESTART_COUNT=""
 LAST_RUNNING=""
 LAST_HEALTH=""
@@ -657,7 +670,14 @@ run_suite() {
     set +e
     run_capped env \
         HOLYCLAUDER_IMAGE="$IMAGE_TAG" \
-        HOLYCLAUDER_COMPOSE_FILE="$COMPOSE_FILE" \
+        HOLYCLAUDER_COMPOSE_FILE="$RUNTIME_COMPOSE_FILE" \
+        HOLYCLAUDER_WEB_PORT="$RUNTIME_WEB_PORT" \
+        HOLYCLAUDER_SSH_PORT="$RUNTIME_SSH_PORT" \
+        HOLYCLAUDER_POSTGRES_PORT="$RUNTIME_POSTGRES_PORT" \
+        HOLYCLAUDER_REACHABILITY_PORT="$RUNTIME_REACH_PORT" \
+        HOLYCLAUDER_PUBLISHED_PORTS="" \
+        HOLYCLAUDER_GIT_CONFIG_DIR="$RUNTIME_GIT_DIR" \
+        HOLYCLAUDER_PGADMIN_ENTRYPOINT="$REPO_ROOT/scripts/pgadmin-entrypoint.sh" \
         PUID="$PUID" \
         PGID="$PGID" \
         TTYD_PASSWORD="$TTYD_PASSWORD" \
@@ -688,7 +708,7 @@ run_all_suites() {
         "docker_lifecycle_smoke.sh"
         "toolchains_smoke.sh"
         "developer_tools_smoke.sh"
-        "agy_session_smoke.sh"
+        "claude_session_smoke.sh"
         "host_integration_smoke.sh"
         "compose_contract_smoke.sh"
     )
@@ -713,15 +733,21 @@ gate_compose() {
         PGID="$PGID" \
         HOLYCLAUDER_IMAGE="$IMAGE_TAG" \
         HOLYCLAUDER_TERMINAL_PORT="$GATE_PORT" \
+        HOLYCLAUDER_WEB_PORT="$RUNTIME_WEB_PORT" \
+        HOLYCLAUDER_SSH_PORT="$RUNTIME_SSH_PORT" \
+        HOLYCLAUDER_POSTGRES_PORT="$RUNTIME_POSTGRES_PORT" \
+        HOLYCLAUDER_PUBLISHED_PORTS="" \
         HOLYCLAUDER_WORKSPACE="$GATE_WORKSPACE" \
         HOLYCLAUDER_CLAUDE_DIR="$GATE_AGENT" \
         HOLYCLAUDER_TERMINAL_STATE="$GATE_TERMINAL" \
         HOLYCLAUDER_GH_CONFIG_DIR="$GATE_GH" \
         HOLYCLAUDER_GLAB_CONFIG_DIR="$GATE_GLAB" \
         HOLYCLAUDER_BDATA_CONFIG_DIR="$GATE_BDATA" \
+        HOLYCLAUDER_GIT_CONFIG_DIR="$RUNTIME_GIT_DIR" \
+        HOLYCLAUDER_PGADMIN_ENTRYPOINT="$REPO_ROOT/scripts/pgadmin-entrypoint.sh" \
         HOLYCLAUDER_CONTAINER_NAME="$GATE_CONTAINER_NAME" \
         docker compose -p "$GATE_PROJECT" --project-directory "$REPO_ROOT" \
-        -f "$COMPOSE_FILE" "$@"
+        -f "$RUNTIME_COMPOSE_FILE" "$@"
 }
 
 gate_exec() {
@@ -735,6 +761,14 @@ tc_capture() {
     gate_exec bash -lc "$1" 2>&1 | tr -d '\r' || true
 }
 
+# Run a command in a pristine, throwaway copy of the image (no compose mounts,
+# no network). Used to prove what the artifact itself contains before any
+# runtime state exists.
+image_exec() {
+    run_capped docker run --rm --network none -u dev -e HOME=/home/dev \
+        --entrypoint bash "$IMAGE_TAG" -lc "$1"
+}
+
 find_free_port() {
     python3 - <<'PY'
 import socket
@@ -744,6 +778,59 @@ sock.bind(("127.0.0.1", 0))
 print(sock.getsockname()[1])
 sock.close()
 PY
+}
+
+# Temp-port runtime surface. The workflow host may already publish 3000-8002,
+# 8080, 2222, or 5432 (for example another Compose stack). The gate therefore
+# runs the image from a private copy of Compose that suppresses the optional
+# dev-app bindings and remaps the SSH/web/Postgres host ports. The source
+# contract checks still run against the real docker-compose.yml.
+prepare_runtime_compose() {
+    local port
+    RUNTIME_COMPOSE_FILE="$TMP_ROOT/docker-compose.runtime.yml"
+    cp "$COMPOSE_FILE" "$RUNTIME_COMPOSE_FILE" \
+        || die "could not copy docker-compose.yml for the runtime stack"
+    for port in 3000 5173 5174 5175 4321 4322 4323 4173 4174 4175 8000 8001 8002; do
+        sed -E -i \
+            "s|^([[:space:]]*)- \"127\\.0\\.0\\.1:${port}:${port}\"|\\1# - \"127.0.0.1:${port}:${port}\"|" \
+            "$RUNTIME_COMPOSE_FILE"
+    done
+    grep -Fq 'HOLYCLAUDER_TERMINAL_PORT' "$RUNTIME_COMPOSE_FILE" \
+        || die "runtime Compose lost the terminal port mapping"
+    grep -Fq 'HOLYCLAUDER_SSH_PORT' "$RUNTIME_COMPOSE_FILE" \
+        || die "runtime Compose lost the SSH port mapping"
+}
+
+prepare_runtime_ports() {
+    RUNTIME_GIT_DIR="$TMP_ROOT/git"
+    mkdir -p "$RUNTIME_GIT_DIR" \
+        || die "could not create a temporary git config directory"
+    if [ "$HOST_UID" -eq 0 ]; then
+        chown -R "$PUID:$PGID" "$RUNTIME_GIT_DIR" >/dev/null 2>&1 || true
+    fi
+    RUNTIME_WEB_PORT="$(find_free_port)" || die "could not allocate a web port"
+    RUNTIME_SSH_PORT="$(find_free_port)" || die "could not allocate an SSH port"
+    while [ "$RUNTIME_SSH_PORT" = "$RUNTIME_WEB_PORT" ]; do
+        RUNTIME_SSH_PORT="$(find_free_port)"
+    done
+    RUNTIME_POSTGRES_PORT="$(find_free_port)" || die "could not allocate a Postgres port"
+    while [ "$RUNTIME_POSTGRES_PORT" = "$RUNTIME_WEB_PORT" ] \
+        || [ "$RUNTIME_POSTGRES_PORT" = "$RUNTIME_SSH_PORT" ]; do
+        RUNTIME_POSTGRES_PORT="$(find_free_port)"
+    done
+    RUNTIME_REACH_PORT="$(find_free_port)" || die "could not allocate a reachability port"
+    while [ "$RUNTIME_REACH_PORT" = "$RUNTIME_WEB_PORT" ] \
+        || [ "$RUNTIME_REACH_PORT" = "$RUNTIME_SSH_PORT" ] \
+        || [ "$RUNTIME_REACH_PORT" = "$RUNTIME_POSTGRES_PORT" ]; do
+        RUNTIME_REACH_PORT="$(find_free_port)"
+    done
+    # Exported so every Compose invocation (gate stack and smoke suites) sees
+    # the same temporary host ports.
+    export HOLYCLAUDER_WEB_PORT="$RUNTIME_WEB_PORT"
+    export HOLYCLAUDER_SSH_PORT="$RUNTIME_SSH_PORT"
+    export HOLYCLAUDER_POSTGRES_PORT="$RUNTIME_POSTGRES_PORT"
+    export HOLYCLAUDER_REACHABILITY_PORT="$RUNTIME_REACH_PORT"
+    export HOLYCLAUDER_PUBLISHED_PORTS=""
 }
 
 wait_for_router() {
@@ -799,6 +886,12 @@ wait_for_healthy() {
 
 start_gate_stack() {
     GATE_PORT="$(find_free_port)" || die "could not allocate a host port"
+    while [ "$GATE_PORT" = "$RUNTIME_WEB_PORT" ] \
+        || [ "$GATE_PORT" = "$RUNTIME_SSH_PORT" ] \
+        || [ "$GATE_PORT" = "$RUNTIME_POSTGRES_PORT" ] \
+        || [ "$GATE_PORT" = "$RUNTIME_REACH_PORT" ]; do
+        GATE_PORT="$(find_free_port)"
+    done
     mkdir -p "$GATE_WORKSPACE" "$GATE_AGENT" "$GATE_TERMINAL" \
         "$GATE_GH" "$GATE_GLAB" "$GATE_BDATA" \
         || die "could not create temporary bind-mount directories"
@@ -878,6 +971,476 @@ check_nonempty() {
     fi
 }
 
+# ------------------------------------------------------------------------------
+# Image contract checks (#19). These run against a pristine throwaway copy of
+# the image (no Compose mounts, no network) before the black-box suites, so a
+# regression fails the gate in seconds instead of after a full stack run.
+# ------------------------------------------------------------------------------
+check_image_claude() {
+    local info version sha recorded reported actual_sha
+    info="$(image_exec "$(cat <<'EOS'
+set -e
+jq -r .version /usr/local/share/holyclauder/claude-version.json
+jq -r .sha256 /usr/local/share/holyclauder/claude-version.json
+cat /usr/local/share/holyclauder/claude-version
+claude --version
+sha256sum "$(readlink -f "$(command -v claude)")" | cut -d' ' -f1
+EOS
+)")" || fail_check "claude.version" "could not read the recorded Claude version and launcher"
+
+    version="$(printf '%s\n' "$info" | sed -n '1p')"
+    sha="$(printf '%s\n' "$info" | sed -n '2p')"
+    recorded="$(printf '%s\n' "$info" | sed -n '3p')"
+    reported="$(printf '%s\n' "$info" | sed -n '4p')"
+    actual_sha="$(printf '%s\n' "$info" | sed -n '5p')"
+    [ -n "$version" ] \
+        || fail_check "claude.version" "recorded Claude version is empty"
+    [ "$recorded" = "$version" ] \
+        || fail_check "claude.version" "claude-version '$recorded' != claude-version.json '$version'"
+    [ "$reported" = "${version} (Claude Code)" ] \
+        || fail_check "claude.version" "claude --version '$reported' != '${version} (Claude Code)'"
+    [[ "$sha" =~ ^[0-9a-f]{64}$ ]] \
+        || fail_check "claude.sha256" "recorded SHA-256 is malformed: '$sha'"
+    [ "$actual_sha" = "$sha" ] \
+        || fail_check "claude.sha256" "launcher SHA-256 '$actual_sha' != recorded '$sha'"
+    pass_check "claude.version" "${reported} (sha256 ${sha:0:12}… matches launcher)"
+}
+
+check_image_plugins() {
+    local manifest
+    manifest="$(image_exec "cat $PLUGIN_ROOT/manifest.json")" \
+        || fail_check "claude.plugins-image" "could not read the baked plugin manifest"
+    printf '%s\n' "$manifest" > "$TMP_ROOT/image-manifest.json"
+    image_exec "cat $PLUGIN_SEED_ROOT/installed_plugins.json" \
+        > "$TMP_ROOT/seed-installed.json" \
+        || fail_check "claude.plugins-image" "missing first-start seed installed_plugins.json"
+    image_exec "cat $PLUGIN_SEED_ROOT/known_marketplaces.json" \
+        > "$TMP_ROOT/seed-marketplaces.json" \
+        || fail_check "claude.plugins-image" "missing first-start seed known_marketplaces.json"
+    image_exec "cat $PLUGIN_ROOT/known_marketplaces.json" \
+        > "$TMP_ROOT/baked-marketplaces.json" \
+        || fail_check "claude.plugins-image" "missing baked known_marketplaces.json"
+    image_exec "test -d $PLUGIN_ROOT/cache && test -d $PLUGIN_ROOT/marketplaces && test -d $PLUGIN_SEED_ROOT" \
+        || fail_check "claude.plugins-image" "baked plugin root or seed root is incomplete"
+
+    python3 - \
+        "$TMP_ROOT/image-manifest.json" \
+        "$PLUGIN_FIXTURE" \
+        "$TMP_ROOT/seed-installed.json" \
+        "$TMP_ROOT/seed-marketplaces.json" \
+        "$TMP_ROOT/baked-marketplaces.json" <<'PY' \
+        || fail_check "claude.plugins-image" "baked plugin catalog does not match the recorded contract"
+import json
+import sys
+
+manifest = json.load(open(sys.argv[1], encoding="utf-8"))
+fixture = json.load(open(sys.argv[2], encoding="utf-8"))
+seed_installed = json.load(open(sys.argv[3], encoding="utf-8"))
+
+
+def fail(message):
+    raise SystemExit(message)
+
+
+plugins = manifest.get("plugins") or []
+expected = {
+    plugin["id"]: bool(plugin.get("enabled"))
+    for plugin in fixture
+    if not plugin["id"].endswith("@builtin")
+}
+if len(expected) != 29:
+    fail(f"fixture has {len(expected)} catalog plugins, expected 29")
+if manifest.get("total") != 29 or len(plugins) != 29:
+    fail(f"image manifest plugin count mismatch: {manifest.get('total')} / {len(plugins)}")
+actual = {plugin.get("id"): plugin.get("enabled") is True for plugin in plugins}
+missing = sorted(set(expected) - set(actual))
+extra = sorted(set(actual) - set(expected))
+if missing or extra:
+    fail(f"plugin id set mismatch; missing={missing} extra={extra}")
+wrong = sorted(
+    plugin_id
+    for plugin_id in expected
+    if expected[plugin_id] != actual.get(plugin_id)
+)
+if wrong:
+    fail(f"plugin enabled/disabled flags differ from the contract: {wrong}")
+enabled = sum(1 for value in actual.values() if value)
+if enabled != 13 or len(actual) - enabled != 16:
+    fail(f"enabled/disabled split is {enabled}/{len(actual) - enabled}, expected 13/16")
+for plugin in plugins:
+    if not plugin.get("id") or not plugin.get("version"):
+        fail(f"manifest plugin missing id/version: {plugin}")
+
+expected_marketplaces = {
+    "claude-plugins-official": "4f1a475e47fb7cc0cf237586d973cc3d14b2a9c2",
+    "utarn": "5d4b54a5ad4dcf481b3981bcbb0123cfc99a21f3",
+    "firebase": "c95b90106b8264b009bc7011eb5a407bd99c8d77",
+}
+marketplaces = {item.get("name"): item for item in manifest.get("marketplaces") or []}
+if set(marketplaces) != set(expected_marketplaces):
+    fail(f"marketplace set is {sorted(marketplaces)}, expected {sorted(expected_marketplaces)}")
+for name, commit in expected_marketplaces.items():
+    item = marketplaces[name]
+    if item.get("commit") != commit:
+        fail(f"marketplace {name} commit is {item.get('commit')}, expected {commit}")
+    if len(item.get("sha256", "")) != 64:
+        fail(f"marketplace {name} archive sha256 is invalid")
+
+if len(seed_installed.get("plugins") or {}) != 29:
+    fail(
+        "first-start seed installed_plugins.json has "
+        f"{len(seed_installed.get('plugins') or {})} plugins, expected 29"
+    )
+for path, label in ((sys.argv[4], "seed"), (sys.argv[5], "baked")):
+    registry = json.load(open(path, encoding="utf-8"))
+    if set(registry) != set(expected_marketplaces):
+        fail(f"{label} marketplace registry keys are {sorted(registry)}")
+    for name in expected_marketplaces:
+        entry = registry[name]
+        if not isinstance(entry.get("lastUpdated"), str):
+            fail(f"{label} registry {name}.lastUpdated must be a string")
+        if entry.get("autoUpdate") is not False:
+            fail(f"{label} registry {name}.autoUpdate must be false")
+        if not entry.get("installLocation"):
+            fail(f"{label} registry {name}.installLocation is missing")
+    official = (registry.get("claude-plugins-official") or {}).get("source") or {}
+    if official.get("source") != "github" or official.get("repo") != "anthropics/claude-plugins-official":
+        fail(f"{label} registry official marketplace source is {official!r}")
+
+print(
+    f"plugins=29 enabled=13 disabled=16 marketplaces=3 "
+    f"errors=0 seed_installed={len(seed_installed['plugins'])}"
+)
+PY
+    pass_check "claude.plugins-image" "29 exact IDs, 13/16 split, 3 pinned marketplaces, first-start seed"
+}
+
+check_image_lsp() {
+    local summary
+    summary="$(image_exec "$(cat <<'EOS'
+set -e
+python3 - <<'PY'
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+
+path = pathlib.Path("/usr/local/share/holyclauder/lsp-servers.json")
+data = json.loads(path.read_text(encoding="utf-8"))
+servers = data.get("servers") or {}
+expected_keys = {
+    "clangd",
+    "csharp-ls",
+    "gopls",
+    "intelephense",
+    "jdtls",
+    "kotlin-lsp",
+    "lua-language-server",
+    "pyright-langserver",
+    "ruby-lsp",
+    "rust-analyzer",
+    "shopify",
+    "sourcekit-lsp",
+    "typescript-language-server",
+}
+if data.get("server_count") != 13 or set(servers) != expected_keys:
+    sys.exit(
+        f"lsp-servers.json has {data.get('server_count')} servers "
+        f"{sorted(servers)}, expected 13 {sorted(expected_keys)}"
+    )
+
+env = dict(os.environ)
+env.setdefault("HOME", "/home/dev")
+env["DOTNET_CLI_HOME"] = "/tmp/dotnet-cli-home"
+env["NUGET_PACKAGES"] = "/tmp/nuget-packages"
+env["npm_config_cache"] = "/tmp/npm-cache"
+os.makedirs(env["DOTNET_CLI_HOME"], exist_ok=True)
+
+
+def run(argv):
+    return subprocess.run(
+        argv,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env=env,
+    )
+
+
+for name, meta in sorted(servers.items()):
+    command = meta.get("command") or ""
+    if not command:
+        sys.exit(f"{name}: no command recorded")
+    if shutil.which(command) is None:
+        sys.exit(f"{name}: command {command!r} is not on the non-login PATH")
+    login = run(["bash", "-lc", f"command -v {command}"])
+    if login.returncode != 0:
+        sys.exit(f"{name}: command {command!r} is not on the login PATH")
+    if not meta.get("version"):
+        sys.exit(f"{name}: no version recorded")
+
+probes = {
+    "clangd": (["clangd", "--version"], "14.0.6"),
+    "csharp-ls": (["csharp-ls", "--version"], "0.28.0"),
+    "gopls": (["gopls", "version"], "v0.24.0"),
+    "kotlin-lsp": (["kotlin-lsp", "--version"], "271.3588.0"),
+    "lua-language-server": (["lua-language-server", "--version"], "3.19.2"),
+    "ruby-lsp": (["ruby-lsp", "--version"], "0.26.11"),
+    "rust-analyzer": (["rust-analyzer", "--version"], "1.100.1"),
+    "sourcekit-lsp": (["swift", "--version"], "6.4.3"),
+    "typescript-language-server": (["typescript-language-server", "--version"], "6.1.0"),
+    "shopify": (["shopify", "--version"], "5.2.3"),
+}
+for name, (argv, needle) in probes.items():
+    result = run(argv)
+    output = (result.stdout or "") + (result.stderr or "")
+    if needle not in output:
+        sys.exit(f"{name}: version probe {' '.join(argv)} did not report {needle}: {output[:300]!r}")
+    recorded = servers[name].get("version", "") + " " + servers[name].get("pin", "")
+    if needle not in recorded:
+        sys.exit(f"{name}: recorded version {recorded!r} does not contain {needle}")
+
+for name, package in (
+    ("pyright-langserver", "/usr/local/lib/node_modules/pyright/package.json"),
+    ("intelephense", "/usr/local/lib/node_modules/intelephense/package.json"),
+):
+    version = json.loads(pathlib.Path(package).read_text(encoding="utf-8"))["version"]
+    if version != servers[name]["version"]:
+        sys.exit(f"{name}: package.json {version} != recorded {servers[name]['version']}")
+
+jdtls_help = run(["jdtls", "--help"])
+if jdtls_help.returncode != 0:
+    sys.exit("jdtls: --help failed")
+java_version = run(["java", "-version"])
+java_text = (java_version.stdout or "") + (java_version.stderr or "")
+if 'version "21' not in java_text:
+    sys.exit(f"jdtls: Java 21 prerequisite missing: {java_text[:200]!r}")
+dotnet_version = run(["dotnet", "--version"]).stdout.strip()
+if dotnet_version != "10.0.404":
+    sys.exit(f"dotnet is {dotnet_version!r}, expected 10.0.404")
+
+print("13 commands resolve (non-login+login); recorded versions match pinned probes")
+PY
+EOS
+)")" || fail_check "lsp.contract" "LSP server contract failed"
+    pass_check "lsp.contract" "$summary"
+}
+
+check_managed_rules() {
+    local summary
+    summary="$(image_exec "$(cat <<'EOS'
+set -e
+test "$(stat -c '%a' /etc/claude-code/CLAUDE.md)" = "644"
+grep -Fq 'managed-by: holyclauder' /etc/claude-code/CLAUDE.md
+for heading in '## Companion PostgreSQL' '## Published dev-server ports' '## Deployment' '## Checkpoints'; do
+    grep -Fq "$heading" /etc/claude-code/CLAUDE.md
+done
+printf 'mode=%s marker=managed-by:holyclauder sections=4\n' "$(stat -c '%a' /etc/claude-code/CLAUDE.md)"
+EOS
+)")" || fail_check "claude.rules" "managed rules file is missing, wrong mode, or incomplete"
+    pass_check "claude.rules" "$summary"
+}
+
+check_residue() {
+    local summary
+    summary="$(image_exec "$(cat <<'EOS'
+set -e
+test ! -e /agy
+test ! -e /home/dev/.gemini
+test ! -e /root/.gemini
+test ! -e /home/dev/.config/gcloud
+test ! -e /root/.config/gcloud
+test ! -e /usr/local/bin/seed-agy
+test ! -e /usr/local/bin/seed-claude
+test -z "$(find /usr/local/bin /usr/local/share/holyclauder /etc /workspace -maxdepth 3 \( -name 'seed-agy*' -o -name 'seed-claude*' \) -print -quit 2>/dev/null)"
+test -z "$(find /home/dev /root -name application_default_credentials.json -print -quit 2>/dev/null)"
+! env | grep -Eq '^(CLAUDE_ADC_AUTH|GOOGLE_APPLICATION_CREDENTIALS)='
+! grep -R -I -q -E 'CLAUDE_ADC_AUTH|GOOGLE_APPLICATION_CREDENTIALS|HOLYCLAUDER_AGENT_DIR' \
+    /usr/local/bin/entrypoint.sh /usr/local/bin/terminal-router.py /usr/local/bin/holyclauder_router 2>/dev/null
+! grep -R -I -q -E 'gemini|/agy|seed-agy' \
+    /usr/local/bin/entrypoint.sh /usr/local/bin/terminal-router.py /usr/local/bin/holyclauder_router 2>/dev/null
+echo "no /agy, ~/.gemini, seed-agy/seed-claude seeders, or ADC/Gemini auth residue"
+EOS
+)")" || fail_check "residue" "Antigravity/Gemini/ADC residue found in the image"
+    pass_check "residue" "$summary"
+}
+
+check_secrets() {
+    local summary
+    summary="$(image_exec "$(cat <<'EOS'
+set -e
+for path in \
+    /home/dev/.claude /home/dev/.claude.json /home/dev/.env /workspace/.env \
+    /home/dev/.netrc /home/dev/.git-credentials /home/dev/.aws /home/dev/.docker \
+    /home/dev/.config/gh /home/dev/.config/glab-cli /home/dev/.config/brightdata-cli \
+    /home/dev/.npm /home/dev/.cache /home/dev/.local/state \
+    /root/.claude /root/.claude.json; do
+    test ! -e "$path"
+done
+test -z "$(find /home/dev /workspace -maxdepth 5 \
+    \( -name 'settings.json' -o -name '.env' -o -name '*.env' -o -name '*.jsonl' \
+       -o -name 'credentials.json' -o -name 'hosts.yml' -o -name 'auth.json' \
+       -o -name 'application_default_credentials.json' \) -print -quit 2>/dev/null)"
+python3 - <<'PY'
+import os
+import re
+import sys
+
+roots = [
+    "/home/dev",
+    "/workspace",
+    "/etc/claude-code",
+    "/usr/local/share/holyclauder",
+]
+excluded = (
+    "/usr/local/share/holyclauder/plugins",
+    "/usr/local/share/holyclauder/plugins-state",
+)
+patterns = {
+    "Anthropic token": re.compile(r"sk-ant-[A-Za-z0-9_\-]{20,}"),
+    "GitHub token": re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"),
+    "GitLab token": re.compile(r"glpat-[A-Za-z0-9_\-]{20,}"),
+    "Google API key": re.compile(r"AIza[0-9A-Za-z_\-]{35}"),
+    "AWS access key": re.compile(r"AKIA[0-9A-Z]{16}"),
+    "private key": re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    "token assignment": re.compile(
+        r"(?m)^\s*(ANTHROPIC_AUTH_TOKEN|ANTHROPIC_API_KEY|GH_TOKEN|GITLAB_TOKEN|"
+        r"BRIGHTDATA_API_KEY)\s*=\s*[^\s\"']{8,}"
+    ),
+}
+hits = []
+for root in roots:
+    for dirpath, dirnames, filenames in os.walk(root):
+        if dirpath.startswith(excluded):
+            dirnames[:] = []
+            continue
+        for name in filenames:
+            path = os.path.join(dirpath, name)
+            try:
+                with open(path, "rb") as handle:
+                    data = handle.read(2_000_000)
+            except OSError:
+                continue
+            if b"\0" in data:
+                continue
+            text = data.decode("utf-8", "replace")
+            for label, pattern in patterns.items():
+                if pattern.search(text):
+                    hits.append((path, label))
+if hits:
+    for path, label in hits[:20]:
+        print(f"secret candidate ({label}): {path}", file=sys.stderr)
+    sys.exit(1)
+print("no credential patterns under /home/dev, /workspace, /etc/claude-code, or the image share")
+PY
+echo "no token, credential, .env, settings file, transcript, or user state in the image"
+EOS
+)")" || fail_check "secrets" "secret or user state found in the image"
+    pass_check "secrets" "$summary"
+}
+
+run_lsp_smoke() {
+    local log status
+    log="$LOG_DIR/lsp-smoke.log"
+    printf '\n[release-verify] extra: LSP initialize handshakes (tests/lsp_smoke.sh)\n'
+    set +e
+    run_capped env \
+        HOLYCLAUDER_IMAGE="$IMAGE_TAG" \
+        HOLYCLAUDER_CPU_MASK="$CPU_MASK" \
+        HOLYCLAUDER_LSP_TIMEOUT="${HOLYCLAUDER_LSP_TIMEOUT:-180}" \
+        bash "$REPO_ROOT/tests/lsp_smoke.sh" 2>&1 | tee "$log"
+    status=${PIPESTATUS[0]}
+    set -e
+    if [ "$status" -ne 0 ]; then
+        fail_check "lsp.initialize" "exit ${status} (log: ${log})"
+    fi
+    pass_check "lsp.initialize" "12 stdio servers initialized; 13 commands (log: ${log})"
+}
+
+check_python_suite() {
+    local preflight log status
+    log="$LOG_DIR/python-suite.log"
+    [ -f "$REPO_ROOT/tests/requirements.txt" ] \
+        || fail_check "python.env" "tests/requirements.txt is missing"
+
+    preflight="$(run_capped docker run --rm --network none -u dev \
+        -e HOME=/tmp/hc-python-home \
+        -v "$REPO_ROOT/tests/requirements.txt:/requirements.txt:ro" \
+        --entrypoint bash "$IMAGE_TAG" -lc "$(cat <<'EOS'
+set -e
+python3 - <<'PY'
+import importlib
+import re
+import sys
+
+requirements = {}
+for raw in open("/requirements.txt", encoding="utf-8"):
+    line = raw.strip()
+    if not line or line.startswith("#"):
+        continue
+    match = re.match(r"^([A-Za-z0-9_.-]+)==([^\s]+)$", line)
+    if not match:
+        sys.exit(f"environment: unpinned requirement: {line}")
+    requirements[match.group(1)] = match.group(2)
+
+from importlib import metadata
+
+for name, expected in sorted(requirements.items()):
+    try:
+        actual = metadata.version(name)
+    except metadata.PackageNotFoundError:
+        sys.exit(f"environment: {name}=={expected} is not installed")
+    if actual != expected:
+        sys.exit(f"environment: {name} {actual} != {expected}")
+import aiohttp
+import pytest
+import yaml
+
+print(
+    "aiohttp=%s PyYAML=%s pytest=%s"
+    % (aiohttp.__version__, yaml.__version__, pytest.__version__)
+)
+PY
+EOS
+)" 2>&1)" || fail_check "python.env" "pinned Python dependencies are missing or drifted"
+    pass_check "python.env" "$preflight"
+
+    set +e
+    run_capped docker run --rm --network none -u dev \
+        -e HOME=/tmp/hc-python-home \
+        -e PYTHONPYCACHEPREFIX=/tmp/pycache \
+        -v "$REPO_ROOT:/repo:ro" \
+        -w /repo \
+        --entrypoint bash "$IMAGE_TAG" -lc \
+        'mkdir -p /tmp/hc-python-home && python3 -m pytest -q -p no:cacheprovider tests/test_*.py' \
+        2>&1 | tee "$log"
+    status=${PIPESTATUS[0]}
+    set -e
+    if [ "$status" -ne 0 ]; then
+        fail_check "python.behavior" "pytest exit ${status} (log: ${log})"
+    fi
+    pass_check "python.behavior" "pytest passed with pinned aiohttp/PyYAML/pytest (log: ${log})"
+}
+
+check_registry_runtime() {
+    local log status
+    log="$LOG_DIR/plugin-registry-runtime.log"
+    require_cmd node
+    set +e
+    run_capped env \
+        HOLYCLAUDER_VERIFY_IMAGE="$IMAGE_TAG" \
+        HOLYCLAUDER_CPU_MASK="$CPU_MASK" \
+        node --test "$REPO_ROOT/tests/plugin_registry_runtime.test.mjs" 2>&1 | tee "$log"
+    status=${PIPESTATUS[0]}
+    set -e
+    if [ "$status" -ne 0 ]; then
+        fail_check "claude.registry-runtime" "exit ${status} (log: ${log})"
+    fi
+    pass_check "claude.registry-runtime" "real-image CLI registry: 29 plugins, 0 errors (log: ${log})"
+}
+
 check_auth() {
     local base="http://127.0.0.1:${GATE_PORT}"
     local path unauth wrong auth
@@ -896,6 +1459,87 @@ check_auth() {
             || fail_check "auth.ok${path}" "returned ${auth}, expected 200"
     done
     pass_check "auth.endpoints" "/,/shell,/claude: unauth=401 wrong=401 auth=200"
+}
+
+check_route_page() {
+    local name="$1"
+    local path="$2"
+    local marker="$3"
+    local base="http://127.0.0.1:${GATE_PORT}"
+    local unauth auth body
+    unauth="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
+        "${base}${path}" || true)"
+    [ "$unauth" = "401" ] \
+        || fail_check "routes.${name}" "unauthenticated ${path} returned ${unauth}, expected 401"
+    body="$(curl -s --max-time 15 -u ":${TTYD_PASSWORD}" "${base}${path}" || true)"
+    case "$body" in
+        *"$marker"*)
+            pass_check "routes.${name}" "${path}: unauth=401 auth=200 ($marker)"
+            ;;
+        *)
+            fail_check "routes.${name}" "authenticated ${path} did not render '$marker'"
+            ;;
+    esac
+}
+
+check_routes() {
+    local base="http://127.0.0.1:${GATE_PORT}"
+    local unauth auth body deadline code
+
+    check_route_page "dashboard" "/" "<title>HolyClauder — Dashboard</title>"
+    check_route_page "files" "/files" "<title>HolyClauder — Files</title>"
+    check_route_page "studio" "/studio" "<title>HolyClauder — Studio</title>"
+
+    unauth="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
+        "${base}/api/status" || true)"
+    [ "$unauth" = "401" ] \
+        || fail_check "routes.status" "unauthenticated /api/status returned ${unauth}"
+    body="$(curl -s --max-time 15 -u ":${TTYD_PASSWORD}" "${base}/api/status" || true)"
+    case "$body" in
+        *'"checks"'*)
+            pass_check "routes.status" "/api/status: unauth=401 auth=200 (JSON checks)"
+            ;;
+        *)
+            fail_check "routes.status" "authenticated /api/status did not return JSON checks: ${body:0:200}"
+            ;;
+    esac
+
+    unauth="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
+        "${base}/preview/3000" || true)"
+    auth="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
+        -u ":${TTYD_PASSWORD}" "${base}/preview/3000" || true)"
+    [ "$unauth" = "401" ] \
+        || fail_check "routes.preview" "unauthenticated /preview/3000 returned ${unauth}"
+    [ "$auth" = "307" ] \
+        || fail_check "routes.preview" "authenticated /preview/3000 returned ${auth}, expected 307"
+    pass_check "routes.preview" "/preview/3000: unauth=401 auth=307 (managed preview proxy)"
+
+    unauth="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
+        "${base}/database/" || true)"
+    [ "$unauth" = "401" ] \
+        || fail_check "routes.database" "unauthenticated /database/ returned ${unauth}"
+    deadline=$((SECONDS + SMOKE_TIMEOUT))
+    while :; do
+        code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 \
+            -u ":${TTYD_PASSWORD}" "${base}/database/" || true)"
+        case "$code" in
+            200|302|303) break ;;
+        esac
+        [ "$SECONDS" -lt "$deadline" ] \
+            || fail_check "routes.database" "/database/ did not respond within ${SMOKE_TIMEOUT}s (last HTTP ${code:-none})"
+        sleep 2
+    done
+    pass_check "routes.database" "/database/: unauth=401 auth=${code} (pgAdmin via router)"
+
+    unauth="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
+        "${base}/agy" || true)"
+    auth="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
+        -u ":${TTYD_PASSWORD}" "${base}/agy" || true)"
+    [ "$unauth" = "401" ] \
+        || fail_check "routes.legacy" "unauthenticated /agy returned ${unauth}"
+    [ "$auth" = "404" ] \
+        || fail_check "routes.legacy" "authenticated /agy returned ${auth}, expected 404 (no Antigravity route)"
+    pass_check "routes.legacy" "/agy: unauth=401 auth=404 (no legacy Antigravity route)"
 }
 
 check_internal_ports() {
@@ -938,11 +1582,16 @@ check_toolchains() {
     fi
     pass_check "toolchain.path" "all ${binaries// / } present in the dev PATH"
 
-    agy_expected="$(tc_capture 'cat /usr/local/share/holyclauder/claude-version')"
-    if [ -z "$agy_expected" ]; then
-        fail_check "toolchain.claude-version" "missing /usr/local/share/holyclauder/claude-version"
+    local claude_expected claude_recorded
+    claude_expected="$(tc_capture "jq -r .version $CLAUDE_VERSION_JSON")"
+    if [ -z "$claude_expected" ]; then
+        fail_check "toolchain.claude-version" "missing ${CLAUDE_VERSION_JSON}"
     fi
-    check_contains "toolchain.claude" "$agy_expected" "$(tc_capture 'claude --version')"
+    claude_recorded="$(tc_capture "cat $CLAUDE_VERSION_FILE")"
+    [ "$claude_recorded" = "$claude_expected" ] \
+        || fail_check "toolchain.claude-version" "claude-version '$claude_recorded' != '$claude_expected'"
+    check_exact "toolchain.claude" "${claude_expected} (Claude Code)" \
+        "$(tc_capture 'claude --version')"
     check_exact "toolchain.node" "v26.14.0" "$(tc_capture 'node --version')"
     check_exact "toolchain.npm" "12.2.3" "$(tc_capture 'npm --version')"
     check_exact "toolchain.python3" "Python 3.14.10" "$(tc_capture 'python3 --version')"
@@ -997,6 +1646,8 @@ check_claude_plugins() {
             /usr/local/share/holyclauder/plugins/manifest.json > "$HOME/.claude/settings.json"
         chmod 600 "$HOME/.claude/settings.json"
     ' || fail_check "claude.plugins" "could not render enabledPlugins from the manifest"
+    gate_exec sh -c 'cat > /tmp/expected-plugins.json' < "$PLUGIN_FIXTURE" \
+        || fail_check "claude.plugins" "could not stage the recorded plugin catalog"
     summary="$(gate_exec python3 - <<'PY' 2>&1
 import json
 import subprocess
@@ -1006,6 +1657,7 @@ root = Path("/usr/local/share/holyclauder/plugins")
 state = Path("/usr/local/share/holyclauder/plugins-state/plugins")
 dest = Path("/home/dev/.claude/plugins")
 manifest_path = root / "manifest.json"
+fixture_path = Path("/tmp/expected-plugins.json")
 
 
 def run_claude(*args):
@@ -1024,10 +1676,32 @@ def fail(message):
 
 if not manifest_path.is_file():
     fail("missing /usr/local/share/holyclauder/plugins/manifest.json")
+if not fixture_path.is_file():
+    fail("missing recorded plugin catalog at /tmp/expected-plugins.json")
 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+expected = {
+    plugin["id"]: bool(plugin.get("enabled"))
+    for plugin in fixture
+    if not plugin["id"].endswith("@builtin")
+}
+if len(expected) != 29:
+    fail(f"recorded catalog has {len(expected)} plugins, expected 29")
 plugins = manifest.get("plugins") or []
 if manifest.get("total") != 29 or len(plugins) != 29:
     fail(f"manifest plugin count mismatch: {manifest.get('total')} / {len(plugins)}")
+manifest_map = {plugin.get("id"): plugin.get("enabled") is True for plugin in plugins}
+missing = sorted(set(expected) - set(manifest_map))
+extra = sorted(set(manifest_map) - set(expected))
+if missing or extra:
+    fail(f"manifest plugin id set mismatch; missing={missing} extra={extra}")
+wrong = sorted(
+    plugin_id
+    for plugin_id in expected
+    if expected[plugin_id] != manifest_map.get(plugin_id)
+)
+if wrong:
+    fail(f"manifest enabled/disabled flags differ from the recorded contract: {wrong}")
 enabled = [plugin for plugin in plugins if plugin.get("enabled") is True]
 disabled = [plugin for plugin in plugins if plugin.get("enabled") is False]
 if len(enabled) != 13 or len(disabled) != 16:
@@ -1101,6 +1775,20 @@ catalog = [plugin for plugin in listed if not plugin.get("id", "").endswith("@bu
 listed_enabled = [plugin for plugin in catalog if plugin.get("enabled") is True]
 if len(catalog) != 29:
     fail(f"claude plugin list shows {len(catalog)} catalog plugins, expected 29")
+listed_map = {plugin["id"]: plugin.get("enabled") is True for plugin in catalog}
+missing_cli = sorted(set(expected) - set(listed_map))
+extra_cli = sorted(set(listed_map) - set(expected))
+if missing_cli or extra_cli:
+    fail(
+        f"claude plugin list id set mismatch; missing={missing_cli} extra={extra_cli}"
+    )
+wrong_cli = sorted(
+    plugin_id
+    for plugin_id in expected
+    if expected[plugin_id] != listed_map.get(plugin_id)
+)
+if wrong_cli:
+    fail(f"claude plugin list enabled/disabled flags differ: {wrong_cli}")
 if len(listed_enabled) != 13:
     fail(f"claude plugin list shows {len(listed_enabled)} enabled, expected 13")
 if len(catalog) - len(listed_enabled) != 16:
@@ -1247,6 +1935,184 @@ if errors:
 print("[release-verify] security.runtime: no caps/seccomp overrides, bridge network, loopback-only 7681")
 PY
     pass_check "security.runtime" "CapAdd/SecurityOpt empty, bridge, only 127.0.0.1:7681 published"
+}
+
+restart_gate_stack() {
+    gate_compose up -d --no-build --force-recreate >/dev/null \
+        || fail_check "stack.restart" "compose force-recreate failed"
+    CONTAINER_ID="$(gate_compose ps -q holyclauder)"
+    [ -n "$CONTAINER_ID" ] \
+        || fail_check "stack.restart" "compose did not return a container after force-recreate"
+    wait_for_exec
+    wait_for_healthy
+}
+
+check_seeding() {
+    local seed_marker settings_mode first_summary preserved_summary reseeded_marker
+    local reseeded_summary config_dir
+    seed_marker="$(tc_capture 'cat /home/dev/.claude/.holyclauder-seed-version')"
+    [ -n "$seed_marker" ] \
+        || fail_check "seeding.first-start" "entrypoint did not write .holyclauder-seed-version"
+    settings_mode="$(tc_capture 'stat -c %a /home/dev/.claude/settings.json')"
+    [ "$settings_mode" = "600" ] \
+        || fail_check "seeding.first-start" "settings.json mode is ${settings_mode}, expected 600"
+    first_summary="$(gate_exec python3 - <<'PY' 2>&1
+import json
+from pathlib import Path
+
+settings = json.loads(Path("/home/dev/.claude/settings.json").read_text(encoding="utf-8"))
+enabled = settings.get("enabledPlugins") or {}
+true_count = sum(1 for value in enabled.values() if value is True)
+false_count = sum(1 for value in enabled.values() if value is False)
+plugins = json.loads(
+    Path("/home/dev/.claude/plugins/installed_plugins.json").read_text(encoding="utf-8")
+).get("plugins") or {}
+registry = json.loads(
+    Path("/home/dev/.claude/plugins/known_marketplaces.json").read_text(encoding="utf-8")
+)
+if len(enabled) != 29 or true_count != 13 or false_count != 16:
+    raise SystemExit(
+        f"seeded settings enabledPlugins is {len(enabled)} keys "
+        f"({true_count} true/{false_count} false), expected 29 (13/16)"
+    )
+if len(plugins) != 29:
+    raise SystemExit(f"seeded installed_plugins.json has {len(plugins)}, expected 29")
+if set(registry) != {"claude-plugins-official", "utarn", "firebase"}:
+    raise SystemExit(f"seeded marketplace registry is {sorted(registry)}")
+print(
+    f"settings={len(enabled)} keys (13 enabled/16 disabled) plugins={len(plugins)} "
+    f"marketplaces={len(registry)} mode=600 marker=present"
+)
+PY
+)" || fail_check "seeding.first-start" "$first_summary"
+    pass_check "seeding.first-start" "$first_summary"
+
+    # Simulate user changes (a settings key, an installed plugin, and the
+    # .claude.json that Claude Code writes under CLAUDE_CONFIG_DIR).
+    gate_exec python3 - "$RUN_ID" <<'PY' \
+        || fail_check "seeding.user-state" "could not write the user persistence sentinels"
+import json
+import os
+import sys
+from pathlib import Path
+
+run_id = sys.argv[1]
+settings_path = Path("/home/dev/.claude/settings.json")
+settings = json.loads(settings_path.read_text(encoding="utf-8"))
+settings["releaseVerifyUser"] = "keep-me"
+settings_path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+os.chmod(settings_path, 0o600)
+
+installed_path = Path("/home/dev/.claude/plugins/installed_plugins.json")
+installed = json.loads(installed_path.read_text(encoding="utf-8"))
+installed.setdefault("plugins", {})["user-added@local"] = [
+    {
+        "scope": "user",
+        "installPath": "/home/dev/.claude/plugins/cache/local/user-added/1.0.0",
+        "version": "1.0.0",
+    }
+]
+installed_path.write_text(json.dumps(installed, indent=2) + "\n", encoding="utf-8")
+
+claude_json = Path("/home/dev/.claude/.claude.json")
+claude_json.write_text(json.dumps({"releaseVerifySentinel": run_id}) + "\n", encoding="utf-8")
+print("wrote user settings key, user plugin, and .claude.json")
+PY
+
+    restart_gate_stack
+    preserved_summary="$(gate_exec python3 - "$RUN_ID" "$seed_marker" <<'PY' 2>&1
+import json
+import sys
+from pathlib import Path
+
+run_id, seed_marker = sys.argv[1], sys.argv[2]
+settings = json.loads(Path("/home/dev/.claude/settings.json").read_text(encoding="utf-8"))
+installed = json.loads(
+    Path("/home/dev/.claude/plugins/installed_plugins.json").read_text(encoding="utf-8")
+)
+sentinel = json.loads(Path("/home/dev/.claude/.claude.json").read_text(encoding="utf-8"))
+marker = Path("/home/dev/.claude/.holyclauder-seed-version").read_text(encoding="utf-8").strip()
+if settings.get("releaseVerifyUser") != "keep-me":
+    raise SystemExit("second start overwrote the user settings edit")
+if "user-added@local" not in (installed.get("plugins") or {}):
+    raise SystemExit("second start dropped the user-installed plugin")
+if sentinel.get("releaseVerifySentinel") != run_id:
+    raise SystemExit("second start lost .claude.json under CLAUDE_CONFIG_DIR")
+if marker != seed_marker:
+    raise SystemExit(f"second start changed the seed marker ({seed_marker!r} -> {marker!r})")
+print(
+    f"settings=preserved plugin=user-added marker=unchanged "
+    f".claude.json={run_id} plugins={len(installed.get('plugins') or {})}"
+)
+PY
+)" || fail_check "seeding.second-start" "$preserved_summary"
+    pass_check "seeding.second-start" "$preserved_summary"
+
+    # Simulate an image upgrade: the baked manifest/registry hash changes, so
+    # the persisted marker no longer matches and the entrypoint must re-seed
+    # while keeping user edits and installs.
+    gate_exec sh -c 'printf "%s\n" stale-image-marker > /home/dev/.claude/.holyclauder-seed-version' \
+        || fail_check "seeding.upgrade" "could not stage the stale seed marker"
+    restart_gate_stack
+    reseeded_marker="$(tc_capture 'cat /home/dev/.claude/.holyclauder-seed-version')"
+    [ "$reseeded_marker" = "$seed_marker" ] \
+        || fail_check "seeding.upgrade" "re-seed marker '$reseeded_marker' != '$seed_marker'"
+    reseeded_summary="$(gate_exec python3 - "$RUN_ID" <<'PY' 2>&1
+import json
+import sys
+from pathlib import Path
+
+run_id = sys.argv[1]
+settings = json.loads(Path("/home/dev/.claude/settings.json").read_text(encoding="utf-8"))
+installed = json.loads(
+    Path("/home/dev/.claude/plugins/installed_plugins.json").read_text(encoding="utf-8")
+)
+sentinel = json.loads(Path("/home/dev/.claude/.claude.json").read_text(encoding="utf-8"))
+if settings.get("releaseVerifyUser") != "keep-me":
+    raise SystemExit("upgrade re-seed overwrote the user settings edit")
+plugins = installed.get("plugins") or {}
+if "user-added@local" not in plugins:
+    raise SystemExit("upgrade re-seed dropped the user-installed plugin")
+baked = set(plugins) - {"user-added@local"}
+if len(baked) != 29:
+    raise SystemExit(f"upgrade re-seed left {len(baked)} baked plugins, expected 29")
+if sentinel.get("releaseVerifySentinel") != run_id:
+    raise SystemExit("upgrade re-seed lost .claude.json persistence")
+print(f"upgrade-reseed plugins={len(plugins)} (29 baked + user) user-edit=preserved")
+PY
+)" || fail_check "seeding.upgrade" "$reseeded_summary"
+    pass_check "seeding.upgrade" "$reseeded_summary"
+
+    config_dir="$(tc_capture 'printenv CLAUDE_CONFIG_DIR')"
+    [ "$config_dir" = "/home/dev/.claude" ] \
+        || fail_check "seeding.config-dir" "CLAUDE_CONFIG_DIR is '$config_dir', expected /home/dev/.claude"
+    gate_exec test -f /home/dev/.claude/.claude.json \
+        || fail_check "seeding.config-dir" "CLAUDE_CONFIG_DIR does not contain .claude.json"
+    pass_check "seeding.config-dir" "CLAUDE_CONFIG_DIR=/home/dev/.claude (persists .claude.json)"
+
+    # Restore a clean baked catalog before the CLI registry check.
+    gate_exec python3 - <<'PY' \
+        || fail_check "seeding.cleanup" "could not restore the clean baked catalog"
+import json
+import os
+from pathlib import Path
+
+settings_path = Path("/home/dev/.claude/settings.json")
+settings = json.loads(settings_path.read_text(encoding="utf-8"))
+settings.pop("releaseVerifyUser", None)
+settings_path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+os.chmod(settings_path, 0o600)
+
+installed_path = Path("/home/dev/.claude/plugins/installed_plugins.json")
+installed = json.loads(installed_path.read_text(encoding="utf-8"))
+plugins = installed.get("plugins") or {}
+plugins.pop("user-added@local", None)
+installed["plugins"] = plugins
+installed_path.write_text(json.dumps(installed, indent=2) + "\n", encoding="utf-8")
+if len(plugins) != 29:
+    raise SystemExit(f"clean catalog has {len(plugins)} plugins, expected 29")
+print("restored 29 baked plugins")
+PY
 }
 
 snapshot_file() {
@@ -1414,14 +2280,28 @@ check_lifecycle() {
     fi
 }
 
-run_extra_checks() {
+run_image_checks() {
     check_image_metadata
+    check_image_claude
+    check_image_plugins
+    check_image_lsp
+    check_managed_rules
+    check_residue
+    check_secrets
+    check_python_suite
+    check_registry_runtime
+    run_lsp_smoke
+}
+
+run_extra_checks() {
     check_security_compose
     start_gate_stack
     check_auth
+    check_routes
     check_internal_ports
     check_health
     check_toolchains
+    check_seeding
     check_claude_plugins
     check_security_runtime
     check_persistence
@@ -1436,6 +2316,7 @@ main() {
     require_cmd curl
     require_cmd python3
     require_cmd git
+    require_cmd node
 
     if [ "$(build_decision)" = "reuse" ] && ! image_exists; then
         die "image '$IMAGE_TAG' not found and HOLYCLAUDER_SKIP_BUILD=1; refusing to build"
@@ -1455,6 +2336,8 @@ main() {
     trap cleanup EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
+    prepare_runtime_compose
+    prepare_runtime_ports
 
     init_report
 
@@ -1462,6 +2345,7 @@ main() {
         "$IMAGE_TAG" "$(build_decision)" "$EVIDENCE_DIR"
     down_default_stack
     build_or_reuse
+    run_image_checks
     run_all_suites
     down_default_stack
     run_extra_checks

@@ -125,15 +125,19 @@ esac
 auth_code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -u ":${PASSWORD}" "$URL")"
 [ "$auth_code" = "200" ] || fail "authenticated request returned ${auth_code}, expected 200"
 
-agy_version="$(compose exec -T -u dev -e HOME=/home/dev holyclauder claude --version | tr -d '\r')"
-agy_expected="$(compose exec -T holyclauder cat /usr/local/share/holyclauder/claude-version | tr -d '\r')"
-printf '[smoke] claude --version: %s (build manifest: %s)\n' "$agy_version" "$agy_expected"
-[ -n "$agy_expected" ] || fail "missing /usr/local/share/holyclauder/claude-version"
-printf '%s\n' "$agy_version" | grep -Fq "$agy_expected" \
-    || fail "claude --version did not report the build-time manifest version (${agy_expected})"
+claude_version="$(compose exec -T -u dev -e HOME=/home/dev holyclauder claude --version | tr -d '\r')"
+claude_expected="$(compose exec -T holyclauder cat /usr/local/share/holyclauder/claude-version | tr -d '\r')"
+printf '[smoke] claude --version: %s (build manifest: %s)\n' "$claude_version" "$claude_expected"
+[ -n "$claude_expected" ] || fail "missing /usr/local/share/holyclauder/claude-version"
+[ "$claude_version" = "${claude_expected} (Claude Code)" ] \
+    || fail "claude --version '${claude_version}' did not equal '${claude_expected} (Claude Code)'"
 
 auto_update="$(compose exec -T holyclauder printenv DISABLE_AUTOUPDATER | tr -d '\r')"
-[ "$auto_update" = "true" ] || fail "DISABLE_AUTOUPDATER is '${auto_update}', expected 'true'"
+[ "$auto_update" = "1" ] || fail "DISABLE_AUTOUPDATER is '${auto_update}', expected '1'"
+
+config_dir="$(compose exec -T holyclauder printenv CLAUDE_CONFIG_DIR | tr -d '\r')"
+[ "$config_dir" = "/home/dev/.claude" ] \
+    || fail "CLAUDE_CONFIG_DIR is '${config_dir}', expected '/home/dev/.claude'"
 
 if ! run_capped docker stop --time 20 "$CONTAINER_ID" >/dev/null; then
     fail "docker stop returned non-zero"
@@ -143,5 +147,5 @@ oom_killed="$(docker inspect -f '{{.State.OOMKilled}}' "$CONTAINER_ID")"
 [ "$exit_code" = "0" ] || fail "container exit code ${exit_code}, expected 0"
 [ "$oom_killed" = "false" ] || fail "container was OOM-killed"
 
-printf '[smoke] PASS: unauth=%s auth=%s claude=%s auto-update=%s exit=%s\n' \
-    "$unauth_code" "$auth_code" "$agy_version" "$auto_update" "$exit_code"
+printf '[smoke] PASS: unauth=%s auth=%s claude=%s auto-update=%s config-dir=%s exit=%s\n' \
+    "$unauth_code" "$auth_code" "$claude_version" "$auto_update" "$config_dir" "$exit_code"
