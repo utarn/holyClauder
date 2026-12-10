@@ -244,11 +244,11 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "projects.zip": "ZIP",
         "projects.downloadZip": "Download ZIP",
         "projects.downloadZipTitle": (
-            "Download clean project ZIP (excludes node_modules, .git, caches, .uploads, and .env by default)"
+            "Download clean project ZIP (excludes node_modules, .git, caches, .uploads, .env, and private keys by default)"
         ),
-        "projects.includeEnv": "Include .env",
+        "projects.includeEnv": "Include .env & keys",
         "projects.includeEnvTitle": (
-            "Opt in to include .env secret files in the ZIP archive"
+            "Opt in to include .env and private key (*.pem, *.key) files in the ZIP archive"
         ),
         "projects.refresh": "Refresh",
         "projects.loadError": "Could not load projects from /workspace.",
@@ -272,11 +272,11 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "files.refresh": "Refresh",
         "files.downloadZip": "Download ZIP",
         "files.downloadZipTitle": (
-            "Download this folder as a clean ZIP (excludes node_modules, .git, caches, .uploads, and .env by default)"
+            "Download this folder as a clean ZIP (excludes node_modules, .git, caches, .uploads, .env, and private keys by default)"
         ),
-        "files.includeEnv": "Include .env",
+        "files.includeEnv": "Include .env & keys",
         "files.includeEnvTitle": (
-            "Opt in to include .env secret files in the ZIP archive"
+            "Opt in to include .env and private key (*.pem, *.key) files in the ZIP archive"
         ),
         "files.actionZip": "ZIP",
         "files.actionZipTitle": "Download folder as ZIP",
@@ -629,11 +629,11 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "projects.zip": "โหลด ZIP",
         "projects.downloadZip": "ดาวน์โหลด ZIP",
         "projects.downloadZipTitle": (
-            "ดาวน์โหลดโปรเจกต์เป็น ZIP แบบสะอาด (ไม่รวม node_modules, .git, แคช, .uploads และ .env โดยค่าเริ่มต้น)"
+            "ดาวน์โหลดโปรเจกต์เป็น ZIP แบบสะอาด (ไม่รวม node_modules, .git, แคช, .uploads, .env และไฟล์คีย์ส่วนตัว โดยค่าเริ่มต้น)"
         ),
-        "projects.includeEnv": "รวมไฟล์ .env",
+        "projects.includeEnv": "รวม .env และคีย์",
         "projects.includeEnvTitle": (
-            "เลือกเพื่อรวมไฟล์ความลับ .env ไว้ในไฟล์ ZIP"
+            "เลือกเพื่อรวมไฟล์ .env และไฟล์คีย์ส่วนตัว (*.pem, *.key) ไว้ในไฟล์ ZIP"
         ),
         "projects.refresh": "รีเฟรช",
         "projects.loadError": "ไม่สามารถโหลดรายการโปรเจกต์จาก /workspace ได้",
@@ -657,11 +657,11 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "files.refresh": "รีเฟรช",
         "files.downloadZip": "ดาวน์โหลด ZIP",
         "files.downloadZipTitle": (
-            "ดาวน์โหลดโฟลเดอร์นี้เป็น ZIP แบบสะอาด (ไม่รวม node_modules, .git, แคช, .uploads และ .env โดยค่าเริ่มต้น)"
+            "ดาวน์โหลดโฟลเดอร์นี้เป็น ZIP แบบสะอาด (ไม่รวม node_modules, .git, แคช, .uploads, .env และไฟล์คีย์ส่วนตัว โดยค่าเริ่มต้น)"
         ),
-        "files.includeEnv": "รวมไฟล์ .env",
+        "files.includeEnv": "รวม .env และคีย์",
         "files.includeEnvTitle": (
-            "เลือกเพื่อรวมไฟล์ความลับ .env ไว้ในไฟล์ ZIP"
+            "เลือกเพื่อรวมไฟล์ .env และไฟล์คีย์ส่วนตัว (*.pem, *.key) ไว้ในไฟล์ ZIP"
         ),
         "files.actionZip": "ZIP",
         "files.actionZipTitle": "ดาวน์โหลดโฟลเดอร์เป็น ZIP",
@@ -1015,11 +1015,11 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "projects.downloadZip": "下载 ZIP",
         "projects.downloadZipTitle": (
             "下载干净的项目 ZIP（默认排除 node_modules、.git、缓存、"
-            ".uploads 和 .env）"
+            ".uploads、.env 和私钥文件）"
         ),
-        "projects.includeEnv": "包含 .env",
+        "projects.includeEnv": "包含 .env 和密钥",
         "projects.includeEnvTitle": (
-            "选择将 .env 密钥文件包含在 ZIP 归档中"
+            "选择将 .env 和私钥（*.pem、*.key）文件包含在 ZIP 归档中"
         ),
         "projects.refresh": "刷新",
         "projects.loadError": "无法从 /workspace 加载项目。",
@@ -1050,11 +1050,11 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "files.downloadZip": "下载 ZIP",
         "files.downloadZipTitle": (
             "将此文件夹下载为干净的 ZIP（默认排除 node_modules、.git、缓存、"
-            ".uploads 和 .env）"
+            ".uploads、.env 和私钥文件）"
         ),
-        "files.includeEnv": "包含 .env",
+        "files.includeEnv": "包含 .env 和密钥",
         "files.includeEnvTitle": (
-            "选择将 .env 密钥文件包含在 ZIP 归档中"
+            "选择将 .env 和私钥（*.pem、*.key）文件包含在 ZIP 归档中"
         ),
         "files.actionZip": "ZIP",
         "files.actionZipTitle": "将文件夹下载为 ZIP",

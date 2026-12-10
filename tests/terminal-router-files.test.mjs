@@ -807,5 +807,5 @@ test('/files Smart ZIP toolbar & folder actions default to include_env=0, toggle
   zipLangSelect.value = 'th';
   zipLangSelect.dispatch('change');
   assert.equal(env.document.querySelector('[data-i18n="files.downloadZip"]').textContent, 'ดาวน์โหลด ZIP');
-  assert.equal(env.document.querySelector('[data-i18n="files.includeEnv"]').textContent, 'รวมไฟล์ .env');
+  assert.equal(env.document.querySelector('[data-i18n="files.includeEnv"]').textContent, 'รวม .env และคีย์');
 });
