@@ -860,7 +860,7 @@ test('Dashboard renders Workspace Project cards with bilingual EN/TH Smart ZIP a
   );
   assert.equal(
     thCards[0].querySelector('[data-i18n="projects.includeEnv"]').textContent,
-    'รวมไฟล์ .env',
+    'รวม .env และคีย์',
   );
   assert.equal(
     thCards[0].querySelector('[data-i18n="projects.openFiles"]').textContent,

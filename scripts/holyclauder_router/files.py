@@ -83,6 +83,10 @@ ZIP_EXCLUDED_NAMES: frozenset[str] = frozenset(
 )
 ZIP_EXCLUDED_SUFFIXES: tuple[str, ...] = (".pyc",)
 
+# Private-key files protected by the checkpoint guardrail. Like secret ``.env``
+# files they are omitted from Smart ZIP exports unless ``include_env`` opts in.
+SECRET_KEY_SUFFIXES: tuple[str, ...] = (".pem", ".key")
+
 _ENV_EXAMPLE_NAMES = frozenset(
     {
         ".env.example",
@@ -157,6 +161,13 @@ def is_secret_env_file(name: str) -> bool:
     return is_env_file(name) and not is_env_example_file(name)
 
 
+def is_secret_key_file(name: str) -> bool:
+    """Return True when *name* is a private-key file (``*.pem`` or ``*.key``)."""
+    if not name:
+        return False
+    return name.lower().endswith(SECRET_KEY_SUFFIXES)
+
+
 def should_exclude_from_zip(
     name: str,
     *,
@@ -171,7 +182,9 @@ def should_exclude_from_zip(
     if not is_dir:
         if name.lower().endswith(ZIP_EXCLUDED_SUFFIXES):
             return True
-        if not include_env and is_secret_env_file(name):
+        if not include_env and (
+            is_secret_env_file(name) or is_secret_key_file(name)
+        ):
             return True
     return False
 

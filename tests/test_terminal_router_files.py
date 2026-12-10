@@ -41,6 +41,7 @@ from holyclauder_router.files import (  # noqa: E402
     is_env_example_file,
     is_env_file,
     is_secret_env_file,
+    is_secret_key_file,
     list_directory,
     read_text_file,
     rename_entry,
@@ -518,11 +519,26 @@ class TestFilesCoreOperations(unittest.TestCase):
         self.assertTrue(is_secret_env_file(".env.production.local"))
         self.assertFalse(is_secret_env_file(".env.example"))
         self.assertFalse(is_secret_env_file(".env.sample"))
+        self.assertTrue(is_secret_key_file("server.pem"))
+        self.assertTrue(is_secret_key_file("signing.KEY"))
+        self.assertFalse(is_secret_key_file("keygen.txt"))
         self.assertTrue(should_exclude_from_zip("foo.pyc", is_dir=False))
         self.assertTrue(should_exclude_from_zip("node_modules", is_dir=True))
         self.assertTrue(should_exclude_from_zip(".env", is_dir=False, include_env=False))
         self.assertFalse(should_exclude_from_zip(".env", is_dir=False, include_env=True))
         self.assertFalse(should_exclude_from_zip(".env.example", is_dir=False, include_env=False))
+        self.assertTrue(
+            should_exclude_from_zip("server.pem", is_dir=False, include_env=False)
+        )
+        self.assertTrue(
+            should_exclude_from_zip("signing.key", is_dir=False, include_env=False)
+        )
+        self.assertFalse(
+            should_exclude_from_zip("server.pem", is_dir=False, include_env=True)
+        )
+        self.assertFalse(
+            should_exclude_from_zip("signing.key", is_dir=False, include_env=True)
+        )
 
         proj = self.workspace / "smart_app"
         proj.mkdir()
@@ -536,6 +552,11 @@ class TestFilesCoreOperations(unittest.TestCase):
         (proj / ".env.production.local").write_text("PROD_SECRET=2\n", encoding="utf-8")
         (proj / ".env.example").write_text("SECRET_KEY=\n", encoding="utf-8")
         (proj / ".env.sample").write_text("LOCAL_SECRET=\n", encoding="utf-8")
+        (proj / "server.pem").write_text("PRIVATE KEY pem\n", encoding="utf-8")
+        (proj / "certs").mkdir()
+        (proj / "certs" / "signing.key").write_text(
+            "PRIVATE KEY signing\n", encoding="utf-8"
+        )
 
         # Create every required excluded directory/file
         for excl in ZIP_EXCLUDED_NAMES:
@@ -586,6 +607,8 @@ class TestFilesCoreOperations(unittest.TestCase):
                         "smart_app/.env.local",
                         "smart_app/.env.production.local",
                         "smart_app/sneaky_env_alias.txt",
+                        "smart_app/server.pem",
+                        "smart_app/certs/signing.key",
                     ):
                         self.assertNotIn(secret, names, secret)
                     # Every default exclusion omitted
@@ -623,6 +646,8 @@ class TestFilesCoreOperations(unittest.TestCase):
                     self.assertIn("smart_app/.env.local", names)
                     self.assertIn("smart_app/.env.production.local", names)
                     self.assertIn("smart_app/.env.example", names)
+                    self.assertIn("smart_app/server.pem", names)
+                    self.assertIn("smart_app/certs/signing.key", names)
                     self.assertEqual(
                         zf.read("smart_app/.env").decode("utf-8"),
                         "SECRET_KEY=top-secret\n",
@@ -1031,6 +1056,8 @@ class TestFilesHttpIntegration(unittest.TestCase):
                         (proj / ".env.local").write_text("LOCAL_TOKEN=abc\n", encoding="utf-8")
                         (proj / ".env.production.local").write_text("PROD_TOKEN=xyz\n", encoding="utf-8")
                         (proj / ".env.sample").write_text("LOCAL_TOKEN=\n", encoding="utf-8")
+                        (proj / "server.pem").write_text("PRIVATE KEY pem\n", encoding="utf-8")
+                        (proj / "tls.key").write_text("PRIVATE KEY tls\n", encoding="utf-8")
                         (proj / "node_modules").mkdir()
                         (proj / "node_modules" / "pkg.js").write_text("bloat", encoding="utf-8")
                         (proj / "dist").mkdir()
@@ -1099,6 +1126,9 @@ class TestFilesHttpIntegration(unittest.TestCase):
                             self.assertNotIn("demo/.env.local", names)
                             self.assertNotIn("demo/.env.production.local", names)
                             self.assertNotIn("demo/.env.staging", names)
+                            # Private keys excluded by default too
+                            self.assertNotIn("demo/server.pem", names)
+                            self.assertNotIn("demo/tls.key", names)
                             # Bloated/excluded entries and escaping symlinks omitted
                             self.assertNotIn("demo/node_modules/pkg.js", names)
                             self.assertNotIn("demo/dist/bundle.js", names)
@@ -1124,6 +1154,8 @@ class TestFilesHttpIntegration(unittest.TestCase):
                             self.assertIn("demo/.env.local", names)
                             self.assertIn("demo/.env.production.local", names)
                             self.assertIn("demo/.env.staging", names)
+                            self.assertIn("demo/server.pem", names)
+                            self.assertIn("demo/tls.key", names)
                             self.assertEqual(
                                 zf.read("demo/.env").decode("utf-8"),
                                 "API_KEY=sk-live-secret\n",
@@ -1171,7 +1203,7 @@ class TestFilesHttpIntegration(unittest.TestCase):
                             self.assertIn("projects.downloadZip", dash_html)
                             self.assertIn("projects.includeEnv", dash_html)
                             self.assertIn("ดาวน์โหลด ZIP", dash_html)
-                            self.assertIn("รวมไฟล์ .env", dash_html)
+                            self.assertIn("รวม .env และคีย์", dash_html)
                         async with client.get(
                             router_url + "/files", headers=auth
                         ) as resp:
@@ -1181,8 +1213,8 @@ class TestFilesHttpIntegration(unittest.TestCase):
                             self.assertIn('id="hc-files-zip-include-env"', files_html)
                             self.assertIn("Download ZIP", files_html)
                             self.assertIn("ดาวน์โหลด ZIP", files_html)
-                            self.assertIn("Include .env", files_html)
-                            self.assertIn("รวมไฟล์ .env", files_html)
+                            self.assertIn("Include .env & keys", files_html)
+                            self.assertIn("รวม .env และคีย์", files_html)
 
                         # Unknown /api/files/unknown returns 404 JSON
                         async with client.get(
