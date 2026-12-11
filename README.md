@@ -604,8 +604,8 @@ default, and the two version mentions in this README.
 Runner setup, SELinux notes, and operational rules are in
 [docs/runner-provisioning.md](docs/runner-provisioning.md). Pulled-artifact
 verification is described in
-[docs/first-publish.md](docs/first-publish.md); this document does not claim a
-`1.0.0` publish has already been pull-verified.
+[docs/first-publish.md](docs/first-publish.md); the `1.0.0` artifact has been
+published and pull-verified, and that page records the published digest.
 
 ### Debian dev base image
 
