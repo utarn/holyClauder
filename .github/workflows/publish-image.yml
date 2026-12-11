@@ -82,7 +82,8 @@ jobs:
         run: |
           set -euo pipefail
           node --version
-          node --test tests/*.test.mjs
+          # Cap the test runner at four vCPUs on the shared self-hosted host.
+          taskset -c 0-3 node --test --test-concurrency=4 tests/*.test.mjs
 
       - name: Compute image tags
         id: tags

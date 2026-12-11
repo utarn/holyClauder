@@ -76,7 +76,7 @@ test('the workflow targets registry2.zarimpun.com/ddmt/holyclauder', () => {
 });
 
 test('the tag unit tests run before the build', () => {
-    const nodeTest = indexOfOrFail('node --test tests/*.test.mjs');
+    const nodeTest = indexOfOrFail('taskset -c 0-3 node --test --test-concurrency=4 tests/*.test.mjs');
     const build = indexOfOrFail('docker buildx build');
     assert.ok(nodeTest < build, 'node tests should precede the build');
 });
