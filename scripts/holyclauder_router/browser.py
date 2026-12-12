@@ -75,11 +75,15 @@ def browser_reserved_ports(config: RouterConfig) -> frozenset[int]:
     return config.browser_reserved_ports
 
 
-def browser_surface_url(host_header: str, host_port: int) -> str:
+def browser_surface_url(
+    host_header: str, host_port: int, scheme: str = "http"
+) -> str:
     """Build the host-facing authenticated browser URL from a request Host.
 
     The session's request host is reused (a tunnel or LAN hostname keeps
     working) while the port switches to the configured published browser port.
+    ``scheme`` defaults to ``http`` and only ``https`` is honored as an
+    alternative.
     """
     raw = (host_header or "").strip()
     try:
@@ -89,13 +93,34 @@ def browser_surface_url(host_header: str, host_port: int) -> str:
     effective_host = hostname or "127.0.0.1"
     if ":" in effective_host and not effective_host.startswith("["):
         effective_host = f"[{effective_host}]"
-    return f"http://{effective_host}:{host_port}/"
+    effective_scheme = "https" if str(scheme).strip().lower() == "https" else "http"
+    return f"{effective_scheme}://{effective_host}:{host_port}/"
+
+
+def _request_scheme(request: Any) -> str:
+    """Return ``https`` when the request or a proxy forwarded HTTPS."""
+    headers = getattr(request, "headers", None)
+    forwarded = ""
+    if headers is not None:
+        try:
+            forwarded = str(headers.get("X-Forwarded-Proto", "") or "")
+        except AttributeError:
+            forwarded = ""
+    candidate = forwarded.split(",")[0].strip().lower()
+    if candidate in ("http", "https"):
+        return candidate
+    scheme = str(getattr(request, "scheme", "") or "").strip().lower()
+    return "https" if scheme == "https" else "http"
 
 
 def build_browser_surface_url(request: Any, config: RouterConfig) -> str:
     """Derive the published browser-surface URL for a Dashboard/Studio link."""
     host_header = str(getattr(request, "host", "") or "127.0.0.1")
-    return browser_surface_url(host_header, config.browser_host_port)
+    return browser_surface_url(
+        host_header,
+        config.browser_host_port,
+        scheme=_request_scheme(request),
+    )
 
 
 async def navigate_remote_browser(

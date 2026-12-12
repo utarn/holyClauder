@@ -38,10 +38,12 @@ from holyclauder_router.browser import (  # noqa: E402
 )
 from holyclauder_router.browser_picker import (  # noqa: E402
     BROWSER_PICKER_MARKER,
+    PICKER_ADDRESS_NORMALIZER_JS,
     create_browser_picker_app,
     render_browser_picker_html,
     request_is_private,
 )
+from holyclauder_router.i18n import UI_STRINGS  # noqa: E402
 from holyclauder_router.config import (  # noqa: E402
     DEFAULT_BROWSER_DOWNLOAD_DIR,
     DEFAULT_BROWSER_HOST_PORT,
@@ -406,6 +408,25 @@ class TestBrowserSurfaceResilience(unittest.IsolatedAsyncioTestCase):
         runner = await module.start_browser_surface(config, site_factory=FailingSite)
         self.assertIsNone(runner)
 
+    async def test_picker_bind_failure_is_contained_and_returns_none(self) -> None:
+        module = _load_terminal_router_module()
+
+        class FailingSite:
+            def __init__(self, *args, **kwargs) -> None:
+                pass
+
+            async def start(self) -> None:
+                raise OSError(98, "Address already in use")
+
+        # The picker is optional: a bind failure must return None so the main
+        # router keeps serving instead of failing startup.
+        runner = await module.start_browser_picker(
+            RouterConfig(password=b"browser-pw"),
+            AppsService(),
+            site_factory=FailingSite,
+        )
+        self.assertIsNone(runner)
+
     async def test_real_port_collision_is_caught(self) -> None:
         module = _load_terminal_router_module()
         occupied = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -489,6 +510,22 @@ class TestBrowserOpenEndpointIntegration(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(payload["browser_source"], "container")
                     self.assertFalse(payload["navigated"])
 
+                # A proxied HTTPS request yields an https surface URL.
+                async with client.post(
+                    url,
+                    json={"port": 5173},
+                    headers={
+                        **auth,
+                        "X-Requested-With": "holyclauder",
+                        "X-Forwarded-Proto": "https",
+                    },
+                ) as response:
+                    self.assertEqual(response.status, 200)
+                    payload = await response.json()
+                    self.assertEqual(
+                        payload["browser_url"], "https://127.0.0.1:27683/"
+                    )
+
                 async with client.post(
                     url,
                     json={"port": 9999},
@@ -543,11 +580,46 @@ class TestBrowserSurfaceUrlAndPicker(unittest.TestCase):
         self.assertEqual(
             browser_surface_url("", 27683), "http://127.0.0.1:27683/"
         )
+        # The request scheme (or a forwarded HTTPS request) is honored while
+        # http remains the default.
+        self.assertEqual(
+            browser_surface_url("myhost.example:7681", 27683, scheme="https"),
+            "https://myhost.example:27683/",
+        )
+        self.assertEqual(
+            browser_surface_url("[::1]:7681", 27683, scheme="HTTPS"),
+            "https://[::1]:27683/",
+        )
         config = RouterConfig(password=b"pw")
         request = SimpleNamespace(host="localhost:7681")
         self.assertEqual(
             build_browser_surface_url(request, config),
             "http://localhost:27683/",
+        )
+        https_request = SimpleNamespace(
+            host="localhost:7681", scheme="https", headers={}
+        )
+        self.assertEqual(
+            build_browser_surface_url(https_request, config),
+            "https://localhost:27683/",
+        )
+        forwarded_request = SimpleNamespace(
+            host="tunnel.example:7681",
+            scheme="http",
+            headers={"X-Forwarded-Proto": "https"},
+        )
+        self.assertEqual(
+            build_browser_surface_url(forwarded_request, config),
+            "https://tunnel.example:27683/",
+        )
+        forwarded_http = SimpleNamespace(
+            host="tunnel.example:7681",
+            scheme="http",
+            headers={"X-Forwarded-Proto": "http, https"},
+        )
+        self.assertEqual(
+            build_browser_surface_url(forwarded_http, config),
+            "http://tunnel.example:27683/",
         )
 
     def test_picker_lists_native_origins_per_source_without_preview_prefix(
@@ -588,6 +660,16 @@ class TestBrowserSurfaceUrlAndPicker(unittest.TestCase):
         self.assertIn("In-container · localhost", html)
         self.assertIn("Host gateway", html)
         self.assertIn("Sibling container", html)
+        # The port badge mirrors the linked origin: the sibling card's public
+        # port is shown alongside the private port the link actually uses.
+        self.assertIn('class="hc-picker-badge port">:5173</span>', html)
+        self.assertIn('class="hc-picker-badge port">:9000 → :3000</span>', html)
+        self.assertIn('class="hc-picker-badge port">:9080</span>', html)
+        # A visible, localized error region backs aria-invalid on bad input.
+        self.assertIn('id="hc-browser-picker-error"', html)
+        self.assertIn('role="alert"', html)
+        self.assertIn('data-i18n="browser.pickerAddressInvalid"', html)
+        self.assertIn(PICKER_ADDRESS_NORMALIZER_JS.strip(), html)
         # Labels are HTML-escaped; no injected script element from app text.
         self.assertNotIn("<script>alert(1)</script>", html)
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", html)
@@ -604,6 +686,7 @@ class TestBrowserSurfaceUrlAndPicker(unittest.TestCase):
             self.assertIn(
                 f'data-i18n="browser.pickerSourceSibling"', localized
             )
+            self.assertIn(UI_STRINGS[lang]["browser.pickerAddressInvalid"], localized)
 
         disabled = render_browser_picker_html(apps, browser_enabled=False)
         self.assertIn('data-hc-browser-state="disabled"', disabled)
@@ -779,6 +862,50 @@ class TestBrowserImageContract(unittest.TestCase):
         disabled_at = stack.index("HOLYCLAUDER_BROWSER_ENABLED")
         xvfb_at = stack.index("Xvfb \"$DISPLAY_NUM\"")
         self.assertLess(disabled_at, xvfb_at, "disabled branch must run first")
+
+    def test_browser_stack_picker_port_falls_back_without_exiting(self) -> None:
+        stack = (REPO_ROOT / "scripts/browser-stack.sh").read_text(
+            encoding="utf-8"
+        )
+        # Only the picker port is non-fatal; the VNC/noVNC/CDP ports stay fatal.
+        self.assertIn(
+            'for port in "$VNC_PORT" "$NOVNC_PORT" "$CDP_PORT"; do', stack
+        )
+        match = re.search(
+            r"# BEGIN picker-port fallback\n(.*?)\n# END picker-port fallback",
+            stack,
+            re.S,
+        )
+        self.assertIsNotNone(match, "picker-port fallback block not found")
+        block = match.group(1)
+
+        cases = {
+            "abc": "7685",
+            "0": "7685",
+            "70000": "7685",
+            "": "7685",
+            "7686": "7686",
+            "65535": "65535",
+        }
+        for raw, expected in cases.items():
+            source = (
+                "log() { printf '%s' \"$*\" >&2; }\n"
+                f"PICKER_PORT='{raw}'\n"
+                f"{block}\n"
+                'printf %s "$PICKER_PORT"\n'
+            )
+            result = subprocess.run(
+                ["bash", "-c", source],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, (raw, result.stderr))
+            self.assertEqual(result.stdout, expected, raw)
+            if expected == "7685":
+                self.assertIn("falling back to 7685", result.stderr, raw)
+            else:
+                self.assertNotIn("falling back", result.stderr, raw)
 
     def test_compose_publishes_only_the_authenticated_browser_surface(self) -> None:
         compose = yaml.safe_load(

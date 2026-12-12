@@ -145,6 +145,11 @@ class TestStudioRenderingAndRouting(unittest.TestCase):
         self.assertIn('rel="noopener noreferrer"', html)
         self.assertIn('data-i18n="studio.openBrowser"', html)
         self.assertIn(UI_STRINGS["en"]["studio.openBrowser"], html)
+        https_surface = "https://myhost.example:27683/"
+        self.assertIn(
+            f'href="{https_surface}"',
+            render_studio_html(browser_url=https_surface),
+        )
         for lang in ("en", "th", "zh"):
             localized = render_studio_html(lang=lang, browser_url=surface)
             self.assertIn(UI_STRINGS[lang]["studio.openBrowser"], localized)

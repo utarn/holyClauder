@@ -222,6 +222,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "browser.pickerAddressLabel": "Address",
         "browser.pickerAddressPlaceholder": "https://example.com",
+        "browser.pickerAddressInvalid": (
+            "Enter an http:// or https:// URL, or a host:port such as "
+            "localhost:5173."
+        ),
         "browser.pickerGo": "Go",
         "browser.pickerRefresh": "Refresh",
         "browser.pickerEmpty": "No running apps detected yet.",
@@ -638,6 +642,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "browser.pickerSubtitle": "เลือกแอปที่กำลังรัน หรือพิมพ์ URL ใดก็ได้ในช่องที่อยู่",
         "browser.pickerAddressLabel": "ที่อยู่",
         "browser.pickerAddressPlaceholder": "https://example.com",
+        "browser.pickerAddressInvalid": (
+            "ป้อน URL แบบ http:// หรือ https:// หรือ host:port "
+            "เช่น localhost:5173"
+        ),
         "browser.pickerGo": "ไป",
         "browser.pickerRefresh": "รีเฟรช",
         "browser.pickerEmpty": "ยังไม่พบแอปที่กำลังรันอยู่",
@@ -1051,6 +1059,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "browser.pickerSubtitle": "选择一个运行中的应用，或在地址栏输入任意 URL。",
         "browser.pickerAddressLabel": "地址",
         "browser.pickerAddressPlaceholder": "https://example.com",
+        "browser.pickerAddressInvalid": (
+            "请输入 http:// 或 https:// URL，或 host:port（例如 "
+            "localhost:5173）。"
+        ),
         "browser.pickerGo": "前往",
         "browser.pickerRefresh": "刷新",
         "browser.pickerEmpty": "尚未检测到运行中的应用。",

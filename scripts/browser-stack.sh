@@ -52,7 +52,7 @@ DISPLAY_INDEX="${DISPLAY_NUM#:}"
 DISPLAY_INDEX="${DISPLAY_INDEX%%.*}"
 DISPLAY_SOCKET="/tmp/.X11-unix/X${DISPLAY_INDEX}"
 
-for port in "$VNC_PORT" "$NOVNC_PORT" "$CDP_PORT" "$PICKER_PORT"; do
+for port in "$VNC_PORT" "$NOVNC_PORT" "$CDP_PORT"; do
     case "$port" in
         ''|*[!0-9]*)
             log "invalid browser port '${port}'"
@@ -60,6 +60,24 @@ for port in "$VNC_PORT" "$NOVNC_PORT" "$CDP_PORT" "$PICKER_PORT"; do
             ;;
     esac
 done
+
+# The picker is a convenience start page, so a bad override must never take
+# down Xvfb, Chromium, or noVNC. Fall back to the router's default port (7685),
+# matching parse_port()'s 1..65535 range.
+# BEGIN picker-port fallback
+case "$PICKER_PORT" in
+    ''|*[!0-9]*)
+        log "invalid HOLYCLAUDER_BROWSER_PICKER_PORT='${PICKER_PORT}'; falling back to 7685"
+        PICKER_PORT=7685
+        ;;
+    *)
+        if [ "$PICKER_PORT" -eq 0 ] || [ "$PICKER_PORT" -gt 65535 ]; then
+            log "invalid HOLYCLAUDER_BROWSER_PICKER_PORT='${PICKER_PORT}'; falling back to 7685"
+            PICKER_PORT=7685
+        fi
+        ;;
+esac
+# END picker-port fallback
 
 for command in Xvfb openbox x11vnc websockify "$CHROMIUM_BIN"; do
     if ! command -v "$command" >/dev/null 2>&1; then

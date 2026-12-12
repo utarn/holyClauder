@@ -37,6 +37,36 @@ _SOURCE_I18N_KEYS = {
     "sibling": "browser.pickerSourceSibling",
 }
 
+# Address-bar normalization shared with the inline submit handler. It is a
+# standalone function so tests can execute the exact logic the page runs.
+# Accepts explicit http(s):// URLs, protocol-relative ``//host``, ``host:port``
+# (including IPv4 and bracketed IPv6), bare hosts, and paths. A scheme-like
+# prefix is only treated as ``host:port`` when a numeric port follows, so
+# ``javascript:``/``data:``/``mailto:`` and other unsafe schemes return null.
+PICKER_ADDRESS_NORMALIZER_JS = r"""
+function normalizePickerAddress(value) {
+  var raw = String(value == null ? "" : value).trim();
+  if (!raw) return null;
+  if (raw.indexOf("//") === 0) {
+    raw = "http:" + raw;
+  } else if (!/^https?:\/\//i.test(raw)) {
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)) {
+      if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\d+(?:[/?#].*)?$/.test(raw)) return null;
+    }
+    raw = "http://" + raw;
+  }
+  var parsed;
+  try {
+    parsed = new URL(raw);
+  } catch (error) {
+    return null;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+  if (!parsed.hostname) return null;
+  return parsed.href;
+}
+"""
+
 _PICKER_CSS = (
     ":root{--bg:#0f1117;--surface:#171a23;--surface-2:#1f2432;--border:#2a3042;"
     "--text:#e8ecf5;--muted:#94a0b8;--accent:#6c8cff;--accent-2:#4f6ef7;"
@@ -84,6 +114,9 @@ _PICKER_CSS = (
     "padding:22px;display:flex;flex-direction:column;gap:6px}"
     ".hc-picker-empty-title{font-size:14px;font-weight:600}"
     ".hc-picker-empty-body{font-size:12.5px;color:var(--muted);line-height:1.5}"
+    ".hc-picker-error{margin:0;padding:8px 11px;border:1px solid #7f1d1d;background:#2a1414;"
+    "color:#fca5a5;border-radius:8px;font-size:12.5px;line-height:1.4}"
+    ".hc-picker-error[hidden]{display:none}"
 )
 
 
@@ -147,19 +180,35 @@ def _normalize_apps(apps: Iterable[Any]) -> list[dict[str, Any]]:
     return normalized
 
 
+def _linked_url_port(url: str, fallback: int) -> int:
+    """Return the port encoded in *url*, or *fallback* when it has none."""
+    try:
+        parsed = urlsplit(url)
+        if parsed.port is not None:
+            return parsed.port
+    except ValueError:
+        pass
+    return fallback
+
+
 def _render_app_card(app: Mapping[str, Any], t: Any) -> str:
     source = app["browser_source"]
     source_key = _SOURCE_I18N_KEYS[source]
     port = app["port"]
     label = escape(str(app["label"]))
     url = str(app["browser_url"])
+    # The card's `port` is the discovered/public port while the link points at
+    # the native origin (often a sibling's private port). Show both when they
+    # differ so the badge never contradicts the link.
+    linked_port = _linked_url_port(url, port)
+    port_badge = f":{port}" if linked_port == port else f":{port} → :{linked_port}"
     return (
         f'<article class="hc-picker-card" data-hc-browser-app="{port}" '
         f'data-hc-browser-source="{escape(source, quote=True)}">\n'
         '  <div class="hc-picker-card-head">\n'
         f'    <span class="hc-picker-name">{label}</span>\n'
         '    <span class="hc-picker-badges">\n'
-        f'      <span class="hc-picker-badge port">:{port}</span>\n'
+        f'      <span class="hc-picker-badge port">{port_badge}</span>\n'
         f'      <span class="hc-picker-badge source-{escape(source, quote=True)}" '
         f'data-hc-browser-badge="source" data-i18n="{source_key}">{escape(t(source_key))}</span>\n'
         "    </span>\n"
@@ -249,26 +298,31 @@ def render_browser_picker_html(
         f'    <a class="hc-picker-refresh" href="/?lang={escape(effective_lang, quote=True)}" '
         f'data-i18n="browser.pickerRefresh">{escape(t("browser.pickerRefresh"))}</a>\n'
         "  </form>\n"
+        '  <p class="hc-picker-error" id="hc-browser-picker-error" role="alert" '
+        'aria-live="polite" data-i18n="browser.pickerAddressInvalid" hidden>'
+        f'{escape(t("browser.pickerAddressInvalid"))}</p>\n'
         f"{body}\n"
         "</main>\n"
         "<script>\n"
         "(function () {\n"
+        f"{PICKER_ADDRESS_NORMALIZER_JS}\n"
         '  var form = document.getElementById("hc-browser-picker-form");\n'
         '  var input = document.getElementById("hc-browser-picker-address");\n'
         "  if (!form || !input) return;\n"
         '  form.addEventListener("submit", function (ev) {\n'
         '    if (ev && typeof ev.preventDefault === "function") ev.preventDefault();\n'
-        '    var raw = String(input.value || "").trim();\n'
-        "    if (!raw) return;\n"
-        '    if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)) raw = "http://" + raw;\n'
-        "    var target;\n"
-        "    try { target = new URL(raw); } catch (e) { input.setAttribute(\"aria-invalid\", \"true\"); return; }\n"
-        '    if (target.protocol !== "http:" && target.protocol !== "https:") {\n'
+        "    var target = normalizePickerAddress(input.value);\n"
+        '    var error = document.getElementById("hc-browser-picker-error");\n'
+        "    if (!target) {\n"
         '      input.setAttribute("aria-invalid", "true");\n'
+        '      input.setAttribute("aria-describedby", "hc-browser-picker-error");\n'
+        "      if (error) error.hidden = false;\n"
         "      return;\n"
         "    }\n"
         '    input.removeAttribute("aria-invalid");\n'
-        "    window.location.href = target.href;\n"
+        '    input.removeAttribute("aria-describedby");\n'
+        "    if (error) error.hidden = true;\n"
+        "    window.location.href = target;\n"
         "  });\n"
         "})();\n"
         "</script>\n"

@@ -812,7 +812,9 @@ def _docker_browser_target(
          service DNS name (or the sibling's bridge IP).
       2. A published sibling that is not on a shared network -> the Docker host
          gateway at its published port.
-      3. Best-effort bridge IP for unpublished siblings.
+
+    Discovery only reports siblings that publish a port, so the final
+    bridge-IP fallback below is defensive and normally unreachable.
     """
     shared_ip: str | None = None
     for net_name, ip_addr in networks.items():

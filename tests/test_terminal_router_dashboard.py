@@ -110,6 +110,12 @@ class TestDashboardAndChromeRendering(unittest.TestCase):
         self.assertIn(UI_STRINGS["en"]["browser.open"], html)
         self.assertIn("apps.browser", html)
 
+        https_surface = "https://myhost.example:27683/"
+        self.assertIn(
+            f'href="{https_surface}"',
+            render_dashboard_html(browser_url=https_surface),
+        )
+
         for lang in ("en", "th", "zh"):
             localized = render_dashboard_html(lang=lang, browser_url=surface)
             self.assertIn(UI_STRINGS[lang]["browser.open"], localized)
