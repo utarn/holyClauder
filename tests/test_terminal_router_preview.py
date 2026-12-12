@@ -31,6 +31,8 @@ from holyclauder_router.preview import (  # noqa: E402
     PREVIEW_COOKIE_NAME,
     PREVIEW_NETWORK_NAME,
     PREVIEW_RESERVED_PORTS,
+    PREVIEW_SHIM_JS,
+    PREVIEW_SHIM_PATH,
     PreviewService,
     PreviewTargetError,
     build_preview_request_headers,
@@ -41,6 +43,8 @@ from holyclauder_router.preview import (  # noqa: E402
     parse_preview_path,
     parse_preview_port,
     relax_csp_frame_ancestors,
+    rewrite_preview_css,
+    rewrite_preview_html,
     rewrite_preview_location,
     sanitize_preview_set_cookie,
     strip_preview_cookie_from_header,
@@ -125,6 +129,41 @@ def _has_ipv6_loopback() -> bool:
 
 
 class TestPreviewUnitHelpers(unittest.TestCase):
+    def test_html_and_css_rewriting_prefixes_root_absolute_urls(self) -> None:
+        html = (
+            '<html><head><link rel="icon" href="/logo.webp">'
+            '<script src="/assets/app.js"></script></head>'
+            '<body><a href="/api/me">x</a>'
+            '<img srcset="/a.png 1x, /b.png 2x">'
+            '<style>.x{background:url(/bg.png)}</style>'
+            '<a href="https://example.com/x">e</a>'
+            '<a href="//cdn.example.com/x">c</a>'
+            '<a href="#frag">f</a>'
+            '<a href="/preview/3005/already">a</a></body></html>'
+        )
+        out = rewrite_preview_html(html, 3005)
+        self.assertIn('<base href="/preview/3005/">', out)
+        self.assertIn(
+            f'<script src="/preview/3005{PREVIEW_SHIM_PATH}"></script>', out
+        )
+        self.assertIn('href="/preview/3005/logo.webp"', out)
+        self.assertIn('src="/preview/3005/assets/app.js"', out)
+        self.assertIn('href="/preview/3005/api/me"', out)
+        self.assertIn(
+            'srcset="/preview/3005/a.png 1x, /preview/3005/b.png 2x"', out
+        )
+        self.assertIn("url(/preview/3005/bg.png)", out)
+        self.assertIn('href="https://example.com/x"', out)
+        self.assertIn('href="//cdn.example.com/x"', out)
+        self.assertIn('href="#frag"', out)
+        self.assertIn('href="/preview/3005/already"', out)
+        css = rewrite_preview_css(
+            '@import "/x.css"; .a{background:url("/y.png")}', 3005
+        )
+        self.assertIn('@import "/preview/3005/x.css"', css)
+        self.assertIn('url("/preview/3005/y.png")', css)
+        self.assertIn("window.fetch", PREVIEW_SHIM_JS)
+
     def test_package_exports_and_dockerfile_smoke_check(self) -> None:
         self.assertTrue(hasattr(holyclauder_router, "PreviewService"))
         self.assertTrue(hasattr(holyclauder_router, "handle_preview_request"))
@@ -541,6 +580,82 @@ class TestPreviewRouterIntegration(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(resp.status, 404)
         finally:
             await runner.cleanup()
+
+    async def test_html_css_rewriting_and_shim_endpoint(self) -> None:
+        router_mod = _load_router_module()
+        upstream_app = web.Application()
+
+        async def handle_index(_req: web.Request) -> web.Response:
+            return web.Response(
+                text=(
+                    "<html><head>"
+                    '<link rel="stylesheet" href="/assets/app.css">'
+                    "</head><body>"
+                    '<script src="/assets/app.js"></script>'
+                    '<a href="/api/me">me</a>'
+                    "</body></html>"
+                ),
+                content_type="text/html",
+            )
+
+        async def handle_css(_req: web.Request) -> web.Response:
+            return web.Response(
+                text=".a{background:url(/img/bg.png)}", content_type="text/css"
+            )
+
+        async def handle_api_me(req: web.Request) -> web.Response:
+            return web.json_response({"ok": True, "path": req.path})
+
+        upstream_app.router.add_get("/", handle_index)
+        upstream_app.router.add_get("/assets/app.css", handle_css)
+        upstream_app.router.add_get("/api/me", handle_api_me)
+
+        up_runner, up_port = await self._start_server(upstream_app)
+        apps_service = AppsService(
+            container_detector=lambda: [_make_container_app(up_port)],
+            sibling_detector=self._empty_siblings,
+        )
+        config = RouterConfig(password=b"rewrite-pw")
+        router_app = router_mod.create_app(config=config, apps_service=apps_service)
+        router_runner, router_port = await self._start_server(router_app)
+
+        try:
+            auth = {"Authorization": _basic_header("rewrite-pw")}
+            base = f"http://127.0.0.1:{router_port}/preview/{up_port}"
+            async with ClientSession() as client:
+                async with client.get(base + "/", headers=auth) as resp:
+                    self.assertEqual(resp.status, 200)
+                    body = await resp.text()
+                self.assertIn(f'<base href="/preview/{up_port}/">', body)
+                self.assertIn(
+                    f'src="/preview/{up_port}/assets/app.js"', body
+                )
+                self.assertIn(f'href="/preview/{up_port}/api/me"', body)
+                self.assertIn(f'/preview/{up_port}{PREVIEW_SHIM_PATH}', body)
+
+                async with client.get(
+                    base + PREVIEW_SHIM_PATH, headers=auth
+                ) as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertIn(
+                        "application/javascript",
+                        resp.headers.get("Content-Type", ""),
+                    )
+                    self.assertIn("window.fetch", await resp.text())
+
+                async with client.get(base + "/assets/app.css", headers=auth) as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertEqual(
+                        await resp.text(),
+                        f".a{{background:url(/preview/{up_port}/img/bg.png)}}",
+                    )
+
+                async with client.get(base + "/api/me", headers=auth) as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertTrue((await resp.json())["ok"])
+        finally:
+            await router_runner.cleanup()
+            await up_runner.cleanup()
 
     async def _empty_siblings(self) -> tuple[list[DetectedApp], str]:
         return [], "unmounted"

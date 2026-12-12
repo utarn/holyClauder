@@ -92,6 +92,117 @@ LOGGER = logging.getLogger("terminal-router")
 PREVIEW_COOKIE_NAME = "hg_preview_port"
 PREVIEW_NETWORK_NAME = "holyclauder-preview"
 
+# Preview HTML/CSS rewriting. Apps served under a subpath commonly emit
+# root-absolute URLs ("/assets/app.js", "/api/me"); without rewriting those,
+# the browser resolves them against the router root instead of the preview app.
+PREVIEW_SHIM_PATH = "/__hc_preview__.js"
+PREVIEW_REWRITE_MAX_BYTES = 8 * 1024 * 1024
+
+# Runs before the app's own scripts. It rewrites same-origin root-absolute
+# requests made from JavaScript to the current preview prefix.
+PREVIEW_SHIM_JS = r"""
+(() => {
+  const match = location.pathname.match(/^\/preview\/(\d+)(?:\/|$)/);
+  if (!match) return;
+  const P = "/preview/" + match[1];
+  const isRoot = (u) =>
+    typeof u === "string" &&
+    u.startsWith("/") &&
+    !u.startsWith("//") &&
+    !u.startsWith(P + "/") &&
+    u !== P &&
+    !u.startsWith("/preview/");
+  const fix = (u) => (isRoot(u) ? P + u : u);
+  const fixUrl = (u) => {
+    if (typeof u === "string") return fix(u);
+    if (u instanceof URL && u.origin === location.origin && isRoot(u.pathname))
+      return new URL(P + u.pathname + u.search + u.hash, location.origin);
+    return u;
+  };
+  const fetchOriginal = window.fetch;
+  if (fetchOriginal) {
+    window.fetch = function (input, init) {
+      if (input instanceof Request) {
+        const u = new URL(input.url);
+        if (u.origin === location.origin && isRoot(u.pathname))
+          input = new Request(P + u.pathname + u.search, input);
+      } else {
+        input = fixUrl(input);
+      }
+      return fetchOriginal.call(this, input, init);
+    };
+  }
+  const xhrOpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+    return xhrOpen.call(this, method, fixUrl(url), ...rest);
+  };
+  const NativeWebSocket = window.WebSocket;
+  if (NativeWebSocket) {
+    const WrappedWebSocket = function (url, protocols) {
+      if (typeof url === "string") {
+        if (isRoot(url)) {
+          url = (location.protocol === "https:" ? "wss:" : "ws:") + "//" + location.host + P + url;
+        } else if (url.startsWith("ws://") || url.startsWith("wss://")) {
+          try {
+            const u = new URL(url);
+            const local = u.host === location.host || u.hostname === "localhost" || u.hostname === "127.0.0.1";
+            if (local && isRoot(u.pathname)) {
+              u.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+              u.host = location.host;
+              u.pathname = P + u.pathname;
+              url = u.toString();
+            }
+          } catch (_e) {}
+        }
+      }
+      return protocols === undefined ? new NativeWebSocket(url) : new NativeWebSocket(url, protocols);
+    };
+    WrappedWebSocket.prototype = NativeWebSocket.prototype;
+    Object.assign(WrappedWebSocket, {
+      CONNECTING: NativeWebSocket.CONNECTING,
+      OPEN: NativeWebSocket.OPEN,
+      CLOSING: NativeWebSocket.CLOSING,
+      CLOSED: NativeWebSocket.CLOSED,
+    });
+    window.WebSocket = WrappedWebSocket;
+  }
+  const NativeEventSource = window.EventSource;
+  if (NativeEventSource) {
+    const WrappedEventSource = function (url, config) {
+      return new NativeEventSource(fixUrl(url), config);
+    };
+    WrappedEventSource.prototype = NativeEventSource.prototype;
+    Object.assign(WrappedEventSource, {
+      CONNECTING: NativeEventSource.CONNECTING,
+      OPEN: NativeEventSource.OPEN,
+      CLOSED: NativeEventSource.CLOSED,
+    });
+    window.EventSource = WrappedEventSource;
+  }
+  const pushState = history.pushState;
+  const replaceState = history.replaceState;
+  history.pushState = function (state, title, url) {
+    return pushState.call(this, state, title, fixUrl(url));
+  };
+  history.replaceState = function (state, title, url) {
+    return replaceState.call(this, state, title, fixUrl(url));
+  };
+  if (navigator.sendBeacon) {
+    const sendBeacon = navigator.sendBeacon.bind(navigator);
+    navigator.sendBeacon = (url, data) => sendBeacon(fixUrl(url), data);
+  }
+})();
+"""
+
+_HTML_ATTR_RE = re.compile(
+    r'(\b(?:href|src|action|poster|data)\s*=\s*)(["\'])(/(?!/|(?:preview/[0-9]+/)))',
+    re.IGNORECASE,
+)
+_SRCSET_RE = re.compile(r'(\bsrcset\s*=\s*)(["\'])(.*?)\2', re.IGNORECASE | re.DOTALL)
+_CSS_URL_RE = re.compile(r'url\(\s*(["\']?)/(?!/|(?:preview/[0-9]+/))', re.IGNORECASE)
+_CSS_IMPORT_RE = re.compile(r'(@import\s+["\'])/(?!/|(?:preview/[0-9]+/))', re.IGNORECASE)
+
+
 # Reserved ports that /preview/<port>/ must always refuse (defense in depth).
 PREVIEW_RESERVED_PORTS = frozenset({22, 5432, 7681, 7682, 7683}) | RESERVED_CORE_PORTS
 
@@ -659,6 +770,112 @@ def _is_html_content_type(content_type: str | None) -> bool:
         return False
     media_type = content_type.split(";", 1)[0].strip().lower()
     return media_type in ("text/html", "application/xhtml+xml")
+
+
+def _rewritable_kind(content_type: str | None) -> str | None:
+    if not content_type:
+        return None
+    media_type = content_type.split(";", 1)[0].strip().lower()
+    if media_type in ("text/html", "application/xhtml+xml"):
+        return "html"
+    if media_type == "text/css":
+        return "css"
+    return None
+
+
+def _preview_prefix(preview_port: int) -> str:
+    return f"{PREVIEW_PREFIX}/{preview_port}"
+
+
+def _rewrite_srcset(value: str, prefix: str) -> str:
+    parts: list[str] = []
+    for part in value.split(","):
+        tokens = part.strip().split()
+        if tokens:
+            url = tokens[0]
+            if (
+                url.startswith("/")
+                and not url.startswith("//")
+                and not url.startswith("/preview/")
+                and url != prefix
+                and not url.startswith(prefix + "/")
+            ):
+                tokens[0] = prefix + url
+        parts.append(" ".join(tokens))
+    return ", ".join(parts)
+
+
+def rewrite_preview_css(text: str, preview_port: int) -> str:
+    """Prefix root-absolute CSS ``url()``/``@import`` targets for a preview."""
+    prefix = _preview_prefix(preview_port)
+    text = _CSS_URL_RE.sub(lambda m: f"url({m.group(1)}{prefix}/", text)
+    text = _CSS_IMPORT_RE.sub(lambda m: m.group(1) + prefix + "/", text)
+    return text
+
+
+def rewrite_preview_html(text: str, preview_port: int) -> str:
+    """Prefix root-absolute HTML URLs and inject the preview JS shim.
+
+    Apps mounted under ``/preview/<port>/`` often emit ``/assets/app.js`` and
+    ``/api/...``; a browser resolves those against the registry/router origin.
+    This rewrites attributes, ``srcset``, inline CSS, and injects a base plus a
+    small shim that prefixes same-origin requests made from JavaScript.
+    """
+    prefix = _preview_prefix(preview_port)
+    injection = (
+        f'<base href="{prefix}/">'
+        f'<script src="{prefix}{PREVIEW_SHIM_PATH}"></script>'
+    )
+
+    lower = text.lower()
+    insert_at: int | None = None
+    head = lower.find("<head")
+    if head != -1:
+        close = text.find(">", head)
+        if close != -1:
+            insert_at = close + 1
+    if insert_at is None:
+        html = lower.find("<html")
+        if html != -1:
+            close = text.find(">", html)
+            insert_at = close + 1 if close != -1 else 0
+        else:
+            insert_at = 0
+    text = text[:insert_at] + injection + text[insert_at:]
+
+    text = _HTML_ATTR_RE.sub(
+        lambda m: m.group(1) + m.group(2) + prefix + m.group(3), text
+    )
+    text = _SRCSET_RE.sub(
+        lambda m: m.group(1)
+        + m.group(2)
+        + _rewrite_srcset(m.group(3), prefix)
+        + m.group(2),
+        text,
+    )
+    text = rewrite_preview_css(text, preview_port)
+    return text
+
+
+def _drop_header(headers: Any, name: str) -> None:
+    if headers is None:
+        return
+    if hasattr(headers, "popall"):
+        headers.popall(name, None)
+        return
+    if isinstance(headers, list):
+        lowered = name.lower()
+        headers[:] = [(k, v) for k, v in headers if k.lower() != lowered]
+
+
+def _charset_from_content_type(content_type: str | None) -> str:
+    if content_type:
+        for part in content_type.split(";")[1:]:
+            key, _, value = part.strip().partition("=")
+            if key.strip().lower() == "charset" and value.strip():
+                return value.strip().strip("\"'")
+    return "utf-8"
+
 
 
 def build_preview_response_headers(
@@ -1359,17 +1576,56 @@ async def proxy_preview_http(
                     client_host=client_host,
                     is_https=client_https,
                 )
+                send_body = (
+                    request.method.upper() != "HEAD"
+                    and upstream.status not in (204, 304)
+                    and not (100 <= upstream.status < 200)
+                )
+                rewrite_kind = _rewritable_kind(
+                    upstream.headers.get("Content-Type")
+                )
+                if rewrite_kind and send_body and upstream.status == 200:
+                    raw = await upstream.read()
+                    if len(raw) <= PREVIEW_REWRITE_MAX_BYTES:
+                        charset = _charset_from_content_type(
+                            upstream.headers.get("Content-Type")
+                        )
+                        try:
+                            text = raw.decode(charset)
+                        except (LookupError, UnicodeDecodeError):
+                            text = None
+                        if text is not None:
+                            if rewrite_kind == "html":
+                                text = rewrite_preview_html(text, preview_port)
+                            else:
+                                text = rewrite_preview_css(text, preview_port)
+                            for header_name in (
+                                "Content-Encoding",
+                                "ETag",
+                                "Content-MD5",
+                            ):
+                                _drop_header(response_headers, header_name)
+                            return web.Response(
+                                status=upstream.status,
+                                reason=upstream.reason,
+                                headers=response_headers,
+                                body=text.encode(charset),
+                            )
+                    response = web.StreamResponse(
+                        status=upstream.status,
+                        reason=upstream.reason,
+                        headers=response_headers,
+                    )
+                    await response.prepare(request)
+                    await response.write(raw)
+                    await response.write_eof()
+                    return response
                 response = web.StreamResponse(
                     status=upstream.status,
                     reason=upstream.reason,
                     headers=response_headers,
                 )
                 await response.prepare(request)
-                send_body = (
-                    request.method.upper() != "HEAD"
-                    and upstream.status not in (204, 304)
-                    and not (100 <= upstream.status < 200)
-                )
                 if send_body:
                     try:
                         async for chunk in upstream.content.iter_any():
@@ -1558,6 +1814,13 @@ async def handle_preview_request(
             status=307,
             headers={"Location": target_or_redirect},
             text="Temporary Redirect\n",
+        )
+
+    if target_or_redirect.split("?", 1)[0] == PREVIEW_SHIM_PATH:
+        return web.Response(
+            text=PREVIEW_SHIM_JS,
+            content_type="application/javascript",
+            headers={"Cache-Control": "no-store"},
         )
 
     app = await preview_service.lookup_app(port)
