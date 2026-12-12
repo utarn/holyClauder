@@ -24,7 +24,7 @@
 #   --dry-run                      print the plan and exit without touching Docker
 #
 # The gate re-execs itself under `taskset -c <mask>` so every child, including
-# the six smoke suites, inherits the four-vCPU cap. Direct image builds also
+# the seven smoke suites, inherits the four-vCPU cap. Direct image builds also
 # pass `--resource cpu-quota=400000 --resource cpu-period=100000`.
 #
 # Exit status is 0 only when every suite and extra check passes and both
@@ -238,7 +238,7 @@ print_config() {
     printf 'PUID=%s\n' "$PUID"
     printf 'PGID=%s\n' "$PGID"
     printf 'COMPOSE_FILE=%s\n' "$COMPOSE_FILE"
-    printf 'SUITE_COUNT=6\n'
+    printf 'SUITE_COUNT=7\n'
 }
 
 # ------------------------------------------------------------------------------
@@ -339,6 +339,7 @@ dry_run() {
     printf '  4. tests/claude_session_smoke.sh\n'
     printf '  5. tests/host_integration_smoke.sh\n'
     printf '  6. tests/compose_contract_smoke.sh\n'
+    printf '  7. tests/browser_smoke.sh\n'
     printf 'image checks: claude version+sha256, 29-plugin inventory, 13 LSP servers,\n'
     printf '  managed rules, residue, secrets, pinned Python suite, real-image registry\n'
     printf 'extra checks: image metadata, auth, route matrix, security, seeding, persistence, lifecycle, budgets\n'
@@ -651,7 +652,7 @@ build_or_reuse() {
 }
 
 # ------------------------------------------------------------------------------
-# Run the six existing black-box suites.
+# Run the seven existing black-box suites.
 # ------------------------------------------------------------------------------
 run_suite() {
     local name="$1"
@@ -712,6 +713,7 @@ run_all_suites() {
         "claude_session_smoke.sh"
         "host_integration_smoke.sh"
         "compose_contract_smoke.sh"
+        "browser_smoke.sh"
     )
     local script name project
     for script in "${suites[@]}"; do
@@ -1560,7 +1562,7 @@ check_routes() {
 
 check_internal_ports() {
     local port mapping deadline
-    for port in 7682 7683 5900 6080; do
+    for port in 7682 7683 5900 6080 9222; do
         deadline=$((SECONDS + 30))
         while ! gate_exec python3 -c \
             "import socket,sys; s=socket.socket(); s.settimeout(2); sys.exit(0 if s.connect_ex(('127.0.0.1',${port}))==0 else 1)"; do
@@ -1578,7 +1580,96 @@ check_internal_ports() {
             fail_check "ports.published" "internal port leaked into host mappings: $mapping"
             ;;
     esac
-    pass_check "ports.internal" "7682/7683/5900/6080 loopback-internal only; 7681 and the browser surface are published"
+    pass_check "ports.internal" "7682/7683/5900/6080/9222 loopback-internal only; 7681 and the browser surface are published"
+}
+
+check_browser_surface() {
+    # The browser surface is published on RUNTIME_BROWSER_PORT -> container
+    # 7684. Assert the product boundary, not just that the port is bound:
+    # HTTP Basic auth gates noVNC, and the authenticated WebSocket proxies VNC.
+    local base="http://127.0.0.1:${RUNTIME_BROWSER_PORT}"
+    local unauth auth body deadline ws_out listeners
+
+    deadline=$((SECONDS + SMOKE_TIMEOUT))
+    while :; do
+        unauth="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 \
+            "${base}/" || true)"
+        [ "$unauth" = "401" ] && break
+        [ "$SECONDS" -lt "$deadline" ] \
+            || fail_check "browser.auth" "unauthenticated browser surface returned ${unauth:-none}, expected 401"
+        sleep 2
+    done
+
+    deadline=$((SECONDS + SMOKE_TIMEOUT))
+    while :; do
+        auth="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 \
+            -u ":${TTYD_PASSWORD}" "${base}/" || true)"
+        [ "$auth" = "200" ] && break
+        [ "$SECONDS" -lt "$deadline" ] \
+            || fail_check "browser.auth" "authenticated browser surface returned ${auth:-none}, expected 200"
+        sleep 2
+    done
+    body="$(curl -s --max-time 10 -u ":${TTYD_PASSWORD}" "${base}/" || true)"
+    case "$body" in
+        *noVNC*|*novnc*|*vnc*) ;;
+        *) fail_check "browser.auth" "authenticated browser surface did not serve noVNC: ${body:0:200}" ;;
+    esac
+    pass_check "browser.auth" "browser surface: unauth=401 auth=200 (noVNC served)"
+
+    ws_out="$(
+        gate_exec python3 - "$TTYD_PASSWORD" <<'PY' 2>&1
+import asyncio
+import base64
+import sys
+import time
+
+import aiohttp
+
+
+async def main() -> None:
+    token = base64.b64encode(f":{sys.argv[1]}".encode("utf-8")).decode("ascii")
+    headers = {"Authorization": "Basic " + token}
+    deadline = time.monotonic() + 120
+    last = None
+    while time.monotonic() < deadline:
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.ws_connect(
+                    "ws://127.0.0.1:7684/websockify", headers=headers
+                ) as ws:
+                    message = await ws.receive(timeout=5)
+                    if message.type in (aiohttp.WSMsgType.BINARY, aiohttp.WSMsgType.TEXT):
+                        print("ws-ok")
+                        return
+                    last = message.type
+        except Exception as error:  # retry while x11vnc/noVNC warm up
+            last = repr(error)
+        await asyncio.sleep(0.5)
+    raise SystemExit(f"browser websocket handshake failed: {last}")
+
+
+asyncio.run(main())
+PY
+    )" || fail_check "browser.websocket" "authenticated /websockify failed: ${ws_out}"
+    case "$ws_out" in
+        *ws-ok*) ;;
+        *) fail_check "browser.websocket" "authenticated /websockify returned no VNC data: ${ws_out}" ;;
+    esac
+    pass_check "browser.websocket" "authenticated /websockify returns VNC data"
+
+    # CDP (9222) must bind loopback only, never 0.0.0.0 or [::].
+    deadline=$((SECONDS + SMOKE_TIMEOUT))
+    while :; do
+        listeners="$(gate_exec bash -lc 'ss -ltn 2>/dev/null' | tr -d '\r' || true)"
+        printf '%s\n' "$listeners" | grep -Eq '127\.0\.0\.1:9222[[:space:]]' && break
+        [ "$SECONDS" -lt "$deadline" ] \
+            || fail_check "browser.cdp" "CDP 9222 is not listening on 127.0.0.1: ${listeners}"
+        sleep 2
+    done
+    if printf '%s\n' "$listeners" | grep -Eq '(0\.0\.0\.0|\[::\]):9222[[:space:]]'; then
+        fail_check "browser.cdp" "CDP 9222 is bound beyond loopback: ${listeners}"
+    fi
+    pass_check "browser.cdp" "9222 loopback-only"
 }
 
 check_health() {
@@ -2320,6 +2411,7 @@ run_extra_checks() {
     check_auth
     check_routes
     check_internal_ports
+    check_browser_surface
     check_health
     check_toolchains
     check_seeding

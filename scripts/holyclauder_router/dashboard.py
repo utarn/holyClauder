@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from html import escape
+import json
 
 from .chrome import (
     mission_control_css,
@@ -10,6 +11,7 @@ from .chrome import (
     render_theme_bootstrap_script,
 )
 from .i18n import DEFAULT_LANG, translate
+from .preview import PREVIEW_RESERVED_PORTS
 
 DASHBOARD_MARKER = "hc-dashboard"
 CHECKLIST_COLLAPSE_STORAGE_KEY = "holyclauder.checklist.collapsed"
@@ -140,7 +142,13 @@ def _dashboard_css() -> str:
     )
 
 
-def _dashboard_script() -> str:
+def _dashboard_script(reserved_ports: frozenset[int] | None = None) -> str:
+    effective_reserved = (
+        PREVIEW_RESERVED_PORTS
+        if reserved_ports is None
+        else frozenset(reserved_ports)
+    )
+    reserved_literal = json.dumps(sorted(effective_reserved))
     return (
         "<script>\n"
         "(function () {\n"
@@ -1270,6 +1278,7 @@ def _dashboard_script() -> str:
         "  var appsFailed = false;\n"
         "  var appsLoading = false;\n"
         "  var appsReqSeq = 0;\n"
+        f"  var RESERVED_PORTS = {reserved_literal};\n"
         "  function t(key) {\n"
         '    if (window.HolyClauderI18n && typeof window.HolyClauderI18n.t === "function") {\n'
         "      return window.HolyClauderI18n.t(key);\n"
@@ -1283,6 +1292,9 @@ def _dashboard_script() -> str:
         "  function safePort(app) {\n"
         "    var p = Number(app && app.port);\n"
         "    if (!Number.isInteger(p) || p < 1 || p > 65535) return null;\n"
+        "    for (var i = 0; i < RESERVED_PORTS.length; i++) {\n"
+        "      if (RESERVED_PORTS[i] === p) return null;\n"
+        "    }\n"
         "    return p;\n"
         "  }\n"
         "  function previewUrlFor(app, port) {\n"
@@ -1538,7 +1550,7 @@ def _dashboard_script() -> str:
         "          return;\n"
         "        }\n"
         "        appsFailed = false;\n"
-        "        appsData = (payload && Array.isArray(payload.apps)) ? payload.apps : [];\n"
+        "        appsData = (payload && Array.isArray(payload.apps)) ? payload.apps.filter(function (app) { return safePort(app) !== null; }) : [];\n"
         "        renderApps();\n"
         "      })\n"
         "      .catch(function () {\n"
@@ -1573,8 +1585,17 @@ def _dashboard_script() -> str:
     )
 
 
-def render_dashboard_html(lang: str = DEFAULT_LANG) -> str:
-    """Render the responsive Variant A Dashboard HTML document."""
+def render_dashboard_html(
+    lang: str = DEFAULT_LANG,
+    *,
+    reserved_ports: frozenset[int] | None = None,
+) -> str:
+    """Render the responsive Variant A Dashboard HTML document.
+
+    ``reserved_ports`` lets the router pass the configured browser-stack and
+    listener ports so the Running Apps panel never renders a card (or count)
+    for HolyClauder's own plumbing.
+    """
     t = lambda key: escape(translate(key, lang))
     bar = render_mission_control_bar(active_tab="home", include_terminal_controls=False, lang=lang)
     css = mission_control_css(terminal_mode=False) + _dashboard_css()
@@ -1682,7 +1703,7 @@ def render_dashboard_html(lang: str = DEFAULT_LANG) -> str:
         "  </div>\n"
         "</main>\n"
         f"{render_i18n_script()}\n"
-        f"{_dashboard_script()}\n"
+        f"{_dashboard_script(reserved_ports)}\n"
         "</body>\n"
         "</html>\n"
     )

@@ -72,14 +72,7 @@ BROWSER_UNAVAILABLE_MESSAGE = (
 
 def browser_reserved_ports(config: RouterConfig) -> frozenset[int]:
     """Return the browser stack ports that the Preview route must never proxy."""
-    return frozenset(
-        {
-            config.browser_listen_port,
-            config.browser_novnc_port,
-            config.browser_vnc_port,
-            config.browser_cdp_port,
-        }
-    )
+    return config.browser_reserved_ports
 
 
 def _split_backend(backend: str) -> tuple[str, str, str]:

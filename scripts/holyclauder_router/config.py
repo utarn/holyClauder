@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 DEFAULT_SHELL_BACKEND = "http://127.0.0.1:7682"
 DEFAULT_CLAUDE_BACKEND = "http://127.0.0.1:7683"
@@ -78,6 +79,28 @@ def parse_port(raw: str | None, default: int) -> int:
     return default
 
 
+def backend_port(backend: str | None) -> int | None:
+    """Return the effective TCP port of an HTTP backend URL, if parseable."""
+    if not backend:
+        return None
+    try:
+        parts = urlsplit(backend.strip())
+        port = parts.port
+    except ValueError:
+        return None
+    scheme = parts.scheme.lower()
+    if port is None:
+        if scheme == "http":
+            port = 80
+        elif scheme == "https":
+            port = 443
+        else:
+            return None
+    if not (1 <= port <= 65535):
+        return None
+    return port
+
+
 def load_password(env: Mapping[str, str] | None = None) -> bytes:
     """Return the required TTYD_PASSWORD as UTF-8 bytes or exit closed."""
     source = os.environ if env is None else env
@@ -114,6 +137,33 @@ class RouterConfig:
     browser_resolution: str = DEFAULT_BROWSER_RESOLUTION
     browser_profile_dir: str = DEFAULT_BROWSER_PROFILE_DIR
     browser_download_dir: str = DEFAULT_BROWSER_DOWNLOAD_DIR
+
+    @property
+    def browser_reserved_ports(self) -> frozenset[int]:
+        """Ports owned by the browser stack that no other route may expose.
+
+        Derived from the configured VNC, noVNC/websockify, CDP, and
+        browser-surface listener ports plus the effective backend port. This
+        tracks ``HOLYCLAUDER_BROWSER_*`` overrides (including a custom
+        ``HOLYCLAUDER_BROWSER_BACKEND``) instead of a static default list, and
+        it stays in force when the browser is disabled so the surface listener
+        is never mistaken for a user app.
+        """
+        ports = {
+            self.browser_listen_port,
+            self.browser_novnc_port,
+            self.browser_vnc_port,
+            self.browser_cdp_port,
+        }
+        effective_backend_port = backend_port(self.browser_backend)
+        if effective_backend_port is not None:
+            ports.add(effective_backend_port)
+        return frozenset(ports)
+
+    @property
+    def reserved_app_ports(self) -> frozenset[int]:
+        """Browser-stack ports plus the router's own listener port."""
+        return self.browser_reserved_ports | {self.listen_port}
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> RouterConfig:

@@ -29,8 +29,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import signal
 import sys
-from typing import Optional
+from typing import Any, Callable, Optional
 
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPT_DIR not in sys.path:
@@ -40,10 +41,7 @@ from aiohttp import ClientSession, ClientTimeout, web
 from multidict import CIMultiDict
 
 from holyclauder_router.apps import AppsService
-from holyclauder_router.browser import (
-    browser_reserved_ports,
-    create_browser_app,
-)
+from holyclauder_router.browser import create_browser_app
 from holyclauder_router.config import (
     PGADMIN_PREFIX,
     WWW_AUTHENTICATE,
@@ -123,6 +121,17 @@ LISTEN_HOST = CONFIG.listen_host
 LISTEN_PORT = CONFIG.listen_port
 
 EXPECTED_CREDENTIALS = expected_basic_credentials(CONFIG.password)
+
+
+def _reserved_ports_for(config: RouterConfig) -> frozenset[int]:
+    """Union of static preview reservations and the configured browser/router ports.
+
+    ``config.reserved_app_ports`` tracks ``HOLYCLAUDER_BROWSER_*`` overrides,
+    a custom ``HOLYCLAUDER_BROWSER_BACKEND`` port, and the router listener. The
+    static ``PREVIEW_RESERVED_PORTS`` set remains as defense in depth for the
+    well-known core/browser defaults.
+    """
+    return PREVIEW_RESERVED_PORTS | config.reserved_app_ports
 
 
 def _password() -> bytes:
@@ -229,13 +238,12 @@ def _get_preview_service(app: object) -> PreviewService:
         apps_service = AppsService(
             workspace_root=effective_cfg.workspace_root,
             router_port=effective_cfg.listen_port,
+            reserved_ports=effective_cfg.reserved_app_ports,
         )
     return PreviewService(
         apps_service,
         router_port=effective_cfg.listen_port,
-        reserved_ports=(
-            PREVIEW_RESERVED_PORTS | browser_reserved_ports(effective_cfg)
-        ),
+        reserved_ports=_reserved_ports_for(effective_cfg),
     )
 
 
@@ -299,6 +307,7 @@ async def handle(request: web.Request) -> web.StreamResponse:
                 apps_service = AppsService(
                     workspace_root=effective_cfg.workspace_root,
                     router_port=effective_cfg.listen_port,
+                    reserved_ports=effective_cfg.reserved_app_ports,
                 )
             refresh_raw = (request.query.get("refresh") or "").strip().lower()
             refresh = refresh_raw in ("1", "true", "yes")
@@ -427,9 +436,13 @@ async def handle(request: web.Request) -> web.StreamResponse:
     if is_studio_page_path(request.raw_path):
         method = request.method.upper()
         if method == "GET":
+            cfg = app.get("config") if hasattr(app, "get") else None
+            effective_cfg = cfg if cfg is not None else CONFIG
             return web.Response(
                 status=200,
-                text=render_studio_html(),
+                text=render_studio_html(
+                    reserved_ports=_reserved_ports_for(effective_cfg)
+                ),
                 content_type="text/html",
                 charset="utf-8",
                 headers={"Cache-Control": "no-store"},
@@ -479,9 +492,13 @@ async def handle(request: web.Request) -> web.StreamResponse:
     if is_dashboard_path(request.raw_path):
         method = request.method.upper()
         if method == "GET":
+            cfg = app.get("config") if hasattr(app, "get") else None
+            effective_cfg = cfg if cfg is not None else CONFIG
             return web.Response(
                 status=200,
-                text=render_dashboard_html(),
+                text=render_dashboard_html(
+                    reserved_ports=_reserved_ports_for(effective_cfg)
+                ),
                 content_type="text/html",
                 charset="utf-8",
                 headers={"Cache-Control": "no-store"},
@@ -560,20 +577,69 @@ def create_app(
     resolved_apps_service = apps_service or AppsService(
         workspace_root=effective_config.workspace_root,
         router_port=effective_config.listen_port,
+        reserved_ports=effective_config.reserved_app_ports,
     )
     app["apps_service"] = resolved_apps_service
     app["preview_service"] = preview_service or PreviewService(
         resolved_apps_service,
         router_port=effective_config.listen_port,
-        reserved_ports=(
-            PREVIEW_RESERVED_PORTS | browser_reserved_ports(effective_config)
-        ),
+        reserved_ports=_reserved_ports_for(effective_config),
     )
     app["project_locks"] = {}
     app.router.add_route("*", "/{tail:.*}", handle)
     app.on_startup.append(session_startup)
     app.on_cleanup.append(session_cleanup)
     return app
+
+
+async def start_browser_surface(
+    config: RouterConfig,
+    *,
+    app_factory: Callable[..., web.Application] = create_browser_app,
+    runner_factory: Callable[..., Any] | None = None,
+    site_factory: Callable[..., Any] | None = None,
+) -> Optional[web.AppRunner]:
+    """Start the optional browser-surface listener, tolerating bind failures.
+
+    ``serve`` starts the main router listener first. If this dedicated listener
+    cannot bind (for example, its container port collides with the router
+    port), the router logs a warning and keeps serving, so ``/api/apps`` and
+    every other route remain reachable; only the browser surface is unavailable.
+    """
+    # Resolve the aiohttp classes lazily so importing this module never touches
+    # attributes that a lightweight test harness may not stub.
+    if runner_factory is None:
+        runner_factory = web.AppRunner
+    if site_factory is None:
+        site_factory = web.TCPSite
+    runner: Optional[web.AppRunner] = None
+    try:
+        runner = runner_factory(app_factory(config), access_log=None)
+        await runner.setup()
+        await site_factory(
+            runner, config.browser_listen_host, config.browser_listen_port
+        ).start()
+    except (OSError, RuntimeError) as error:
+        LOGGER.warning(
+            "browser surface unavailable on %s:%s (%s); continuing without it",
+            config.browser_listen_host,
+            config.browser_listen_port,
+            error,
+        )
+        if runner is not None:
+            try:
+                await runner.cleanup()
+            except (OSError, RuntimeError):
+                LOGGER.debug("browser surface cleanup failed", exc_info=True)
+        return None
+    LOGGER.info(
+        "browser surface listening on %s:%s (enabled=%s backend=%s)",
+        config.browser_listen_host,
+        config.browser_listen_port,
+        config.browser_enabled,
+        config.browser_backend,
+    )
+    return runner
 
 
 async def serve() -> None:
@@ -593,28 +659,31 @@ async def serve() -> None:
     # The browser surface is a dedicated listener so noVNC is proxied at the
     # origin root (no subpath rewriting). It stays reachable when the browser is
     # disabled so it can explain the disabled state; it never binds the VNC,
-    # noVNC, or CDP ports itself.
-    browser_runner = web.AppRunner(
-        create_browser_app(CONFIG), access_log=None
-    )
-    await browser_runner.setup()
-    await web.TCPSite(
-        browser_runner,
-        CONFIG.browser_listen_host,
-        CONFIG.browser_listen_port,
-    ).start()
-    LOGGER.info(
-        "browser surface listening on %s:%s (enabled=%s backend=%s)",
-        CONFIG.browser_listen_host,
-        CONFIG.browser_listen_port,
-        CONFIG.browser_enabled,
-        CONFIG.browser_backend,
-    )
+    # noVNC, or CDP ports itself. A bind failure here must not take the whole
+    # router down, so it is caught and reported as a warning.
+    browser_runner: Optional[web.AppRunner] = None
+
+    stop_event = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    installed_signals: list[signal.Signals] = []
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            loop.add_signal_handler(sig, stop_event.set)
+            installed_signals.append(sig)
+        except (NotImplementedError, RuntimeError):
+            LOGGER.debug("signal handler for %s is unavailable", sig)
 
     try:
-        await asyncio.Event().wait()
+        browser_runner = await start_browser_surface(CONFIG)
+        await stop_event.wait()
     finally:
-        await browser_runner.cleanup()
+        for sig in installed_signals:
+            try:
+                loop.remove_signal_handler(sig)
+            except (NotImplementedError, RuntimeError):
+                pass
+        if browser_runner is not None:
+            await browser_runner.cleanup()
         await runner.cleanup()
 
 

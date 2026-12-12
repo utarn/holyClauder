@@ -210,12 +210,20 @@ esac
 printf '[browser-smoke] websocket: authenticated /websockify returns VNC data\n'
 
 # --- Direct VNC/noVNC/CDP ports stay loopback-only and unpublished ----------
-LISTENERS="$(exec_in "$ENABLED_NAME" bash -c 'ss -ltn 2>/dev/null' || true)"
-for port in 5900 6080; do
-    printf '%s\n' "$LISTENERS" | grep -Eq "127\\.0\\.0\\.1:${port}[[:space:]]" \
-        || fail "browser stack port ${port} is not listening on 127.0.0.1: ${LISTENERS}"
+PORT_DEADLINE=$((SECONDS + TIMEOUT))
+while :; do
+    LISTENERS="$(exec_in "$ENABLED_NAME" bash -c 'ss -ltn 2>/dev/null' || true)"
+    missing=""
+    for port in 5900 6080 9222; do
+        printf '%s\n' "$LISTENERS" | grep -Eq "127\\.0\\.0\\.1:${port}[[:space:]]" \
+            || missing="$missing $port"
+    done
+    [ -z "$missing" ] && break
+    [ "$SECONDS" -lt "$PORT_DEADLINE" ] \
+        || fail "browser stack ports not loopback-listening:${missing}: ${LISTENERS}"
+    sleep 1
 done
-printf '%s\n' "$LISTENERS" | grep -Eq '0\.0\.0\.0:(5900|6080)[[:space:]]' \
+printf '%s\n' "$LISTENERS" | grep -Eq '0\.0\.0\.0:(5900|6080|9222)[[:space:]]' \
     && fail "browser stack port is bound to 0.0.0.0"
 PUBLISHED="$(docker port "$ENABLED_NAME" 2>/dev/null || true)"
 case "$PUBLISHED" in
@@ -223,7 +231,7 @@ case "$PUBLISHED" in
         fail "VNC/noVNC/CDP leaked into published host ports: $PUBLISHED"
         ;;
 esac
-printf '[browser-smoke] ports: 5900/6080 loopback-only, 9222 not published\n'
+printf '[browser-smoke] ports: 5900/6080/9222 loopback-only and unpublished\n'
 
 # --- Chromium render and native-origin navigation via CDP -------------------
 exec_in "$ENABLED_NAME" bash -c \
@@ -331,11 +339,20 @@ printf '%s' "$DISABLED_BODY" | grep -qi 'disabled' \
 if exec_in "$DISABLED_NAME" bash -c 'pgrep -x chromium >/dev/null 2>&1'; then
     fail "disabled configuration started Chromium"
 fi
+if exec_in "$DISABLED_NAME" bash -c 'pgrep -x Xvfb >/dev/null 2>&1'; then
+    fail "disabled configuration started Xvfb"
+fi
+if exec_in "$DISABLED_NAME" bash -c 'pgrep -x x11vnc >/dev/null 2>&1'; then
+    fail "disabled configuration started x11vnc"
+fi
+if exec_in "$DISABLED_NAME" bash -c 'pgrep -f "[w]ebsockify" >/dev/null 2>&1'; then
+    fail "disabled configuration started websockify/noVNC"
+fi
 DISABLED_LISTENERS="$(exec_in "$DISABLED_NAME" bash -c 'ss -ltn 2>/dev/null' || true)"
-for port in 5900 6080; do
+for port in 5900 6080 9222; do
     printf '%s\n' "$DISABLED_LISTENERS" | grep -Eq ":${port}[[:space:]]" \
         && fail "disabled configuration reserved browser port ${port}"
 done
-printf '[browser-smoke] disabled: 503 clear error, no Chromium, no 5900/6080 listeners\n'
+printf '[browser-smoke] disabled: 503 clear error, no Chromium/Xvfb/x11vnc/websockify, no 5900/6080/9222 listeners\n'
 
-printf '[browser-smoke] PASS: auth/exposure, noVNC WebSocket, Chromium CDP render, loopback-only VNC/noVNC, disabled mode\n'
+printf '[browser-smoke] PASS: auth/exposure, noVNC WebSocket, Chromium CDP render, loopback-only VNC/noVNC/CDP, disabled mode starts no browser processes\n'

@@ -1221,6 +1221,15 @@ test('Dashboard Running Apps panel renders live in-container & sibling Docker ca
       studio_url: '/studio?port=9000',
       direct_url: 'http://127.0.0.1:9000',
     },
+    {
+      // HolyClauder's own browser-surface listener must never render a card.
+      port: 7684,
+      source: 'container',
+      label: 'python',
+      preview_url: '/preview/7684/',
+      studio_url: '/studio?port=7684',
+      direct_url: 'http://127.0.0.1:7684',
+    },
   ];
 
   const jsonResponse = (body, ok = true, status = 200) =>
@@ -1286,6 +1295,9 @@ test('Dashboard Running Apps panel renders live in-container & sibling Docker ca
   assert.equal(appsCount.textContent, '2 running');
   const cards = appsList.querySelectorAll('.hc-app-card');
   assert.equal(cards.length, 2);
+  // The reserved browser-surface port is filtered out client-side as well.
+  assert.equal(appsList.querySelector('[data-hc-app-port="7684"]'), null);
+  assert.equal(appsList.querySelector('a[href="/preview/7684/"]'), null);
 
   // XSS-safe rendering: no injected <img> elements
   assert.equal(appsList.querySelector('img'), null);

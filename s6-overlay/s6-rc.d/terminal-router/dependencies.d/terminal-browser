@@ -1,3 +1,0 @@
-# Start the terminal router after the browser stack has been launched.
-# The router still starts when the browser is disabled (the service sleeps and
-# the browser surface returns a clear 503).

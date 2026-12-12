@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import base64
+import importlib.util
 import json
+import os
+import socket
 import sys
 import unittest
 from pathlib import Path
@@ -27,12 +30,33 @@ from holyclauder_router.browser import (  # noqa: E402
     create_browser_app,
 )
 from holyclauder_router.config import RouterConfig  # noqa: E402
+from holyclauder_router.dashboard import render_dashboard_html  # noqa: E402
 from holyclauder_router.preview import (  # noqa: E402
     PREVIEW_RESERVED_PORTS,
     PreviewService,
     is_reserved_preview_port,
 )
 from holyclauder_router.security import expected_basic_credentials  # noqa: E402
+from holyclauder_router.studio import render_studio_html  # noqa: E402
+
+
+def _load_terminal_router_module():
+    previous_pw = os.environ.get("TTYD_PASSWORD")
+    os.environ["TTYD_PASSWORD"] = "browser-pw"
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "terminal_router_browser_test",
+            SCRIPTS_DIR / "terminal-router.py",
+        )
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    finally:
+        if previous_pw is None:
+            os.environ.pop("TTYD_PASSWORD", None)
+        else:
+            os.environ["TTYD_PASSWORD"] = previous_pw
 
 
 def _basic_header(password: str) -> str:
@@ -163,6 +187,36 @@ class TestBrowserConfigAndHeaders(unittest.TestCase):
         )
         for port in (16080, 15900, 17684, 19222):
             self.assertTrue(service.is_reserved_port(port))
+
+    def test_custom_backend_and_router_ports_are_reserved(self) -> None:
+        config = RouterConfig.from_env(
+            {
+                "TTYD_PASSWORD": "pw",
+                "HOLYCLAUDER_ROUTER_PORT": "18381",
+                "HOLYCLAUDER_BROWSER_BACKEND": "http://127.0.0.1:17080",
+                "HOLYCLAUDER_BROWSER_NOVNC_PORT": "16080",
+            }
+        )
+        self.assertIn(17080, browser_reserved_ports(config))
+        self.assertIn(16080, config.reserved_app_ports)
+        for port in (16080, 17080, 5900, 7684, 9222, 18381):
+            self.assertIn(port, config.reserved_app_ports, port)
+        preview = PreviewService(
+            AppsService(),
+            router_port=config.listen_port,
+            reserved_ports=PREVIEW_RESERVED_PORTS | config.reserved_app_ports,
+        )
+        for port in (16080, 17080, 5900, 7684, 9222, 18381):
+            self.assertTrue(preview.is_reserved_port(port), port)
+
+    def test_dashboard_and_studio_embed_the_configured_reserved_ports(self) -> None:
+        ports = frozenset({17684, 18381, 19222})
+        expected = "var RESERVED_PORTS = [17684, 18381, 19222];"
+        self.assertIn(expected, render_dashboard_html(reserved_ports=ports))
+        self.assertIn(expected, render_studio_html(reserved_ports=ports))
+        # The default render still protects the static well-known ports.
+        for port in (5900, 6080, 7684, 9222):
+            self.assertIn(str(port), render_dashboard_html())
 
 
 class TestBrowserSurfaceIntegration(unittest.IsolatedAsyncioTestCase):
@@ -310,6 +364,45 @@ class TestBrowserSurfaceIntegration(unittest.IsolatedAsyncioTestCase):
             await upstream_runner.cleanup()
 
 
+class TestBrowserSurfaceResilience(unittest.IsolatedAsyncioTestCase):
+    async def test_bind_failure_is_contained_and_returns_none(self) -> None:
+        module = _load_terminal_router_module()
+
+        class FailingSite:
+            def __init__(self, *args, **kwargs) -> None:
+                pass
+
+            async def start(self) -> None:
+                raise OSError(98, "Address already in use")
+
+        # A browser-surface bind error must not propagate to the caller: the
+        # main router listener keeps serving and only this surface is absent.
+        config = RouterConfig(
+            password=b"browser-pw",
+            browser_listen_host="127.0.0.1",
+            browser_listen_port=18381,
+        )
+        runner = await module.start_browser_surface(config, site_factory=FailingSite)
+        self.assertIsNone(runner)
+
+    async def test_real_port_collision_is_caught(self) -> None:
+        module = _load_terminal_router_module()
+        occupied = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        occupied.bind(("127.0.0.1", 0))
+        occupied.listen(1)
+        port = occupied.getsockname()[1]
+        try:
+            config = RouterConfig(
+                password=b"browser-pw",
+                browser_listen_host="127.0.0.1",
+                browser_listen_port=port,
+            )
+            runner = await module.start_browser_surface(config)
+            self.assertIsNone(runner)
+        finally:
+            occupied.close()
+
+
 class TestBrowserImageContract(unittest.TestCase):
     def test_dockerfile_installs_and_supervises_the_browser_stack(self) -> None:
         dockerfile = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
@@ -333,9 +426,18 @@ class TestBrowserImageContract(unittest.TestCase):
         self.assertIn("s6-overlay/s6-rc.d/terminal-browser/run", dockerfile)
         self.assertIn("holyclauder-browser-stack", dockerfile)
         self.assertIn("/contents.d/terminal-browser", dockerfile)
-        self.assertIn(
+        # The router must not depend on the browser service: a browser startup
+        # failure cannot delay or fail the main listener, which already serves
+        # a 503 when the browser backend is down.
+        self.assertNotIn(
             "s6-overlay/s6-rc.d/terminal-router/dependencies.d/terminal-browser",
             dockerfile,
+        )
+        self.assertFalse(
+            (
+                REPO_ROOT
+                / "s6-overlay/s6-rc.d/terminal-router/dependencies.d/terminal-browser"
+            ).exists()
         )
         # Xvfb is now a required browser-stack package, not an excluded extra.
         self.assertNotIn("libvips-dev imagemagick xvfb", dockerfile)

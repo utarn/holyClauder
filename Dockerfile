@@ -526,7 +526,6 @@ COPY s6-overlay/s6-rc.d/terminal-router/type /etc/s6-overlay/s6-rc.d/terminal-ro
 COPY s6-overlay/s6-rc.d/terminal-router/run /etc/s6-overlay/s6-rc.d/terminal-router/run
 COPY s6-overlay/s6-rc.d/terminal-router/dependencies.d/terminal-shell /etc/s6-overlay/s6-rc.d/terminal-router/dependencies.d/terminal-shell
 COPY s6-overlay/s6-rc.d/terminal-router/dependencies.d/terminal-claude /etc/s6-overlay/s6-rc.d/terminal-router/dependencies.d/terminal-claude
-COPY s6-overlay/s6-rc.d/terminal-router/dependencies.d/terminal-browser /etc/s6-overlay/s6-rc.d/terminal-router/dependencies.d/terminal-browser
 # sshd on container port 22. It listens on every interface inside the container
 # network but is never published to the Docker host (no Compose ports mapping).
 COPY s6-overlay/s6-rc.d/sshd/type /etc/s6-overlay/s6-rc.d/sshd/type
