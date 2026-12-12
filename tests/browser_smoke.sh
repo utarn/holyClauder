@@ -142,12 +142,7 @@ start_fixture_server() {
         || fail "could not start the native-origin fixture server"
 }
 
-recreate_enabled_container() {
-    # Stop gracefully so Chromium flushes cookies/localStorage, then remove and
-    # start a new container against the same host bind mounts. This is genuine
-    # container recreation, not just an in-place restart.
-    docker stop --time 10 "$ENABLED_NAME" >/dev/null 2>&1 || true
-    docker rm -f "$ENABLED_NAME" >/dev/null 2>&1 || true
+start_enabled_container() {
     run_stack "$ENABLED_NAME" "$ENABLED_TERM_PORT" "$ENABLED_BROWSER_PORT" 1 \
         "$TMP_ROOT/enabled"
     wait_for_http "http://127.0.0.1:${ENABLED_TERM_PORT}/" 401 \
@@ -155,6 +150,18 @@ recreate_enabled_container() {
     wait_for_http "http://127.0.0.1:${ENABLED_BROWSER_PORT}/" 200 \
         "browser surface after recreation" auth
     start_fixture_server
+}
+
+stop_enabled_container() {
+    # Stop gracefully so Chromium flushes cookies/localStorage, then remove the
+    # container. This is genuine container recreation, not an in-place restart.
+    docker stop --time 10 "$ENABLED_NAME" >/dev/null 2>&1 || true
+    docker rm -f "$ENABLED_NAME" >/dev/null 2>&1 || true
+}
+
+recreate_enabled_container() {
+    stop_enabled_container
+    start_enabled_container
 }
 
 make_mounts "$TMP_ROOT/enabled"
@@ -586,6 +593,26 @@ esac
 printf '[browser-smoke] persistence: cookie and localStorage set; recreating the container\n'
 sleep 2
 recreate_enabled_container
+# Re-check the persisted profile contract after recreation: the host mount must
+# remain private and the seeded Preferences must still target the workspace.
+RECREATED_PROFILE_MODE="$(stat -c '%a' "$TMP_ROOT/enabled/browser" 2>/dev/null || true)"
+[ "$RECREATED_PROFILE_MODE" = "700" ] \
+    || fail "host browser profile mode after recreation is '${RECREATED_PROFILE_MODE:-none}', expected 700"
+RECREATED_PREFS="$TMP_ROOT/enabled/browser/Default/Preferences"
+[ -f "$RECREATED_PREFS" ] \
+    || fail "Chromium Preferences were not present after recreation at ${RECREATED_PREFS}"
+python3 - "$RECREATED_PREFS" <<'PY' || fail "Chromium Preferences after recreation do not enforce the workspace download directory"
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    data = json.load(handle)
+download = data.get("download") or {}
+assert download.get("default_directory") == "/workspace/.downloads", download
+assert download.get("prompt_for_download") is False, download
+assert download.get("directory_upgrade") is True, download
+PY
+printf '[browser-smoke] persistence: profile mode 0700 and download Preferences survived container recreation\n'
 PERSIST_CHECK="$(
     exec_in "$ENABLED_NAME" python3 - "http://127.0.0.1:${DEV_APP_PORT}/" \
         "$COOKIE_VALUE" "$STORAGE_VALUE" <<'PY' 2>&1
@@ -668,8 +695,11 @@ esac
 printf '[browser-smoke] persistence: cookie and localStorage survived container recreation\n'
 
 # --- Removing the profile yields a clean session -----------------------------
+# Tear the container down first so no running Chromium writes into an unlinked
+# profile mount, then delete the host profile and start a fresh container.
+stop_enabled_container
 rm -rf "$TMP_ROOT/enabled/browser"
-recreate_enabled_container
+start_enabled_container
 CLEAN_CHECK="$(
     exec_in "$ENABLED_NAME" python3 - "http://127.0.0.1:${DEV_APP_PORT}/" \
         "$COOKIE_VALUE" <<'PY' 2>&1
