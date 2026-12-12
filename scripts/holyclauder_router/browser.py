@@ -1,0 +1,389 @@
+"""Authenticated browser surface: proxy noVNC at the origin root.
+
+The remote browser is a real Chromium process on an Xvfb display inside the
+``holyclauder`` container. x11vnc and websockify/noVNC bind loopback only. The
+terminal router exposes this module on a dedicated container listener (mapped
+to a configurable loopback host port) so noVNC is served at the origin root:
+
+    http://<host>:<HOLYCLAUDER_BROWSER_PORT>/          -> /usr/share/novnc/
+    ws://<host>:<HOLYCLAUDER_BROWSER_PORT>/websockify  -> noVNC -> x11vnc
+
+Every HTTP and WebSocket request is authenticated with the router's HTTP Basic
+credential. The router's own ``Authorization`` header is stripped before the
+upstream noVNC request while app-level ``Bearer``/custom headers are preserved.
+
+A disabled browser (``HOLYCLAUDER_BROWSER_ENABLED=0``) does not start Chromium
+or bind the VNC/noVNC/CDP ports. The surface stays reachable solely to return a
+clear 503 explaining how to enable it.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import Any, Optional
+from urllib.parse import urlsplit
+
+try:
+    import aiohttp
+    from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
+except ImportError:  # pragma: no cover - aiohttp is pinned in the runtime image
+    aiohttp = None  # type: ignore[assignment]
+    ClientSession = Any  # type: ignore[assignment,misc]
+    ClientTimeout = Any  # type: ignore[assignment,misc]
+    WSMsgType = Any  # type: ignore[assignment,misc]
+    web = Any  # type: ignore[assignment,misc]
+
+try:
+    from multidict import CIMultiDict
+except ImportError:  # pragma: no cover - multidict ships with aiohttp
+    CIMultiDict = None  # type: ignore[assignment,misc]
+
+from .config import (
+    WWW_AUTHENTICATE,
+    RouterConfig,
+)
+from .proxy import (
+    REQUEST_EXCLUDE,
+    RESPONSE_EXCLUDE,
+    WS_EXCLUDE,
+    is_websocket_upgrade,
+    websocket_protocols,
+)
+from .security import (
+    expected_basic_credentials,
+    is_request_authenticated,
+    verify_basic_auth,
+)
+
+LOGGER = logging.getLogger("terminal-router")
+
+BROWSER_DISABLED_MESSAGE = (
+    "Remote browser is disabled.\n"
+    "Set HOLYCLAUDER_BROWSER_ENABLED=1 in .env and restart the stack "
+    "(docker compose up -d) to enable Chromium and noVNC.\n"
+)
+
+BROWSER_UNAVAILABLE_MESSAGE = (
+    "Remote browser is not running.\n"
+    "The terminal-browser service (Xvfb/Chromium/noVNC) is unavailable. "
+    "Check the container logs for terminal-browser errors and retry.\n"
+)
+
+
+def browser_reserved_ports(config: RouterConfig) -> frozenset[int]:
+    """Return the browser stack ports that the Preview route must never proxy."""
+    return frozenset(
+        {
+            config.browser_listen_port,
+            config.browser_novnc_port,
+            config.browser_vnc_port,
+            config.browser_cdp_port,
+        }
+    )
+
+
+def _split_backend(backend: str) -> tuple[str, str, str]:
+    parts = urlsplit(backend)
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        raise ValueError(f"invalid browser backend URL: {backend!r}")
+    return parts.scheme, parts.netloc, parts.path.rstrip("/")
+
+
+def _build_headers(
+    request: Any,
+    backend: str,
+    expected_credentials: bytes | None,
+    *,
+    websocket: bool,
+) -> dict[str, str]:
+    """Copy request headers, dropping hop-by-hop and the router Basic credential."""
+    exclude = WS_EXCLUDE if websocket else REQUEST_EXCLUDE
+    _, authority, _ = _split_backend(backend)
+    headers: dict[str, str] = {}
+    for name, value in request.headers.items():
+        lower = name.lower()
+        if lower in exclude or lower == "host":
+            continue
+        if lower == "authorization" and expected_credentials is not None:
+            if verify_basic_auth(value, expected_credentials):
+                continue
+        headers[name] = value
+    headers["Host"] = authority
+    headers["X-Forwarded-Proto"] = (
+        "https" if getattr(request, "scheme", "http") == "https" else "http"
+    )
+    remote = getattr(request, "remote", None)
+    if remote:
+        headers["X-Forwarded-For"] = str(remote)
+    return headers
+
+
+def build_browser_request_headers(
+    request: Any,
+    backend: str,
+    expected_credentials: bytes | None = None,
+) -> dict[str, str]:
+    """Build sanitized upstream HTTP headers for the browser surface."""
+    return _build_headers(
+        request,
+        backend,
+        expected_credentials,
+        websocket=False,
+    )
+
+
+def build_browser_websocket_headers(
+    request: Any,
+    backend: str,
+    expected_credentials: bytes | None = None,
+) -> dict[str, str]:
+    """Build sanitized upstream WebSocket headers for the browser surface."""
+    return _build_headers(
+        request,
+        backend,
+        expected_credentials,
+        websocket=True,
+    )
+
+
+def _websocket_url(backend: str, raw_path: str) -> str:
+    scheme, authority, base_path = _split_backend(backend)
+    ws_scheme = "wss" if scheme == "https" else "ws"
+    return f"{ws_scheme}://{authority}{base_path}{raw_path}"
+
+
+async def proxy_browser_http(
+    session: ClientSession,
+    request: web.Request,
+    *,
+    backend: str,
+    expected_credentials: bytes | None = None,
+    logger: logging.Logger | None = None,
+) -> web.StreamResponse:
+    """Proxy an authenticated HTTP request to noVNC at the origin root."""
+    log = logger or LOGGER
+    try:
+        scheme, authority, base_path = _split_backend(backend)
+    except ValueError as error:
+        log.warning("invalid browser backend: %s", error)
+        return web.Response(status=503, text=BROWSER_UNAVAILABLE_MESSAGE)
+
+    url = f"{scheme}://{authority}{base_path}{request.raw_path}"
+    headers = build_browser_request_headers(
+        request, backend, expected_credentials
+    )
+    has_accept_encoding = any(
+        name.lower() == "accept-encoding" for name in request.headers
+    )
+    skip_auto_headers: tuple[str, ...] = (
+        () if has_accept_encoding else ("Accept-Encoding",)
+    )
+    body = await request.read() if request.can_read_body else None
+
+    try:
+        async with session.request(
+            request.method,
+            url,
+            headers=headers,
+            data=body,
+            allow_redirects=False,
+            skip_auto_headers=skip_auto_headers,
+        ) as upstream:
+            response_headers = CIMultiDict()
+            for name, value in upstream.headers.items():
+                if name.lower() in RESPONSE_EXCLUDE:
+                    continue
+                response_headers.add(name, value)
+            payload = await upstream.read()
+            return web.Response(
+                status=upstream.status,
+                reason=upstream.reason,
+                headers=response_headers,
+                body=payload,
+            )
+    except asyncio.CancelledError:
+        raise
+    except Exception as error:  # noqa: BLE001 - surface as a clear 503
+        log.warning("browser backend %s failed: %s", url, error)
+        return web.Response(status=503, text=BROWSER_UNAVAILABLE_MESSAGE)
+
+
+async def proxy_browser_websocket(
+    session: ClientSession,
+    request: web.Request,
+    *,
+    backend: str,
+    expected_credentials: bytes | None = None,
+    logger: logging.Logger | None = None,
+) -> web.StreamResponse:
+    """Proxy an authenticated noVNC WebSocket to the loopback websockify."""
+    log = logger or LOGGER
+    try:
+        ws_url = _websocket_url(backend, request.raw_path)
+    except ValueError as error:
+        log.warning("invalid browser backend: %s", error)
+        return web.Response(status=503, text=BROWSER_UNAVAILABLE_MESSAGE)
+
+    client_protocols = websocket_protocols(request)
+    headers = build_browser_websocket_headers(
+        request, backend, expected_credentials
+    )
+    try:
+        upstream = await session.ws_connect(
+            ws_url,
+            headers=headers,
+            protocols=client_protocols,
+            max_msg_size=0,
+            autoping=True,
+            compress=0,
+        )
+    except asyncio.CancelledError:
+        raise
+    except Exception as error:  # noqa: BLE001 - surface as a clear 503
+        log.warning("browser websocket %s failed: %s", ws_url, error)
+        return web.Response(status=503, text=BROWSER_UNAVAILABLE_MESSAGE)
+
+    chosen_protocol = upstream.protocol
+    downstream = web.WebSocketResponse(
+        protocols=(chosen_protocol,) if chosen_protocol else (),
+        max_msg_size=0,
+        autoping=True,
+        compress=True,
+    )
+    try:
+        await downstream.prepare(request)
+    except Exception:
+        await upstream.close()
+        raise
+
+    async def downstream_to_upstream() -> None:
+        async for message in downstream:
+            if message.type == WSMsgType.TEXT:
+                await upstream.send_str(message.data)
+            elif message.type == WSMsgType.BINARY:
+                await upstream.send_bytes(message.data)
+            elif message.type in (
+                WSMsgType.CLOSE,
+                WSMsgType.CLOSING,
+                WSMsgType.CLOSED,
+                WSMsgType.ERROR,
+            ):
+                break
+
+    async def upstream_to_downstream() -> None:
+        async for message in upstream:
+            if message.type == WSMsgType.TEXT:
+                await downstream.send_str(message.data)
+            elif message.type == WSMsgType.BINARY:
+                await downstream.send_bytes(message.data)
+            elif message.type in (
+                WSMsgType.CLOSE,
+                WSMsgType.CLOSING,
+                WSMsgType.CLOSED,
+                WSMsgType.ERROR,
+            ):
+                break
+
+    tasks = [
+        asyncio.create_task(downstream_to_upstream()),
+        asyncio.create_task(upstream_to_downstream()),
+    ]
+    try:
+        done, pending = await asyncio.wait(
+            tasks, return_when=asyncio.FIRST_COMPLETED
+        )
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        for task in done:
+            if task.cancelled():
+                continue
+            exception = task.exception()
+            if exception is not None:
+                log.debug("browser websocket pump ended with %r", exception)
+    finally:
+        await downstream.close()
+        await upstream.close()
+    return downstream
+
+
+def _unauthorized() -> web.Response:
+    return web.Response(
+        status=401,
+        headers={"WWW-Authenticate": WWW_AUTHENTICATE},
+        text="401: Unauthorized\n",
+    )
+
+
+async def handle_browser_surface(request: web.Request) -> web.StreamResponse:
+    """Authenticate and proxy one browser-surface HTTP or WebSocket request."""
+    app = request.app
+    expected_credentials = (
+        app.get("expected_credentials") if hasattr(app, "get") else None
+    )
+    if expected_credentials is None or not is_request_authenticated(
+        request, expected_credentials
+    ):
+        return _unauthorized()
+
+    config: Optional[RouterConfig] = (
+        app.get("config") if hasattr(app, "get") else None
+    )
+    if config is None:
+        return web.Response(status=503, text=BROWSER_UNAVAILABLE_MESSAGE)
+    if not config.browser_enabled:
+        return web.Response(status=503, text=BROWSER_DISABLED_MESSAGE)
+
+    session = app.get("session") if hasattr(app, "get") else None
+    if session is None:
+        return web.Response(status=503, text=BROWSER_UNAVAILABLE_MESSAGE)
+
+    if is_websocket_upgrade(request):
+        return await proxy_browser_websocket(
+            session,
+            request,
+            backend=config.browser_backend,
+            expected_credentials=expected_credentials,
+            logger=LOGGER,
+        )
+    return await proxy_browser_http(
+        session,
+        request,
+        backend=config.browser_backend,
+        expected_credentials=expected_credentials,
+        logger=LOGGER,
+    )
+
+
+async def browser_session_startup(app: web.Application) -> None:
+    # noVNC HTTP responses are small, but the /websockify VNC stream is
+    # long-lived: never apply an aiohttp total timeout to it.
+    app["session"] = ClientSession(
+        auto_decompress=False,
+        timeout=ClientTimeout(total=None, connect=10, sock_connect=10),
+    )
+
+
+async def browser_session_cleanup(app: web.Application) -> None:
+    await app["session"].close()
+
+
+def create_browser_app(
+    config: RouterConfig | None = None,
+    *,
+    expected_credentials: bytes | None = None,
+) -> web.Application:
+    """Create the authenticated noVNC browser-surface aiohttp application."""
+    effective_config = config or RouterConfig.from_env()
+    app = web.Application(client_max_size=16 * 1024 * 1024)
+    app["config"] = effective_config
+    app["expected_credentials"] = (
+        expected_credentials
+        if expected_credentials is not None
+        else expected_basic_credentials(effective_config.password)
+    )
+    app.router.add_route("*", "/{tail:.*}", handle_browser_surface)
+    app.on_startup.append(browser_session_startup)
+    app.on_cleanup.append(browser_session_cleanup)
+    return app

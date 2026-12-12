@@ -9,9 +9,10 @@
 # The authenticated terminal router on 7681 serves the Dashboard (`/`), Studio
 # (`/studio`), Files route (`/files`), shell (`/shell`), agent (`/claude`),
 # Preview route (`/preview/<port>/`), and pgAdmin 4 Database route (`/database`).
-# Inside the container, PostgreSQL 19 is reachable at `postgres:5432` via
-# `DATABASE_URL` and standard `PG*` environment variables (`psql` connects with
-# no extra flags).
+# The authenticated remote browser surface on 27683 streams Chromium/noVNC with
+# the same Basic auth. Inside the container, PostgreSQL 19 is reachable at
+# `postgres:5432` via `DATABASE_URL` and standard `PG*` environment variables
+# (`psql` connects with no extra flags).
 #
 # This is the single Compose file. It documents every option inline and mounts
 # the host Docker socket (/var/run/docker.sock) so `docker`, `docker compose`,
@@ -96,6 +97,14 @@ services:
       # HOLYCLAUDER_TERMINAL_PORT; the container side is fixed.
       - "127.0.0.1:${HOLYCLAUDER_TERMINAL_PORT:-7681}:7681"
 
+      # Authenticated remote browser surface. The terminal router proxies
+      # noVNC at the origin root on this container listener; Chromium renders
+      # the page at its native origin. The VNC (5900), noVNC/websockify (6080),
+      # and Chromium DevTools (9222) ports bind loopback inside the container
+      # and are never published. Override the host side with
+      # HOLYCLAUDER_BROWSER_PORT; the container listener is overridable too.
+      - "127.0.0.1:${HOLYCLAUDER_BROWSER_PORT:-27683}:${HOLYCLAUDER_BROWSER_CONTAINER_PORT:-7684}"
+
       # --- Dev-server ports (loopback-only) ---
       # Published by default so a dev server running in the container is
       # reachable from the host at the same port. Keep
@@ -170,6 +179,12 @@ services:
       # local compose.override.yml if you do not want that capability.
       - ${HOLYCLAUDER_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
 
+      # Persistent Chromium profile for the remote browser (cookies, local
+      # storage, history, and downloads metadata). Kept private on the host
+      # (0700). The image bakes no profile or cookie state; download files land
+      # under the persisted terminal-state mount by default.
+      - ${HOLYCLAUDER_BROWSER_PROFILE_DIR:-./data/browser}:/home/dev/.config/holyclauder/browser
+
     # --------------------------------------------------------------------------
     # Environment
     #
@@ -214,6 +229,27 @@ services:
       # lazy pruning by the terminal router. Set to 0 to disable pruning.
       - HOLYCLAUDER_UPLOAD_TTL_DAYS=${HOLYCLAUDER_UPLOAD_TTL_DAYS:-7}
 
+      # --- Remote browser (Chromium on Xvfb, streamed through noVNC) ---------
+      # Enabled by default. Disabled mode starts no Xvfb/Chromium/VNC/noVNC and
+      # the authenticated browser surface returns a clear 503; the browser
+      # stack ports are never bound, so nothing is reserved beyond the router
+      # surface listener itself.
+      - HOLYCLAUDER_BROWSER_ENABLED=${HOLYCLAUDER_BROWSER_ENABLED:-1}
+      # Container-side terminal-router listener mapped to the loopback host
+      # port above.
+      - HOLYCLAUDER_BROWSER_CONTAINER_PORT=${HOLYCLAUDER_BROWSER_CONTAINER_PORT:-7684}
+      # Loopback-only noVNC/websockify and x11vnc ports. Never publish these.
+      - HOLYCLAUDER_BROWSER_NOVNC_PORT=${HOLYCLAUDER_BROWSER_NOVNC_PORT:-6080}
+      - HOLYCLAUDER_BROWSER_VNC_PORT=${HOLYCLAUDER_BROWSER_VNC_PORT:-5900}
+      # Loopback-only Chromium DevTools endpoint used by tests and tooling.
+      - HOLYCLAUDER_BROWSER_CDP_PORT=${HOLYCLAUDER_BROWSER_CDP_PORT:-9222}
+      # Xvfb display and fixed initial screen geometry.
+      - HOLYCLAUDER_BROWSER_DISPLAY=${HOLYCLAUDER_BROWSER_DISPLAY:-:99}
+      - HOLYCLAUDER_BROWSER_RESOLUTION=${HOLYCLAUDER_BROWSER_RESOLUTION:-1440x900x24}
+      # Container paths for the profile bind mount and downloads.
+      - HOLYCLAUDER_BROWSER_CONTAINER_PROFILE_DIR=/home/dev/.config/holyclauder/browser
+      - HOLYCLAUDER_BROWSER_DOWNLOAD_DIR=${HOLYCLAUDER_BROWSER_DOWNLOAD_DIR:-/home/dev/.local/state/browser/downloads}
+
       # Companion PostgreSQL connection variables. Because both services share
       # the `holyclauder` bridge network, `postgres` resolves directly to the
       # database container on port 5432. `PG*` variables configure `psql` and
@@ -245,8 +281,10 @@ services:
     # and scripts/profile.d-toolchains.sh). claude's own sandbox may degrade to
     # request-review inside the container; that is expected and does not
     # require added capabilities. The published surfaces are the terminal
-    # port, the thirteen loopback dev-server ports, the web port, and the
-    # loopback Postgres port. All bind to 127.0.0.1.
+    # port, the authenticated browser surface, the thirteen loopback dev-server
+    # ports, the web port, and the loopback Postgres port. All bind to
+    # 127.0.0.1. The VNC (5900), noVNC (6080), and Chromium CDP (9222) ports
+    # stay loopback-only inside the container and are never published.
     # --------------------------------------------------------------------------
 
   postgres:

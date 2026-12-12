@@ -929,6 +929,7 @@ usage: setup.ps1 [options]
         New-MountRoot -RepoRoot $repoRoot -Relative (Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_GH_CONFIG_DIR' -Default './data/gh') -Credential $true
         New-MountRoot -RepoRoot $repoRoot -Relative (Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_GLAB_CONFIG_DIR' -Default './data/glab') -Credential $true
         New-MountRoot -RepoRoot $repoRoot -Relative (Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_BDATA_CONFIG_DIR' -Default './data/bdata') -Credential $true
+        New-MountRoot -RepoRoot $repoRoot -Relative (Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_BROWSER_PROFILE_DIR' -Default './data/browser') -Credential $true
 
         $gitConfigDir = Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_GIT_CONFIG_DIR' -Default './data/git'
         if ($gitConfigDir -match '[\\/]') {
@@ -983,11 +984,13 @@ usage: setup.ps1 [options]
         }
 
         $port = Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_TERMINAL_PORT' -Default '7681'
+        $browserPort = Get-EnvValue -Path '.env' -Key 'HOLYCLAUDER_BROWSER_PORT' -Default '27683'
         $password = Get-EnvValue -Path '.env' -Key 'TTYD_PASSWORD' -Default 'mdmt'
 
         Write-Host ''
         Write-Info 'HolyClauder is ready.'
         Write-Host "  URL:      http://127.0.0.1:${port}"
+        Write-Host "  Browser:  http://127.0.0.1:${browserPort} (remote Chromium/noVNC, same password)"
         Write-Host "  Password: $password"
         Write-Host ''
         Write-Host "Next: open http://127.0.0.1:${port}/claude. Setup has stored your API"

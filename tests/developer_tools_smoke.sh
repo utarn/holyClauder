@@ -8,8 +8,10 @@
 #   - gh/glab/bdata, ripgrep/fd/bat/fzf/tmux report their versions
 #   - psql/redis-cli/sqlite3/mysql load their version and help output
 #   - Chromium launches headless and is driven by Node and Python Playwright
+#   - Xvfb/x11vnc/noVNC/websockify/openbox/xdotool are installed for the
+#     remote browser, with vnc.html served at the noVNC web root
 #   - PDF/signature/MS Office tools and Python modules are present and usable
-#   - media extras (pandoc/ffmpeg/libvips/marp/ImageMagick/Xvfb) remain absent
+#   - media extras (pandoc/ffmpeg/libvips/marp/ImageMagick) remain absent
 #
 # Build the image first, then run with a 4-vCPU cap:
 #   taskset -c 0-3 docker buildx build --platform linux/amd64 \
@@ -41,9 +43,10 @@ TERMINAL_DIR="$TMP_ROOT/terminal"
 GH_DIR="$TMP_ROOT/gh"
 GLAB_DIR="$TMP_ROOT/glab"
 BDATA_DIR="$TMP_ROOT/bdata"
+BROWSER_DIR="$TMP_ROOT/browser"
 CONTAINER_ID=""
 mkdir -p "$WORKSPACE_DIR" "$AGENT_DIR" "$TERMINAL_DIR" \
-    "$GH_DIR" "$GLAB_DIR" "$BDATA_DIR"
+    "$GH_DIR" "$GLAB_DIR" "$BDATA_DIR" "$BROWSER_DIR"
 
 export TTYD_PASSWORD="$PASSWORD"
 # Match the container's dev user to the host user so bind-mounted state written
@@ -57,6 +60,10 @@ export HOLYCLAUDER_TERMINAL_STATE="$TERMINAL_DIR"
 export HOLYCLAUDER_GH_CONFIG_DIR="$GH_DIR"
 export HOLYCLAUDER_GLAB_CONFIG_DIR="$GLAB_DIR"
 export HOLYCLAUDER_BDATA_CONFIG_DIR="$BDATA_DIR"
+export HOLYCLAUDER_BROWSER_PROFILE_DIR="$BROWSER_DIR"
+# This suite only inspects installed binaries; do not spend CPU on Chromium.
+export HOLYCLAUDER_BROWSER_ENABLED=0
+export HOLYCLAUDER_BROWSER_PORT="${HOLYCLAUDER_SMOKE_BROWSER_PORT:-17696}"
 export HOLYCLAUDER_CONTAINER_NAME="holyclauder-devtools-$$"
 export HOLYCLAUDER_IMAGE="$IMAGE"
 export COMPOSE_PROJECT_NAME="$PROJECT"
@@ -153,7 +160,7 @@ who="$(dev_exec whoami | tr -d '\r')"
 [ "$who" = "dev" ] || fail "whoami is '$who', expected 'dev'"
 printf '[devtools] %-20s %s\n' "whoami" "$who"
 
-PATHTools="docker gh glab bdata brightdata rg fd bat fzf tmux psql redis-cli sqlite3 mysql node npm pnpm playwright chromium ssh sshd scp sftp pdftotext pdfinfo pdfimages pdfsig qpdf mutool gpg openssl catdoc xls2csv catppt docx2txt xlsx2csv odt2txt"
+PATHTools="docker gh glab bdata brightdata rg fd bat fzf tmux psql redis-cli sqlite3 mysql node npm pnpm playwright chromium ssh sshd scp sftp Xvfb x11vnc websockify openbox xdotool pdftotext pdfinfo pdfimages pdfsig qpdf mutool gpg openssl catdoc xls2csv catppt docx2txt xlsx2csv odt2txt"
 MonitoringTools="htop btop iotop sar ncdu lsof strace iftop nethogs pstree lspci lsusb sensors smartctl nvme netstat ip ss ping dig nslookup mtr tcpdump perf"
 # shellcheck disable=SC2016
 dev_exec bash -c "for cmd in $PATHTools $MonitoringTools; do command -v \"\$cmd\" >/dev/null || { echo \"missing \$cmd\" >&2; exit 1; }; done" \
@@ -227,6 +234,21 @@ printf '[devtools] %-20s %s\n' "in-container env" \
     "$(dev_exec printenv CHROME_PATH NODE_PATH | tr '\n' ' ' | tr -d '\r')"
 [ "$(dev_exec printenv CHROME_PATH | tr -d '\r')" = "/usr/bin/chromium" ] \
     || fail "CHROME_PATH is not /usr/bin/chromium"
+
+# ---------- Remote browser stack (noVNC/Xvfb/x11vnc/openbox) ----------
+for cmd in Xvfb x11vnc websockify openbox xdotool; do
+    dev_exec bash -c "command -v $cmd >/dev/null 2>&1" \
+        || fail "remote-browser command '$cmd' is missing"
+done
+printf '[devtools] %-20s %s\n' "browser stack" "Xvfb/x11vnc/websockify/openbox/xdotool on PATH"
+check_contains "x11vnc -version" "x11vnc" "$(dev_exec x11vnc -version 2>&1 | head -n 1 | tr -d '\r')"
+check_contains "openbox --version" "Openbox" "$(dev_exec openbox --version | head -n 1 | tr -d '\r')"
+check_contains "xdotool --version" "xdotool version" "$(dev_exec xdotool --version | tr -d '\r')"
+dev_exec test -f /usr/share/novnc/vnc.html || fail "noVNC vnc.html is missing"
+dev_exec test -f /usr/share/novnc/index.html || fail "noVNC index.html is missing"
+dev_exec grep -Fq 'vnc.html?autoconnect=1' /usr/share/novnc/index.html \
+    || fail "noVNC index.html does not auto-connect to vnc.html"
+printf '[devtools] %-20s %s\n' "noVNC web root" "auto-connecting vnc.html at /"
 [ "$(dev_exec printenv NODE_PATH | tr -d '\r')" = "/usr/local/lib/node_modules" ] \
     || fail "NODE_PATH is not /usr/local/lib/node_modules"
 
@@ -339,7 +361,7 @@ for cmd in pandoc ffmpeg vips marp; do
         fail "excluded command '$cmd' is present"
     fi
 done
-for pkg in pandoc ffmpeg libvips42 libvips-dev imagemagick xvfb; do
+for pkg in pandoc ffmpeg libvips42 libvips-dev imagemagick; do
     if dev_exec bash -c "dpkg-query -W -f='\${Status}' $pkg 2>/dev/null | grep -q 'install ok installed'"; then
         fail "excluded package '$pkg' is installed"
     fi

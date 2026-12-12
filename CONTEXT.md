@@ -49,6 +49,21 @@ The `/preview/<port>/` path on the terminal router that proxies a detected
 in-container dev server or sibling container web app over port 7681.
 _Avoid_: app proxy, reverse proxy URL
 
+**Remote browser**:
+The optional in-container Chromium on an Xvfb display with a persistent
+profile. It loads apps at their native origins (for example
+`http://localhost:3000/`), so redirects, cookies, root-absolute URLs, dynamic
+imports, and WebSockets work without a path prefix. x11vnc and noVNC stay
+loopback-only.
+_Avoid_: headless browser, preview browser
+
+**Browser surface**:
+The dedicated authenticated port on the terminal router that proxies noVNC at
+the origin root (`HOLYCLAUDER_BROWSER_PORT`, default host `27683` to container
+`7684`) with the same Basic auth as every other route. It is the only public
+entry point to the **Remote browser**.
+_Avoid_: VNC port, noVNC route
+
 **Studio**:
 The `/studio` split-screen route on the terminal router pairing `/claude` beside a
 live preview route viewport.

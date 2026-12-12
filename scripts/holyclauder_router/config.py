@@ -15,7 +15,24 @@ DEFAULT_LISTEN_PORT = 7681
 DEFAULT_WORKSPACE_ROOT = "/workspace"
 DEFAULT_UPLOAD_TTL_DAYS = 7
 
+# Remote browser (Chromium on Xvfb streamed through noVNC). The browser stack
+# binds its VNC/noVNC/CDP ports to loopback inside the container; only the
+# terminal router's authenticated browser surface is published on the host.
+DEFAULT_BROWSER_ENABLED = True
+DEFAULT_BROWSER_LISTEN_HOST = "0.0.0.0"
+DEFAULT_BROWSER_CONTAINER_PORT = 7684
+DEFAULT_BROWSER_NOVNC_PORT = 6080
+DEFAULT_BROWSER_VNC_PORT = 5900
+DEFAULT_BROWSER_CDP_PORT = 9222
+DEFAULT_BROWSER_DISPLAY = ":99"
+DEFAULT_BROWSER_RESOLUTION = "1440x900x24"
+DEFAULT_BROWSER_PROFILE_DIR = "/home/dev/.config/holyclauder/browser"
+DEFAULT_BROWSER_DOWNLOAD_DIR = "/home/dev/.local/state/browser/downloads"
+
 WWW_AUTHENTICATE = 'Basic realm="holyclauder"'
+
+_TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
+_FALSE_VALUES = frozenset({"0", "false", "no", "off"})
 
 
 def parse_upload_ttl_days(raw: str | None) -> int:
@@ -32,6 +49,33 @@ def parse_upload_ttl_days(raw: str | None) -> int:
     if value < 0:
         return DEFAULT_UPLOAD_TTL_DAYS
     return value
+
+
+def parse_bool(raw: str | None, default: bool) -> bool:
+    """Parse a boolean environment value (``1/true/yes/on``, ``0/false/no/off``)."""
+    if raw is None:
+        return default
+    normalized = raw.strip().lower()
+    if not normalized:
+        return default
+    if normalized in _TRUE_VALUES:
+        return True
+    if normalized in _FALSE_VALUES:
+        return False
+    return default
+
+
+def parse_port(raw: str | None, default: int) -> int:
+    """Parse a TCP port, falling back to *default* for missing/invalid values."""
+    if raw is None:
+        return default
+    stripped = raw.strip()
+    if not stripped.isdigit():
+        return default
+    value = int(stripped)
+    if 1 <= value <= 65535:
+        return value
+    return default
 
 
 def load_password(env: Mapping[str, str] | None = None) -> bytes:
@@ -59,10 +103,29 @@ class RouterConfig:
     listen_port: int = DEFAULT_LISTEN_PORT
     workspace_root: str = DEFAULT_WORKSPACE_ROOT
     upload_ttl_days: int = DEFAULT_UPLOAD_TTL_DAYS
+    browser_enabled: bool = DEFAULT_BROWSER_ENABLED
+    browser_backend: str = f"http://127.0.0.1:{DEFAULT_BROWSER_NOVNC_PORT}"
+    browser_listen_host: str = DEFAULT_BROWSER_LISTEN_HOST
+    browser_listen_port: int = DEFAULT_BROWSER_CONTAINER_PORT
+    browser_novnc_port: int = DEFAULT_BROWSER_NOVNC_PORT
+    browser_vnc_port: int = DEFAULT_BROWSER_VNC_PORT
+    browser_cdp_port: int = DEFAULT_BROWSER_CDP_PORT
+    browser_display: str = DEFAULT_BROWSER_DISPLAY
+    browser_resolution: str = DEFAULT_BROWSER_RESOLUTION
+    browser_profile_dir: str = DEFAULT_BROWSER_PROFILE_DIR
+    browser_download_dir: str = DEFAULT_BROWSER_DOWNLOAD_DIR
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> RouterConfig:
         source = os.environ if env is None else env
+        novnc_port = parse_port(
+            source.get("HOLYCLAUDER_BROWSER_NOVNC_PORT"),
+            DEFAULT_BROWSER_NOVNC_PORT,
+        )
+        browser_backend = (
+            source.get("HOLYCLAUDER_BROWSER_BACKEND")
+            or f"http://127.0.0.1:{novnc_port}"
+        )
         return cls(
             password=load_password(source),
             shell_backend=source.get(
@@ -88,5 +151,42 @@ class RouterConfig:
             ),
             upload_ttl_days=parse_upload_ttl_days(
                 source.get("HOLYCLAUDER_UPLOAD_TTL_DAYS")
+            ),
+            browser_enabled=parse_bool(
+                source.get("HOLYCLAUDER_BROWSER_ENABLED"),
+                DEFAULT_BROWSER_ENABLED,
+            ),
+            browser_backend=browser_backend,
+            browser_listen_host=source.get(
+                "HOLYCLAUDER_BROWSER_LISTEN_HOST",
+                DEFAULT_BROWSER_LISTEN_HOST,
+            ),
+            browser_listen_port=parse_port(
+                source.get("HOLYCLAUDER_BROWSER_CONTAINER_PORT"),
+                DEFAULT_BROWSER_CONTAINER_PORT,
+            ),
+            browser_novnc_port=novnc_port,
+            browser_vnc_port=parse_port(
+                source.get("HOLYCLAUDER_BROWSER_VNC_PORT"),
+                DEFAULT_BROWSER_VNC_PORT,
+            ),
+            browser_cdp_port=parse_port(
+                source.get("HOLYCLAUDER_BROWSER_CDP_PORT"),
+                DEFAULT_BROWSER_CDP_PORT,
+            ),
+            browser_display=source.get(
+                "HOLYCLAUDER_BROWSER_DISPLAY", DEFAULT_BROWSER_DISPLAY
+            ),
+            browser_resolution=source.get(
+                "HOLYCLAUDER_BROWSER_RESOLUTION",
+                DEFAULT_BROWSER_RESOLUTION,
+            ),
+            browser_profile_dir=source.get(
+                "HOLYCLAUDER_BROWSER_CONTAINER_PROFILE_DIR",
+                DEFAULT_BROWSER_PROFILE_DIR,
+            ),
+            browser_download_dir=source.get(
+                "HOLYCLAUDER_BROWSER_DOWNLOAD_DIR",
+                DEFAULT_BROWSER_DOWNLOAD_DIR,
             ),
         )

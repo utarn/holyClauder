@@ -296,6 +296,7 @@ mount_vars=(
     HOLYCLAUDER_GH_CONFIG_DIR
     HOLYCLAUDER_GLAB_CONFIG_DIR
     HOLYCLAUDER_BDATA_CONFIG_DIR
+    HOLYCLAUDER_BROWSER_PROFILE_DIR
 )
 for suite in "${compose_suites[@]}"; do
     suite_path="$REPO_ROOT/tests/$suite"

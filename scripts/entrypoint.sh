@@ -30,6 +30,8 @@ CLAUDE_PLUGIN_STATE_DIR="${HOLYCLAUDER_PLUGIN_STATE_DIR:-/usr/local/share/holycl
 CLAUDE_SEED_MARKER="$CLAUDE_STATE_DIR/.holyclauder-seed-version"
 DOCKER_SOCKET="/var/run/docker.sock"
 CLI_CONFIG_DIR="$DEV_HOME/.config"
+BROWSER_PROFILE_DIR="$CLI_CONFIG_DIR/holyclauder/browser"
+BROWSER_DOWNLOAD_DIR="$TERMINAL_STATE_DIR/browser/downloads"
 GH_CONFIG_DIR="$CLI_CONFIG_DIR/gh"
 GLAB_CONFIG_DIR="$CLI_CONFIG_DIR/glab-cli"
 BRIGHTDATA_CONFIG_DIR="$CLI_CONFIG_DIR/brightdata-cli"
@@ -199,6 +201,14 @@ fi
 prepare_dir "$WORKSPACE_DIR"
 prepare_dir "$CLAUDE_STATE_DIR"
 prepare_dir "$TERMINAL_STATE_DIR"
+
+# Remote browser state: the Chromium profile is a private host bind mount
+# (0700) and downloads live under the persisted terminal-state mount. The
+# browser stack creates the directory contents as dev on first use.
+prepare_dir "$CLI_CONFIG_DIR/holyclauder"
+prepare_dir "$BROWSER_PROFILE_DIR"
+chmod 0700 "$BROWSER_PROFILE_DIR" 2>/dev/null || true
+prepare_dir "$BROWSER_DOWNLOAD_DIR"
 
 # ---------- Claude Code config and baked plugins ----------
 # The config directory is a host bind mount. Keep it private, preserve an

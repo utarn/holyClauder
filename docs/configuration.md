@@ -36,6 +36,27 @@ relative to it.
 | `HOLYCLAUDER_IMAGE` | `registry2.zarimpun.com/ddmt/holyclauder:1.0.0` | Image tag Compose runs. Override to pin another published tag or an image built elsewhere. The setup scripts write this tag for a new `.env` and update an existing `.env` to it when it differs. |
 | `HOLYCLAUDER_CONTAINER_NAME` | `holyclauder` | Container name. Override when running a second instance beside the normal stack. |
 
+### Remote browser
+
+The remote browser runs Chromium on an Xvfb display inside the `holyclauder`
+container and streams it through noVNC. The **browser surface** is a dedicated
+authenticated listener on the **terminal router** (not a `/browser` path), so
+noVNC is proxied at the origin root. x11vnc, noVNC/websockify, and Chromium's
+DevTools endpoint bind `127.0.0.1` inside the container and are never published.
+
+| Variable | Default | Meaning / override |
+| --- | --- | --- |
+| `HOLYCLAUDER_BROWSER_ENABLED` | `1` | Enables the in-container Chromium/noVNC stack. `0` starts no Xvfb, Chromium, x11vnc, or websockify; the browser surface returns a clear 503 explaining how to enable it. |
+| `HOLYCLAUDER_BROWSER_PORT` | `27683` | Loopback host port for the authenticated **browser surface**. Open `http://127.0.0.1:27683/` and use the same `TTYD_PASSWORD` Basic auth. |
+| `HOLYCLAUDER_BROWSER_CONTAINER_PORT` | `7684` | Container-side terminal-router listener mapped from `HOLYCLAUDER_BROWSER_PORT`. |
+| `HOLYCLAUDER_BROWSER_PROFILE_DIR` | `./data/browser` | Host bind mount for the persistent Chromium profile (cookies, local storage, history). Keep it private (`0700`); the image bakes no profile state. |
+| `HOLYCLAUDER_BROWSER_RESOLUTION` | `1440x900x24` | Fixed initial Xvfb screen geometry. |
+| `HOLYCLAUDER_BROWSER_DISPLAY` | `:99` | X11 display used by Xvfb, openbox, Chromium, and x11vnc. |
+| `HOLYCLAUDER_BROWSER_DOWNLOAD_DIR` | `/home/dev/.local/state/browser/downloads` | Container download directory, under the persisted terminal-state mount. Full download UX is a later issue. |
+| `HOLYCLAUDER_BROWSER_VNC_PORT` | `5900` | Loopback-only x11vnc port. Never publish it. |
+| `HOLYCLAUDER_BROWSER_NOVNC_PORT` | `6080` | Loopback-only websockify/noVNC port. Never publish it. |
+| `HOLYCLAUDER_BROWSER_CDP_PORT` | `9222` | Loopback-only Chromium DevTools (CDP) endpoint used by tests and tooling. Never publish it. |
+
 ### Bind-mount roots
 
 | Variable | Default | Meaning / override |
@@ -170,13 +191,14 @@ are enabled through `settings.json`, not flat skill staging.
 
 ## Published ports
 
-The terminal, the thirteen dev-server ports, the web port, SSH, and the Postgres
-host port are published by default. Every mapping binds `127.0.0.1`; widen one
-only behind TLS and authentication.
+The terminal, the authenticated browser surface, the thirteen dev-server ports,
+the web port, SSH, and the Postgres host port are published by default. Every
+mapping binds `127.0.0.1`; widen one only behind TLS and authentication.
 
 | Mapping | Purpose |
 | --- | --- |
 | `127.0.0.1:${HOLYCLAUDER_TERMINAL_PORT:-7681}:7681` | Authenticated **terminal router**. Serves the **Dashboard** (`/`), **Studio** (`/studio`), **Files route** (`/files`), `/claude`, `/shell`, **Preview route** (`/preview/<port>/`), and **Database route** (`/database`). |
+| `127.0.0.1:${HOLYCLAUDER_BROWSER_PORT:-27683}:${HOLYCLAUDER_BROWSER_CONTAINER_PORT:-7684}` | Authenticated **browser surface** — the **Remote browser** (noVNC at the origin root), with the same `TTYD_PASSWORD` Basic auth. The VNC (`5900`), noVNC (`6080`), and CDP (`9222`) ports are never published. |
 | `127.0.0.1:3000:3000` | Active default: Next.js, Express, or a generic Node dev server. |
 | `127.0.0.1:5173:5173` | Active default: Vite dev server. |
 | `127.0.0.1:5174:5174` | Active default: Vite dev server (second instance). |
@@ -201,9 +223,11 @@ immediately reachable from the host on the same port.
 needs changing if you alter the mappings.
 
 The two inner ttyd-mobile instances listen on container-loopback `7682` (shell)
-and `7683` (`claude`). They are never published to the host; only the **terminal
-router** on `7681` is. The mobile-friendly frontend is served on `/shell` and
-`/claude`, so a phone can use them with the on-screen keyboard and touch selection.
+and `7683` (`claude`). They are never published to the host; the published
+router-owned surfaces are the **terminal router** on `7681` and the
+authenticated **browser surface** on `7684` (host `27683`). The mobile-friendly
+frontend is served on `/shell` and `/claude`, so a phone can use them with the
+on-screen keyboard and touch selection.
 A `40px` Mission Control Strip spans `/`, `/claude`, `/studio`, `/files`, and
 `/shell` (with `Database` opening `/database` in a new tab) and carries a shared
 persisted `EN / ไทย / 中文` language selector and a `System / Light / Dark` theme
@@ -230,6 +254,19 @@ behind the same HTTP Basic authentication (`TTYD_PASSWORD`, empty username):
 | `/shell` | Login shell (`ttyd-mobile` on `127.0.0.1:7682`) with `claudey`, `checkpoint`, and `undo` aliases and `POST /shell/upload`. |
 | `/preview/<port>/` | **Preview route** — streaming HTTP and WebSocket proxy for detected in-container dev servers and sibling Compose web containers (strips router Basic Auth while preserving app `Bearer`/custom headers, negotiates WS subprotocols like `vite-hmr`, bounded `Referer` + `hg_preview_port` cookie fallback, plus direct `http://127.0.0.1:<port>` escape hatch). |
 | `/database` | **Database route** — proxies pgAdmin 4 on `pgadmin:80` with `SCRIPT_NAME=/database` and `X-Script-Name: /database` (pgAdmin HTML left unmodified per ADR-0001). |
+
+The **browser surface** is the one router-owned route that does not live under
+`/` on port 7681. It has its own authenticated listener so noVNC is proxied at
+the origin root without subpath rewriting: open
+`http://127.0.0.1:${HOLYCLAUDER_BROWSER_PORT:-27683}/` (same `TTYD_PASSWORD`,
+empty username). The root page auto-connects to the live Chromium display.
+Unauthenticated HTTP and WebSocket requests return `401`; an
+authenticated request receives the noVNC page, and `/websockify` carries the
+streaming VNC connection. The **Remote browser** loads apps at their native
+origins (`http://localhost:<port>/`, `http://host.docker.internal:<port>/`, or
+a sibling bridge address), so root-absolute URLs, redirects, cookies, dynamic
+imports, and WebSockets behave without a path prefix. The existing **Preview
+route** remains the inline `/preview/<port>/` surface.
 
 ### SSH server
 
@@ -258,6 +295,7 @@ Docker-managed named volume so database files stay owned by the container's
 | `${HOLYCLAUDER_BDATA_CONFIG_DIR:-./data/bdata}:/home/dev/.config/brightdata-cli` | Bright Data CLI (`bdata`/`brightdata`) credentials (`credentials.json`, `scrapers.json`). Survives `down`/`up` and `--force-recreate`. |
 | `${HOLYCLAUDER_GIT_CONFIG_DIR:-./data/git}:/home/dev/.config/git` | Host global Git config copied by the setup scripts as `config` (identity, aliases, and settings). Survives `down`/`up` and `--force-recreate`. |
 | `${HOLYCLAUDER_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock` | Host Docker daemon socket (Docker-out-of-Docker) so `docker`, `docker compose`, and `docker buildx` inside the container can create sibling containers on the host daemon. The entrypoint adds `dev` to the socket's GID group automatically (on Docker Desktop the socket is `root:root`, so `dev` is added to the container's root group instead). Grants host-root-equivalent control over the Docker daemon; remove this mapping with a local `compose.override.yml` if you do not want Docker socket access. |
+| `${HOLYCLAUDER_BROWSER_PROFILE_DIR:-./data/browser}:/home/dev/.config/holyclauder/browser` | Persistent Chromium profile for the **Remote browser** (cookies, local storage, history). The image bakes no profile or credential state. Keep the host directory private (`0700`). |
 | `postgres_data:/var/lib/postgresql` | Persistent PostgreSQL 19 data volume (`PGDATA=/var/lib/postgresql/19/docker`, per the official PostgreSQL 18+ Docker Hub layout). Survives `docker compose down`/`up` (removed only with `down -v`). |
 | `pgadmin_data:/var/lib/pgadmin` | pgAdmin configuration, sessions, and the generated `servers.json`/`.pgpass`. Reset it to force a new pgAdmin login or drop UI-added servers. |
 | `${HOLYCLAUDER_PGADMIN_ENTRYPOINT:-./scripts/pgadmin-entrypoint.sh}:/usr/local/bin/pgadmin-entrypoint.sh` | Wrapper entrypoint for the `pgadmin` service; regenerates the default connection and pgpass on every start. |
@@ -277,6 +315,7 @@ These are part of the shipped contract and are not environment-tunable through
 | `extra_hosts` | `host.docker.internal:host-gateway` | Lets the container reach host services on Linux; harmless elsewhere. |
 | Container terminal port | `7681` | Fixed; only the host side is overridable. Serves `/`, `/studio`, `/files`, `/claude`, `/shell`, `/preview/<port>/`, and `/database` on the **terminal router**. |
 | Inner ttyd-mobile ports | `7682`, `7683` | Loopback-only backends for `/shell` and `/claude`. |
+| Browser stack ports | VNC `5900`, noVNC `6080`, CDP `9222` | x11vnc, websockify/noVNC, and Chromium DevTools bind `127.0.0.1` inside the container and are never published. Only the authenticated browser surface (container `7684`) is mapped to the host. |
 | pgAdmin ports | none | Reachable only through the authenticated `/database` route; nothing is published to the host. |
 | `SCRIPT_NAME` (`pgadmin`) | `/database` | pgAdmin generates URLs and its session cookie under the subpath; the router sets the matching `X-Script-Name` header and forwards the prefix unchanged. |
 | pgAdmin healthcheck | `/database/misc/ping` | Gunicorn requires the `SCRIPT_NAME` prefix on every request. |

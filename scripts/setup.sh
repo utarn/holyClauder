@@ -473,6 +473,8 @@ ensure_dir "$repo_root" "$(env_get .env HOLYCLAUDER_TERMINAL_STATE ./data/termin
 ensure_dir "$repo_root" "$(env_get .env HOLYCLAUDER_GH_CONFIG_DIR ./data/gh)" 700
 ensure_dir "$repo_root" "$(env_get .env HOLYCLAUDER_GLAB_CONFIG_DIR ./data/glab)" 700
 ensure_dir "$repo_root" "$(env_get .env HOLYCLAUDER_BDATA_CONFIG_DIR ./data/bdata)" 700
+# Chromium profile for the remote browser; keep cookies/storage private.
+ensure_dir "$repo_root" "$(env_get .env HOLYCLAUDER_BROWSER_PROFILE_DIR ./data/browser)" 700
 
 git_config_dir="$(env_get .env HOLYCLAUDER_GIT_CONFIG_DIR ./data/git)"
 case "$git_config_dir" in
@@ -539,10 +541,12 @@ if [ "$SETUP_START" = "1" ]; then
 fi
 
 port="$(env_get .env HOLYCLAUDER_TERMINAL_PORT 7681)"
+browser_port="$(env_get .env HOLYCLAUDER_BROWSER_PORT 27683)"
 password="$(env_get .env TTYD_PASSWORD mdmt)"
 
 printf '\n[holyclauder-setup] HolyClauder is ready.\n'
 printf '  URL:      http://127.0.0.1:%s\n' "$port"
+printf '  Browser:  http://127.0.0.1:%s (remote Chromium/noVNC, same password)\n' "$browser_port"
 printf '  Password: %s\n' "$password"
 printf '\nNext: open http://127.0.0.1:%s/claude. The setup script has already stored\n' "$port"
 printf 'your API token in data/claude/settings.json.\n'

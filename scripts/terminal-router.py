@@ -40,6 +40,10 @@ from aiohttp import ClientSession, ClientTimeout, web
 from multidict import CIMultiDict
 
 from holyclauder_router.apps import AppsService
+from holyclauder_router.browser import (
+    browser_reserved_ports,
+    create_browser_app,
+)
 from holyclauder_router.config import (
     PGADMIN_PREFIX,
     WWW_AUTHENTICATE,
@@ -68,6 +72,7 @@ from holyclauder_router.files import (
 from holyclauder_router.files_ui import render_files_html
 from holyclauder_router.studio import render_studio_html
 from holyclauder_router.preview import (
+    PREVIEW_RESERVED_PORTS,
     PreviewService,
     handle_preview_fallback_request,
     handle_preview_request,
@@ -228,6 +233,9 @@ def _get_preview_service(app: object) -> PreviewService:
     return PreviewService(
         apps_service,
         router_port=effective_cfg.listen_port,
+        reserved_ports=(
+            PREVIEW_RESERVED_PORTS | browser_reserved_ports(effective_cfg)
+        ),
     )
 
 
@@ -557,6 +565,9 @@ def create_app(
     app["preview_service"] = preview_service or PreviewService(
         resolved_apps_service,
         router_port=effective_config.listen_port,
+        reserved_ports=(
+            PREVIEW_RESERVED_PORTS | browser_reserved_ports(effective_config)
+        ),
     )
     app["project_locks"] = {}
     app.router.add_route("*", "/{tail:.*}", handle)
@@ -565,12 +576,11 @@ def create_app(
     return app
 
 
-def main() -> None:
-    logging.basicConfig(
-        level=logging.INFO,
-        stream=sys.stderr,
-        format="[terminal-router] %(levelname)s %(message)s",
-    )
+async def serve() -> None:
+    """Run the authenticated terminal router and the browser surface."""
+    runner = web.AppRunner(create_app(), access_log=None)
+    await runner.setup()
+    await web.TCPSite(runner, LISTEN_HOST, LISTEN_PORT).start()
     LOGGER.info(
         "listening on %s:%s (shell=%s, claude=%s, database=%s)",
         LISTEN_HOST,
@@ -579,13 +589,42 @@ def main() -> None:
         CLAUDE_BACKEND,
         PGADMIN_BACKEND,
     )
-    web.run_app(
-        create_app(),
-        host=LISTEN_HOST,
-        port=LISTEN_PORT,
-        access_log=None,
-        print=None,
+
+    # The browser surface is a dedicated listener so noVNC is proxied at the
+    # origin root (no subpath rewriting). It stays reachable when the browser is
+    # disabled so it can explain the disabled state; it never binds the VNC,
+    # noVNC, or CDP ports itself.
+    browser_runner = web.AppRunner(
+        create_browser_app(CONFIG), access_log=None
     )
+    await browser_runner.setup()
+    await web.TCPSite(
+        browser_runner,
+        CONFIG.browser_listen_host,
+        CONFIG.browser_listen_port,
+    ).start()
+    LOGGER.info(
+        "browser surface listening on %s:%s (enabled=%s backend=%s)",
+        CONFIG.browser_listen_host,
+        CONFIG.browser_listen_port,
+        CONFIG.browser_enabled,
+        CONFIG.browser_backend,
+    )
+
+    try:
+        await asyncio.Event().wait()
+    finally:
+        await browser_runner.cleanup()
+        await runner.cleanup()
+
+
+def main() -> None:
+    logging.basicConfig(
+        level=logging.INFO,
+        stream=sys.stderr,
+        format="[terminal-router] %(levelname)s %(message)s",
+    )
+    asyncio.run(serve())
 
 
 if __name__ == "__main__":

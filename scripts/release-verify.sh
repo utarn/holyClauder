@@ -378,6 +378,7 @@ GATE_TERMINAL=""
 GATE_GH=""
 GATE_GLAB=""
 GATE_BDATA=""
+GATE_BROWSER=""
 CONTAINER_ID=""
 REPORT_FILE=""
 LOG_DIR=""
@@ -733,6 +734,7 @@ gate_compose() {
         PGID="$PGID" \
         HOLYCLAUDER_IMAGE="$IMAGE_TAG" \
         HOLYCLAUDER_TERMINAL_PORT="$GATE_PORT" \
+        HOLYCLAUDER_BROWSER_PORT="$RUNTIME_BROWSER_PORT" \
         HOLYCLAUDER_WEB_PORT="$RUNTIME_WEB_PORT" \
         HOLYCLAUDER_SSH_PORT="$RUNTIME_SSH_PORT" \
         HOLYCLAUDER_POSTGRES_PORT="$RUNTIME_POSTGRES_PORT" \
@@ -743,6 +745,7 @@ gate_compose() {
         HOLYCLAUDER_GH_CONFIG_DIR="$GATE_GH" \
         HOLYCLAUDER_GLAB_CONFIG_DIR="$GATE_GLAB" \
         HOLYCLAUDER_BDATA_CONFIG_DIR="$GATE_BDATA" \
+        HOLYCLAUDER_BROWSER_PROFILE_DIR="$GATE_BROWSER" \
         HOLYCLAUDER_GIT_CONFIG_DIR="$RUNTIME_GIT_DIR" \
         HOLYCLAUDER_PGADMIN_ENTRYPOINT="$REPO_ROOT/scripts/pgadmin-entrypoint.sh" \
         HOLYCLAUDER_CONTAINER_NAME="$GATE_CONTAINER_NAME" \
@@ -824,12 +827,21 @@ prepare_runtime_ports() {
         || [ "$RUNTIME_REACH_PORT" = "$RUNTIME_POSTGRES_PORT" ]; do
         RUNTIME_REACH_PORT="$(find_free_port)"
     done
+    RUNTIME_BROWSER_PORT="$(find_free_port)" || die "could not allocate a browser port"
+    while [ "$RUNTIME_BROWSER_PORT" = "$RUNTIME_WEB_PORT" ] \
+        || [ "$RUNTIME_BROWSER_PORT" = "$RUNTIME_SSH_PORT" ] \
+        || [ "$RUNTIME_BROWSER_PORT" = "$RUNTIME_POSTGRES_PORT" ] \
+        || [ "$RUNTIME_BROWSER_PORT" = "$RUNTIME_REACH_PORT" ]; do
+        RUNTIME_BROWSER_PORT="$(find_free_port)"
+    done
     # Exported so every Compose invocation (gate stack and smoke suites) sees
     # the same temporary host ports.
     export HOLYCLAUDER_WEB_PORT="$RUNTIME_WEB_PORT"
     export HOLYCLAUDER_SSH_PORT="$RUNTIME_SSH_PORT"
     export HOLYCLAUDER_POSTGRES_PORT="$RUNTIME_POSTGRES_PORT"
     export HOLYCLAUDER_REACHABILITY_PORT="$RUNTIME_REACH_PORT"
+    export HOLYCLAUDER_BROWSER_PORT="$RUNTIME_BROWSER_PORT"
+    export HOLYCLAUDER_BROWSER_ENABLED=1
     export HOLYCLAUDER_PUBLISHED_PORTS=""
 }
 
@@ -889,11 +901,12 @@ start_gate_stack() {
     while [ "$GATE_PORT" = "$RUNTIME_WEB_PORT" ] \
         || [ "$GATE_PORT" = "$RUNTIME_SSH_PORT" ] \
         || [ "$GATE_PORT" = "$RUNTIME_POSTGRES_PORT" ] \
-        || [ "$GATE_PORT" = "$RUNTIME_REACH_PORT" ]; do
+        || [ "$GATE_PORT" = "$RUNTIME_REACH_PORT" ] \
+        || [ "$GATE_PORT" = "$RUNTIME_BROWSER_PORT" ]; do
         GATE_PORT="$(find_free_port)"
     done
     mkdir -p "$GATE_WORKSPACE" "$GATE_AGENT" "$GATE_TERMINAL" \
-        "$GATE_GH" "$GATE_GLAB" "$GATE_BDATA" \
+        "$GATE_GH" "$GATE_GLAB" "$GATE_BDATA" "$GATE_BROWSER" \
         || die "could not create temporary bind-mount directories"
     if [ "$HOST_UID" -eq 0 ]; then
         chown -R "$PUID:$PGID" "$TMP_ROOT" >/dev/null 2>&1 || true
@@ -1546,23 +1559,26 @@ check_routes() {
 }
 
 check_internal_ports() {
-    local port mapping
-    for port in 7682 7683; do
-        if ! gate_exec python3 -c \
-            "import socket,sys; s=socket.socket(); s.settimeout(2); sys.exit(0 if s.connect_ex(('127.0.0.1',${port}))==0 else 1)"; then
-            fail_check "ports.internal" "ttyd port ${port} is not listening inside the container"
-        fi
+    local port mapping deadline
+    for port in 7682 7683 5900 6080; do
+        deadline=$((SECONDS + 30))
+        while ! gate_exec python3 -c \
+            "import socket,sys; s=socket.socket(); s.settimeout(2); sys.exit(0 if s.connect_ex(('127.0.0.1',${port}))==0 else 1)"; do
+            [ "$SECONDS" -lt "$deadline" ] \
+                || fail_check "ports.internal" "loopback port ${port} is not listening inside the container"
+            sleep 1
+        done
         if curl -s --max-time 2 -o /dev/null "http://127.0.0.1:${port}/"; then
             fail_check "ports.host${port}" "port ${port} is reachable from the host"
         fi
     done
     mapping="$(docker port "$CONTAINER_ID" 2>/dev/null || true)"
     case "$mapping" in
-        *"7682/tcp"*|*"7683/tcp"*)
-            fail_check "ports.published" "internal ttyd port leaked into host mappings: $mapping"
+        *"7682/tcp"*|*"7683/tcp"*|*"5900/tcp"*|*"6080/tcp"*|*"9222/tcp"*)
+            fail_check "ports.published" "internal port leaked into host mappings: $mapping"
             ;;
     esac
-    pass_check "ports.internal" "7682/7683 loopback-internal only; only 7681 published"
+    pass_check "ports.internal" "7682/7683/5900/6080 loopback-internal only; 7681 and the browser surface are published"
 }
 
 check_health() {
@@ -1927,17 +1943,19 @@ for container_port, entries in bindings.items():
             errors.append(f"{container_port} binds {entry.get('HostIp')!r}, expected 127.0.0.1")
 if "7681/tcp" not in published:
     errors.append(f"terminal port 7681/tcp is not published: {published}")
-for internal in ("7682/tcp", "7683/tcp"):
+for internal in ("7682/tcp", "7683/tcp", "5900/tcp", "6080/tcp", "9222/tcp"):
     if internal in published:
-        errors.append(f"internal ttyd port {internal} is published")
+        errors.append(f"internal browser/terminal port {internal} is published")
+if "7684/tcp" not in published:
+    errors.append(f"browser surface port 7684/tcp is not published: {published}")
 
 if errors:
     for message in errors:
         print(f"[release-verify] security error: {message}", file=sys.stderr)
     sys.exit(1)
-print("[release-verify] security.runtime: no caps/seccomp overrides, bridge network, loopback-only 7681")
+print("[release-verify] security.runtime: no caps/seccomp overrides, bridge network, loopback-only 7681/7684")
 PY
-    pass_check "security.runtime" "CapAdd/SecurityOpt empty, bridge, only 127.0.0.1:7681 published"
+    pass_check "security.runtime" "CapAdd/SecurityOpt empty, bridge, only loopback 7681 + browser surface 7684 published"
 }
 
 restart_gate_stack() {
@@ -2335,6 +2353,7 @@ main() {
     GATE_GH="$TMP_ROOT/gh"
     GATE_GLAB="$TMP_ROOT/glab"
     GATE_BDATA="$TMP_ROOT/bdata"
+    GATE_BROWSER="$TMP_ROOT/browser"
     PROJECTS_TO_CLEAN=()
     trap cleanup EXIT
     trap 'exit 130' INT
