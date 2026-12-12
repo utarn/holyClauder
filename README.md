@@ -241,14 +241,19 @@ connects to `/websockify` for the VNC stream.
 #### Input, clipboard, and scaling
 
 Keyboard, mouse, and touch input are passed through noVNC to the remote
-Chromium. On phones and tablets, noVNC shows its touch-device keyboard and its
-touch gestures map to mouse actions; the wrapper page at the surface root uses a
-responsive viewport so the controls stay usable. The virtual display is a fixed
+Chromium. On phones and tablets, noVNC's own client supplies the touch-device
+keyboard and maps touch gestures to mouse actions; the origin-root wrapper is
+only a redirect stub into that client, so the client's viewport (not the stub's
+padding) governs mobile layout. The virtual display is a fixed
 `HOLYCLAUDER_BROWSER_RESOLUTION` (default `1440x900x24`); noVNC is configured
 with `resize=scale`, so the whole framebuffer, including Chromium's toolbar,
 scales down to fit the client viewport instead of being cropped. The remote
 display is never resized, and the letterboxed stream keeps its aspect ratio on
-both desktop and mobile screens.
+both desktop and mobile screens. Because the display stays fixed, a ~390px
+phone renders the 1440x900 framebuffer at roughly 27%, so text can be hard to
+read; noVNC sets `user-scalable=no`, which disables pinch-zoom. Use the remote
+Chromium's own page zoom, a larger display, or a desktop VNC client (over an
+SSH tunnel, since the VNC port is loopback-only) for very small text.
 
 Clipboard synchronization is text only. x11vnc bridges the X `CLIPBOARD`
 selection in both directions, so text copied in the remote Chromium can be read

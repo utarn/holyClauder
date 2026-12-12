@@ -111,7 +111,11 @@ ln -sfn /usr/bin/batcat /usr/local/bin/bat
 
 # noVNC ships vnc.html but no index.html. Serve an auto-connecting index at
 # the browser surface origin root so opening the authenticated surface lands
-# directly on the live Chromium display.
+# directly on the live Chromium display. This index is only a redirect stub:
+# noVNC's own vnc.html is the client that supplies the responsive viewport,
+# the touch keyboard, and the gesture-to-mouse controls. The safe-area padding
+# below keeps the brief redirect/fallback message readable on a phone and does
+# not apply to vnc.html.
 #
 # Client configuration (docs/EMBEDDING.md, noVNC 1.3.0 in Debian bookworm):
 #   autoconnect=1          connect as soon as the page loads
@@ -122,14 +126,16 @@ ln -sfn /usr/bin/batcat /usr/local/bin/bat
 #   reconnect_delay=1000   retry quickly after an s6/x11vnc restart
 #   show_dot=1             render a visible dot for the pointer when the
 #                          remote cursor shape is unavailable
-#   path=websockify        relative WebSocket path at the origin root, so the
-#                          authenticated browser-surface proxy carries it
+#   path=websockify        noVNC resolves this segment against window.location
+#                          into an absolute ws(s):// same-origin URL, so the
+#                          authenticated browser-surface proxy carries the
+#                          VNC stream
 #
 # Keyboard, mouse, and touch input (including noVNC's mobile touch buttons and
 # gesture-to-mouse mapping) are handled by vnc.html itself; no extra parameter
-# enables them. The page is responsive because vnc.html carries
-# width=device-width and the touch-device UI, and this wrapper adds the same
-# viewport meta plus a readable fallback.
+# enables them. vnc.html carries width=device-width and the touch-device UI;
+# this redirect stub adds a matching viewport and a readable fallback before
+# the client loads.
 if [ -f /usr/share/novnc/vnc.html ]; then
   cat > /usr/share/novnc/index.html <<'HTML'
 <!doctype html>
