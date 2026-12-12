@@ -10,6 +10,7 @@ from .chrome import (
     render_mission_control_bar,
     render_theme_bootstrap_script,
 )
+from .config import DEFAULT_BROWSER_HOST_PORT
 from .i18n import DEFAULT_LANG, translate
 from .preview import PREVIEW_RESERVED_PORTS
 
@@ -171,13 +172,24 @@ def _studio_css() -> str:
     )
 
 
-def _studio_script(reserved_ports: frozenset[int] | None = None) -> str:
+def _studio_script(
+    reserved_ports: frozenset[int] | None = None,
+    *,
+    browser_enabled: bool = True,
+    browser_url: str | None = None,
+) -> str:
     effective_reserved = (
         PREVIEW_RESERVED_PORTS
         if reserved_ports is None
         else frozenset(reserved_ports)
     )
     reserved_literal = json.dumps(sorted(effective_reserved))
+    browser_enabled_literal = json.dumps(bool(browser_enabled))
+    # The surface URL embeds the request Host; escape `<` so a hostile Host
+    # header cannot close the script element.
+    browser_url_literal = json.dumps(
+        browser_url or f"http://127.0.0.1:{DEFAULT_BROWSER_HOST_PORT}/"
+    ).replace("<", "\\u003c")
     return (
         "<script>\n"
         "(function () {\n"
@@ -187,6 +199,8 @@ def _studio_script(reserved_ports: frozenset[int] | None = None) -> str:
         f"  var MAX_RATIO = {STUDIO_MAX_SPLIT_RATIO};\n"
         f"  var MOBILE_BREAKPOINT = {STUDIO_MOBILE_BREAKPOINT_PX};\n"
         f"  var RESERVED_PORTS = {reserved_literal};\n"
+        f"  var BROWSER_ENABLED = {browser_enabled_literal};\n"
+        f"  var BROWSER_SURFACE_URL = {browser_url_literal};\n"
         '  var shellEl = document.getElementById("hc-studio-shell");\n'
         '  var workspaceEl = document.getElementById("hc-studio-workspace");\n'
         '  var agentPane = document.getElementById("hc-studio-agent-pane");\n'
@@ -207,6 +221,7 @@ def _studio_script(reserved_ports: frozenset[int] | None = None) -> str:
         '  var vpMobileBtn = document.getElementById("hc-studio-vp-mobile");\n'
         '  var openPreviewLink = document.getElementById("hc-studio-open-preview");\n'
         '  var openDirectLink = document.getElementById("hc-studio-open-direct");\n'
+        '  var openBrowserLink = document.getElementById("hc-studio-open-browser");\n'
         '  var tabAgentBtn = document.getElementById("hc-studio-tab-agent");\n'
         '  var tabPreviewBtn = document.getElementById("hc-studio-tab-preview");\n'
         '  var tabPortBadge = document.getElementById("hc-studio-tab-port");\n'
@@ -306,6 +321,20 @@ def _studio_script(reserved_ports: frozenset[int] | None = None) -> str:
         "    }\n"
         "    var norm = normalizePreviewPath(path);\n"
         '    return norm === "/" ? base : base + norm;\n'
+        "  }\n"
+        "\n"
+        "  function requestRemoteBrowser(port) {\n"
+        '    if (!BROWSER_ENABLED || typeof window.fetch !== "function") return;\n'
+        "    if (port === null) return;\n"
+        "    try {\n"
+        '      window.fetch("/api/browser/open", {\n'
+        '        method: "POST",\n'
+        '        credentials: "same-origin",\n'
+        '        cache: "no-store",\n'
+        '        headers: { "Content-Type": "application/json", "X-Requested-With": "holyclauder" },\n'
+        "        body: JSON.stringify({ port: port })\n"
+        '      }).catch(function () {});\n'
+        "    } catch (e) {}\n"
         "  }\n"
         "\n"
         "  function refitClaudeFrame() {\n"
@@ -764,6 +793,11 @@ def _studio_script(reserved_ports: frozenset[int] | None = None) -> str:
         "  if (openDirectLink) {\n"
         '    openDirectLink.addEventListener("click", function (ev) { guardDisabledLink(ev, openDirectLink); });\n'
         "  }\n"
+        "  if (openBrowserLink && openBrowserLink.tagName === \"A\") {\n"
+        '    openBrowserLink.addEventListener("click", function () {\n'
+        "      requestRemoteBrowser(activePort);\n"
+        "    });\n"
+        "  }\n"
         "  if (previewFrame) {\n"
         '    previewFrame.addEventListener("load", function () {\n'
         "      if (activePort === null) return;\n"
@@ -836,20 +870,54 @@ def render_studio_html(
     lang: str = DEFAULT_LANG,
     *,
     reserved_ports: frozenset[int] | None = None,
+    browser_url: str | None = None,
+    browser_enabled: bool = True,
 ) -> str:
     """Render the authenticated /studio split-screen Agent and Preview page.
 
     ``reserved_ports`` carries the configured browser-stack and listener ports
     so the app selector refuses them even when ``HOLYCLAUDER_BROWSER_*`` ports
-    are overridden.
+    are overridden. ``browser_url`` is derived by the router from the current
+    request host plus the published browser port.
     """
     t = lambda key: escape(translate(key, lang))
     ta = lambda key: escape(translate(key, lang), quote=True)
+    tr = lambda key: translate(key, lang)
+    effective_browser_url = (
+        browser_url or f"http://127.0.0.1:{DEFAULT_BROWSER_HOST_PORT}/"
+    )
+    if browser_enabled:
+        browser_action_html = (
+            '<a id="hc-studio-open-browser" class="hc-btn" '
+            'data-hc-action="open-browser" '
+            f'href="{escape(effective_browser_url, quote=True)}" '
+            'target="_blank" rel="noopener noreferrer" '
+            f'title="{ta("studio.openBrowserTitle")}" '
+            'data-i18n-title="studio.openBrowserTitle">'
+            f'<span aria-hidden="true">🌐</span> '
+            f'<span data-i18n="studio.openBrowser">{t("studio.openBrowser")}</span>'
+            '<span aria-hidden="true"> ↗</span>'
+            "</a>\n"
+        )
+    else:
+        browser_action_html = (
+            '<span id="hc-studio-open-browser" class="hc-btn is-disabled" '
+            'data-hc-browser-state="disabled" aria-disabled="true" '
+            f'title="{ta("browser.disabledTitle")}" '
+            'data-i18n-title="browser.disabledTitle">'
+            f'<span aria-hidden="true">🌐</span> '
+            f'<span data-i18n="browser.disabled">{t("browser.disabled")}</span>'
+            "</span>\n"
+        )
 
     bar_html = render_mission_control_bar(active_tab="studio", lang=lang)
     i18n_script = render_i18n_script()
     css = mission_control_css(terminal_mode=False) + _studio_css()
-    script = _studio_script(reserved_ports)
+    script = _studio_script(
+        reserved_ports,
+        browser_enabled=browser_enabled,
+        browser_url=effective_browser_url,
+    )
     dims_label = f"{STUDIO_MOBILE_FRAME_WIDTH_PX}×{STUDIO_MOBILE_FRAME_HEIGHT_PX}"
     dims_spaced = f"{STUDIO_MOBILE_FRAME_WIDTH_PX} × {STUDIO_MOBILE_FRAME_HEIGHT_PX}"
 
@@ -940,6 +1008,7 @@ def render_studio_html(
         f'<span data-i18n="studio.openDirect">{t("studio.openDirect")}</span>'
         '<span aria-hidden="true">↗</span>'
         "</a>\n"
+        f"          {browser_action_html}"
         "        </div>\n"
         "      </div>\n"
         '      <div class="hc-studio-error-banner" id="hc-studio-error-banner" role="alert" hidden>'

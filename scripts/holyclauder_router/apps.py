@@ -56,6 +56,21 @@ EXCLUDED_SIBLING_PORTS = EXCLUDED_CONTAINER_PORTS | EXCLUDED_SIBLING_EXTRA_PORTS
 # Core stack service/container identifiers always excluded from sibling app cards.
 CORE_STACK_SERVICES = frozenset({"holyclauder", "postgres", "pgadmin"})
 
+# Docker bridge networks HolyClauder itself joins. A sibling app attached to one
+# of these can be reached by Compose service name (or its bridge IP), which is
+# what the in-container remote browser must use as its native origin.
+HOLYCLAUDER_NETWORK_TOKENS = frozenset({"holyclauder", "holyclauder-preview"})
+
+# Host gateway name Docker resolves via ``extra_hosts`` on Linux. Used for
+# published sibling apps that do not share a HolyClauder network.
+HOST_GATEWAY_HOST = "host.docker.internal"
+
+# Values for DetectedApp.browser_source: where the remote browser reaches the
+# app from inside the HolyClauder container.
+BROWSER_SOURCE_CONTAINER = "container"
+BROWSER_SOURCE_HOST = "host"
+BROWSER_SOURCE_SIBLING = "sibling"
+
 # Common database and message-broker Compose service names excluded from sibling cards.
 EXCLUDED_DB_BROKER_SERVICES = frozenset(
     {
@@ -170,6 +185,12 @@ class DetectedApp:
     preview_url: str
     studio_url: str
     direct_url: str
+    # Native origin the in-container Chromium must open. This intentionally
+    # differs from ``direct_url`` for sibling/host apps: the browser runs inside
+    # the HolyClauder container, so it uses localhost, service DNS, or the host
+    # gateway rather than the host-side 127.0.0.1 mapping.
+    browser_url: str = ""
+    browser_source: str = ""  # container | host | sibling
     project: str | None = None
     process: str | None = None
     pid: int | None = None
@@ -183,6 +204,23 @@ class DetectedApp:
     host_ip: str | None = None
     networks: Mapping[str, str] = field(default_factory=dict)
 
+    def _effective_browser_url(self) -> str:
+        if self.browser_url:
+            return self.browser_url
+        if self.source == "container":
+            return f"http://localhost:{self.port}/"
+        base = self.direct_url.rstrip("/")
+        return f"{base}/"
+
+    def _effective_browser_source(self) -> str:
+        if self.browser_source:
+            return self.browser_source
+        return (
+            BROWSER_SOURCE_CONTAINER
+            if self.source == "container"
+            else BROWSER_SOURCE_HOST
+        )
+
     def to_public_dict(self) -> dict[str, Any]:
         """Serialize non-secret public fields for ``GET /api/apps``."""
         data: dict[str, Any] = {
@@ -193,6 +231,8 @@ class DetectedApp:
             "preview_url": self.preview_url,
             "studio_url": self.studio_url,
             "direct_url": self.direct_url,
+            "browser_url": self._effective_browser_url(),
+            "browser_source": self._effective_browser_source(),
         }
         if self.project is not None:
             data["project"] = self.project
@@ -650,6 +690,10 @@ def detect_in_container_apps(
                 preview_url=f"/preview/{port}/",
                 studio_url=f"/studio?port={port}",
                 direct_url=f"http://127.0.0.1:{port}",
+                # Chromium runs in the same container, so the app's native
+                # origin is its loopback listener.
+                browser_url=f"http://localhost:{port}/",
+                browser_source=BROWSER_SOURCE_CONTAINER,
                 project=project,
                 process=process,
                 pid=pid,
@@ -734,12 +778,83 @@ def _is_ipv6_host_ip(ip_str: str) -> bool:
     return ":" in ip_str
 
 
+def _matches_holyclauder_network(
+    name: str, shared_networks: frozenset[str] | None = None
+) -> bool:
+    """Return True when *name* is a Docker network HolyClauder is attached to."""
+    normalized = name.strip().lower()
+    if not normalized:
+        return False
+    if shared_networks is not None:
+        return normalized in {item.strip().lower() for item in shared_networks}
+    if normalized in HOLYCLAUDER_NETWORK_TOKENS:
+        return True
+    # Compose prefixes user-defined networks with the project name, e.g.
+    # ``holyclauder_holyclauder`` or ``custom_holyclauder-preview``.
+    return any(
+        segment in HOLYCLAUDER_NETWORK_TOKENS for segment in normalized.split("_")
+    )
+
+
+def _docker_browser_target(
+    *,
+    service: str | None,
+    private_port: int,
+    public_port: int | None,
+    networks: Mapping[str, str],
+    shared_networks: frozenset[str] | None = None,
+    host_gateway: str = HOST_GATEWAY_HOST,
+) -> tuple[str, str]:
+    """Choose the native origin Chromium inside HolyClauder should use.
+
+    Returns ``(browser_url, browser_source)``. Priority:
+      1. A sibling container sharing a HolyClauder bridge network -> Compose
+         service DNS name (or the sibling's bridge IP).
+      2. A published sibling that is not on a shared network -> the Docker host
+         gateway at its published port.
+
+    Discovery only reports siblings that publish a port, so the final
+    bridge-IP fallback below is defensive and normally unreachable.
+    """
+    shared_ip: str | None = None
+    for net_name, ip_addr in networks.items():
+        if _matches_holyclauder_network(net_name, shared_networks):
+            shared_ip = ip_addr
+            break
+
+    if shared_ip is not None:
+        host = (service or "").strip() or shared_ip
+        if host:
+            return (
+                f"http://{host}:{private_port}/",
+                BROWSER_SOURCE_SIBLING,
+            )
+
+    if public_port is not None:
+        return (
+            f"http://{host_gateway}:{public_port}/",
+            BROWSER_SOURCE_HOST,
+        )
+
+    for ip_addr in networks.values():
+        if ip_addr:
+            return (
+                f"http://{ip_addr}:{private_port}/",
+                BROWSER_SOURCE_SIBLING,
+            )
+
+    # Last resort: loop through the container's own private port.
+    return f"http://localhost:{private_port}/", BROWSER_SOURCE_SIBLING
+
+
 def parse_docker_containers_json(
     containers: Any,
     *,
     self_hostname: str | None = None,
     self_container_name: str | None = None,
     excluded_ports: frozenset[int] = EXCLUDED_SIBLING_PORTS,
+    shared_networks: frozenset[str] | None = None,
+    host_gateway: str = HOST_GATEWAY_HOST,
 ) -> list[DetectedApp]:
     """Convert Docker Engine ``GET /containers/json`` payloads to ``DetectedApp`` entries."""
     if not isinstance(containers, list):
@@ -850,6 +965,15 @@ def parse_docker_containers_json(
                 )
                 ipv6_only = True
 
+            browser_url, browser_source = _docker_browser_target(
+                service=compose_service,
+                private_port=private_port,
+                public_port=public_port,
+                networks=networks,
+                shared_networks=shared_networks,
+                host_gateway=host_gateway,
+            )
+
             detected.append(
                 DetectedApp(
                     port=public_port,
@@ -860,6 +984,8 @@ def parse_docker_containers_json(
                     preview_url=f"/preview/{public_port}/",
                     studio_url=f"/studio?port={public_port}",
                     direct_url=direct_url,
+                    browser_url=browser_url,
+                    browser_source=browser_source,
                     project=compose_project,
                     service=compose_service,
                     container_id=cid or None,
@@ -881,6 +1007,8 @@ async def detect_sibling_apps(
     timeout: float = 1.5,
     self_hostname: str | None = None,
     excluded_ports: frozenset[int] = EXCLUDED_SIBLING_PORTS,
+    shared_networks: frozenset[str] | None = None,
+    host_gateway: str = HOST_GATEWAY_HOST,
 ) -> tuple[list[DetectedApp], str]:
     """Query ``GET /containers/json`` over Docker's Unix socket with graceful degradation.
 
@@ -961,6 +1089,8 @@ async def detect_sibling_apps(
         self_hostname=effective_hostname,
         self_container_name=self_container_name,
         excluded_ports=excluded_ports,
+        shared_networks=shared_networks,
+        host_gateway=host_gateway,
     )
     return apps, "ok"
 

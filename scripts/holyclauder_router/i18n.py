@@ -207,6 +207,38 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "apps.sourceDocker": "Docker sibling",
         "apps.loadError": "Could not load running apps from /api/apps.",
         "apps.retry": "Retry",
+        "apps.browser": "Remote browser",
+        "apps.browserTitle": "Open this app in the remote browser",
+        "browser.open": "Open remote browser",
+        "browser.openTitle": "Open the authenticated remote browser in a new tab",
+        "browser.disabled": "Remote browser disabled",
+        "browser.disabledTitle": (
+            "Remote browser is disabled. Set HOLYCLAUDER_BROWSER_ENABLED=1 "
+            "and restart the stack."
+        ),
+        "browser.pickerTitle": "Remote browser — Open an app",
+        "browser.pickerSubtitle": (
+            "Pick a running app or type any URL in the address bar."
+        ),
+        "browser.pickerAddressLabel": "Address",
+        "browser.pickerAddressPlaceholder": "https://example.com",
+        "browser.pickerAddressInvalid": (
+            "Enter an http:// or https:// URL, or a host:port such as "
+            "localhost:5173."
+        ),
+        "browser.pickerGo": "Go",
+        "browser.pickerRefresh": "Refresh",
+        "browser.pickerEmpty": "No running apps detected yet.",
+        "browser.pickerEmptyHint": (
+            "Start a dev server in the terminal or run a sibling container, "
+            "then refresh."
+        ),
+        "browser.pickerError": "Could not load running apps.",
+        "browser.pickerOpen": "Open",
+        "browser.pickerSourceContainer": "In-container · localhost",
+        "browser.pickerSourceHost": "Host gateway",
+        "browser.pickerSourceSibling": "Sibling container",
+        "browser.pickerLangLabel": "Language",
         "projects.title": "Workspace Projects & Time Machine",
         "projects.badgeReady": "/workspace",
         "projects.emptyTitle": "Your projects and checkpoints live here",
@@ -394,6 +426,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "studio.openPreviewTitle": "Open proxied preview in a new tab",
         "studio.openDirect": "Open Direct",
         "studio.openDirectTitle": "Open directly on local host (http://127.0.0.1:<port>) in a new tab",
+        "studio.openBrowser": "Remote browser",
+        "studio.openBrowserTitle": "Open the authenticated remote browser in a new tab",
         "studio.emptyTitle": "No running app to preview yet",
         "studio.emptyBody": (
             "Ask claude on the left to start your dev server, then click Refresh "
@@ -595,6 +629,36 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "apps.sourceDocker": "Docker แยกคอนเทนเนอร์",
         "apps.loadError": "ไม่สามารถโหลดรายการแอปที่กำลังรันจาก /api/apps ได้",
         "apps.retry": "ลองใหม่",
+        "apps.browser": "เบราว์เซอร์รีโมต",
+        "apps.browserTitle": "เปิดแอปนี้ในเบราว์เซอร์รีโมต",
+        "browser.open": "เปิดเบราว์เซอร์รีโมต",
+        "browser.openTitle": "เปิดเบราว์เซอร์รีโมตที่ต้องยืนยันตัวตนในแท็บใหม่",
+        "browser.disabled": "ปิดใช้งานเบราว์เซอร์รีโมต",
+        "browser.disabledTitle": (
+            "เบราว์เซอร์รีโมตถูกปิดใช้งาน ตั้งค่า HOLYCLAUDER_BROWSER_ENABLED=1 "
+            "แล้วรีสตาร์ตสแตกใหม่"
+        ),
+        "browser.pickerTitle": "เบราว์เซอร์รีโมต — เปิดแอป",
+        "browser.pickerSubtitle": "เลือกแอปที่กำลังรัน หรือพิมพ์ URL ใดก็ได้ในช่องที่อยู่",
+        "browser.pickerAddressLabel": "ที่อยู่",
+        "browser.pickerAddressPlaceholder": "https://example.com",
+        "browser.pickerAddressInvalid": (
+            "ป้อน URL แบบ http:// หรือ https:// หรือ host:port "
+            "เช่น localhost:5173"
+        ),
+        "browser.pickerGo": "ไป",
+        "browser.pickerRefresh": "รีเฟรช",
+        "browser.pickerEmpty": "ยังไม่พบแอปที่กำลังรันอยู่",
+        "browser.pickerEmptyHint": (
+            "เริ่มเซิร์ฟเวอร์พัฒนาในเทอร์มินัลหรือรันคอนเทนเนอร์ข้างเคียง "
+            "แล้วกดรีเฟรช"
+        ),
+        "browser.pickerError": "ไม่สามารถโหลดรายการแอปที่กำลังรันได้",
+        "browser.pickerOpen": "เปิด",
+        "browser.pickerSourceContainer": "ในคอนเทนเนอร์ · localhost",
+        "browser.pickerSourceHost": "ผ่านโฮสต์เกตเวย์",
+        "browser.pickerSourceSibling": "คอนเทนเนอร์ข้างเคียง",
+        "browser.pickerLangLabel": "ภาษา",
         "projects.title": "โปรเจกต์ & ย้อนเวลา (Time Machine)",
         "projects.badgeReady": "/workspace",
         "projects.emptyTitle": "โปรเจกต์และจุดเซฟของคุณจะแสดงที่นี่",
@@ -781,6 +845,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "studio.openPreviewTitle": "เปิดหน้าตัวอย่างผ่านพร็อกซีในแท็บใหม่",
         "studio.openDirect": "เปิดตรง",
         "studio.openDirectTitle": "เปิดตรงผ่านพอร์ตบนเครื่อง (http://127.0.0.1:<port>) ในแท็บใหม่",
+        "studio.openBrowser": "เบราว์เซอร์รีโมต",
+        "studio.openBrowserTitle": "เปิดเบราว์เซอร์รีโมตที่ต้องยืนยันตัวตนในแท็บใหม่",
         "studio.emptyTitle": "ยังไม่มีแอปที่กำลังรันให้ดูตัวอย่าง",
         "studio.emptyBody": (
             "สั่งให้ claude ทางซ้ายช่วยเริ่มรัน dev server แล้วกดรีเฟรช "
@@ -981,6 +1047,32 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "apps.sourceDocker": "Docker 同级容器",
         "apps.loadError": "无法从 /api/apps 加载运行中的应用。",
         "apps.retry": "重试",
+        "apps.browser": "远程浏览器",
+        "apps.browserTitle": "在远程浏览器中打开此应用",
+        "browser.open": "打开远程浏览器",
+        "browser.openTitle": "在新标签页中打开需认证的远程浏览器",
+        "browser.disabled": "远程浏览器已禁用",
+        "browser.disabledTitle": (
+            "远程浏览器已禁用。设置 HOLYCLAUDER_BROWSER_ENABLED=1 并重启容器栈。"
+        ),
+        "browser.pickerTitle": "远程浏览器 — 打开应用",
+        "browser.pickerSubtitle": "选择一个运行中的应用，或在地址栏输入任意 URL。",
+        "browser.pickerAddressLabel": "地址",
+        "browser.pickerAddressPlaceholder": "https://example.com",
+        "browser.pickerAddressInvalid": (
+            "请输入 http:// 或 https:// URL，或 host:port（例如 "
+            "localhost:5173）。"
+        ),
+        "browser.pickerGo": "前往",
+        "browser.pickerRefresh": "刷新",
+        "browser.pickerEmpty": "尚未检测到运行中的应用。",
+        "browser.pickerEmptyHint": "在终端启动开发服务器或运行同级容器，然后刷新。",
+        "browser.pickerError": "无法加载运行中的应用。",
+        "browser.pickerOpen": "打开",
+        "browser.pickerSourceContainer": "容器内 · localhost",
+        "browser.pickerSourceHost": "主机网关",
+        "browser.pickerSourceSibling": "同级容器",
+        "browser.pickerLangLabel": "语言",
         "projects.title": "工作区项目与时间机器",
         "projects.badgeReady": "/workspace",
         "projects.emptyTitle": "你的项目和检查点会显示在这里",
@@ -1195,6 +1287,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "studio.openDirectTitle": (
             "在新标签页中通过本地主机 (http://127.0.0.1:<port>) 直接打开"
         ),
+        "studio.openBrowser": "远程浏览器",
+        "studio.openBrowserTitle": "在新标签页中打开需认证的远程浏览器",
         "studio.emptyTitle": "尚无可预览的运行中应用",
         "studio.emptyBody": (
             "让左侧的 claude 启动你的开发服务器，然后点击“刷新”在此实时查看你的应用。"

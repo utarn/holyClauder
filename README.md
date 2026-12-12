@@ -215,9 +215,9 @@ between them with a shared persisted `EN / ไทย / 中文` language selector
 
 | Route | Purpose |
 | --- | --- |
-| `/` | **Dashboard** — tri-lingual (`EN / ไทย / 中文`) landing page with a live five-probe first-run setup checklist (`claude` auth, companion PostgreSQL, `gh` auth, Git identity, Docker socket), detected Running Apps with Preview/Studio/Direct actions, and Workspace **Projects** with one-click **Checkpoint** Save/Undo/Redo/Timeline controls and Smart ZIP export. |
+| `/` | **Dashboard** — tri-lingual (`EN / ไทย / 中文`) landing page with a live five-probe first-run setup checklist (`claude` auth, companion PostgreSQL, `gh` auth, Git identity, Docker socket), detected Running Apps with Preview/Studio/Remote browser/Direct actions plus an **Open remote browser** action, and Workspace **Projects** with one-click **Checkpoint** Save/Undo/Redo/Timeline controls and Smart ZIP export. |
 | `/claude` | Claude Code CLI (`claude`) TUI in a persistent tmux session, with drag-and-drop, clipboard paste, and mobile `📎 Upload` plus `⌨`, language, and theme controls in the top bar. |
-| `/studio` | **Studio** — resizable desktop split-screen (`>= 900px`) pairing `/claude` beside a live **Preview route** viewport (app/port selector, Refresh, `?port=` deep-link, path bar, Reload, Desktop/Mobile `390×844` toggle, Open Preview, Open Direct); switches to a two-tab Agent/Preview view below `900px` while keeping both iframes mounted. |
+| `/studio` | **Studio** — resizable desktop split-screen (`>= 900px`) pairing `/claude` beside a live **Preview route** viewport (app/port selector, Refresh, `?port=` deep-link, path bar, Reload, Desktop/Mobile `390×844` toggle, Open Preview, Open Direct, and **Open remote browser**); switches to a two-tab Agent/Preview view below `900px` while keeping both iframes mounted. |
 | `/files` | **Files route** — workspace-contained (`/workspace`) file browser with upload/download, folder creation, confirmed rename/delete, plain-text editor (<= 1 MiB) with masked `.env` editing (`0600` creation and automatic `.gitignore` check/fix), and streamed Smart Project ZIP export (<= 250 MiB, excluding `node_modules`, `.git`, caches, `.uploads`, and `.env*` by default; opt-in `?include_env=1`). |
 | `/shell` | Login shell (`bash -l` in `/workspace`) with `claudey`/`ccc` (start Claude with permissions bypassed), `checkpoint`, and `undo` aliases plus drag-and-drop, clipboard paste, and mobile uploads. |
 | `/preview/<port>/` | **Preview route** — streaming HTTP and WebSocket proxy over single port `7681` for detected in-container dev servers (IPv4 and IPv6-only `[::1]`) and sibling Docker Compose web containers. Strips router Basic Auth while preserving app `Bearer`/custom headers, streams SSE/SSR, negotiates WebSocket subprotocols (such as `vite-hmr`), and provides a direct `http://127.0.0.1:<port>` escape hatch. |
@@ -228,9 +228,15 @@ The **Remote browser** has its own authenticated surface on
 proxies noVNC at the origin root so the browser app can be loaded at its native
 origin (`http://localhost:<port>/`, `http://host.docker.internal:<port>/`, or a
 sibling bridge address). The root page auto-connects to the live Chromium
-display. The **Preview route** above remains the inline, path-prefixed preview. Unauthenticated HTTP and WebSocket requests to the
-browser surface return `401`; an authenticated browser page connects to
-`/websockify` for the VNC stream.
+display. Dashboard and Studio each expose an **Open remote browser** action, and
+every Dashboard Running App card has a Remote browser action that asks the
+in-container Chromium to open that app at its native origin before the surface
+opens. Chromium's start page is a loopback-only app picker (never published)
+listing detected apps plus an address bar that accepts full `http(s)://` URLs or
+`host:port` shorthand such as `localhost:5173`. The **Preview route** above
+remains the inline, path-prefixed preview. Unauthenticated HTTP and WebSocket
+requests to the browser surface return `401`; an authenticated browser page
+connects to `/websockify` for the VNC stream.
 
 The browser profile is durable. It is a host bind mount at
 `${HOLYCLAUDER_BROWSER_PROFILE_DIR:-./data/browser}` (mode `0700`), so logins,

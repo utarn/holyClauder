@@ -211,6 +211,11 @@ class TestInContainerDetector(unittest.TestCase):
             self.assertEqual(vite.preview_url, "/preview/5173/")
             self.assertEqual(vite.studio_url, "/studio?port=5173")
             self.assertEqual(vite.direct_url, "http://127.0.0.1:5173")
+            self.assertEqual(vite.browser_url, "http://localhost:5173/")
+            self.assertEqual(vite.browser_source, "container")
+            self.assertEqual(
+                vite.to_public_dict()["browser_url"], "http://localhost:5173/"
+            )
             self.assertNotIn("TOP_SECRET_123", json.dumps(vite.to_public_dict()))
 
             # 8000: IPv4-only uvicorn in /workspace/api-backend/src -> project api-backend
@@ -401,6 +406,14 @@ class TestSiblingDockerDetector(unittest.TestCase):
         self.assertEqual(web_app.preview_url, "/preview/9000/")
         self.assertEqual(web_app.studio_url, "/studio?port=9000")
         self.assertEqual(web_app.direct_url, "http://127.0.0.1:9000")
+        # The sibling shares the `holyclauder-preview` bridge, so Chromium
+        # inside HolyClauder reaches it by Compose service DNS at the private
+        # port, not by the host-side published port.
+        self.assertEqual(web_app.browser_url, "http://web:3000/")
+        self.assertEqual(web_app.browser_source, "sibling")
+        self.assertEqual(
+            web_app.to_public_dict()["browser_source"], "sibling"
+        )
         # Internal networks are retained on DetectedApp for #50, not leaked in public dict
         self.assertEqual(web_app.networks.get("holyclauder-preview"), "172.26.0.2")
         self.assertNotIn("networks", web_app.to_public_dict())
@@ -410,6 +423,12 @@ class TestSiblingDockerDetector(unittest.TestCase):
         self.assertEqual(dash_app.family, "ipv6")
         self.assertEqual(dash_app.label, "my-dashboard")
         self.assertEqual(dash_app.direct_url, "http://[::1]:9080")
+        # Not on a shared HolyClauder network -> reach the published port via
+        # the Docker host gateway.
+        self.assertEqual(
+            dash_app.browser_url, "http://host.docker.internal:9080/"
+        )
+        self.assertEqual(dash_app.browser_source, "host")
 
     @unittest.skipUnless(HAS_AIOHTTP, "aiohttp not installed")
     def test_detect_sibling_apps_over_real_unix_socket_and_graceful_degradation(

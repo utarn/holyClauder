@@ -7,6 +7,8 @@
 #   - the authenticated browser surface is 401 unauthenticated and 200 with
 #     noVNC after Basic auth
 #   - noVNC's WebSocket handshake works through the router listener
+#   - the loopback-only Chromium start page lists the fixture app at its native
+#     origin with no /preview prefix and is never published to the host
 #   - Xvfb + openbox + Chromium render on the virtual display (CDP + PNG
 #     screenshot), and navigating to a fixture at http://127.0.0.1:<port>/
 #     emits absolute requests to the native origin with no /preview prefix
@@ -32,6 +34,7 @@ TIMEOUT="${HOLYCLAUDER_SMOKE_TIMEOUT:-300}"
 PASSWORD="${HOLYCLAUDER_SMOKE_PASSWORD:-browser-smoke-$(date +%s)-$$}"
 CPU_MASK="${HOLYCLAUDER_CPU_MASK:-0-3}"
 BROWSER_CONTAINER_PORT=7684
+BROWSER_PICKER_CONTAINER_PORT=7685
 DEV_APP_PORT=8000
 
 if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
@@ -94,7 +97,9 @@ run_stack() {
         -e PUID="$PUID_VALUE" \
         -e PGID="$PGID_VALUE" \
         -e HOLYCLAUDER_BROWSER_ENABLED="$enabled" \
+        -e HOLYCLAUDER_BROWSER_PORT="$browser_port" \
         -e HOLYCLAUDER_BROWSER_CONTAINER_PORT="$BROWSER_CONTAINER_PORT" \
+        -e HOLYCLAUDER_BROWSER_PICKER_PORT="$BROWSER_PICKER_CONTAINER_PORT" \
         -e HOLYCLAUDER_BROWSER_NOVNC_PORT=6080 \
         -e HOLYCLAUDER_BROWSER_VNC_PORT=5900 \
         -e HOLYCLAUDER_BROWSER_CDP_PORT=9222 \
@@ -229,6 +234,47 @@ case "$BODY" in
 esac
 printf '[browser-smoke] browser surface: unauth=401 auth=200 noVNC served at /\n'
 
+# --- Chromium start-page app picker (loopback-only) --------------------------
+# The fixture app runs as `dev` inside the container, so the picker inventory
+# must list it at its native origin and never behind /preview.
+start_fixture_server
+PICKER_DEADLINE=$((SECONDS + TIMEOUT))
+PICKER_BODY=""
+while :; do
+    PICKER_BODY="$(exec_in "$ENABLED_NAME" python3 -c '
+import sys
+import urllib.request
+
+sys.stdout.write(
+    urllib.request.urlopen(
+        "http://127.0.0.1:7685/", timeout=5
+    ).read().decode("utf-8", "replace")
+)
+' 2>/dev/null || true)"
+    case "$PICKER_BODY" in
+        *"http://localhost:${DEV_APP_PORT}/"*) break ;;
+    esac
+    [ "$SECONDS" -lt "$PICKER_DEADLINE" ] \
+        || fail "app picker did not list http://localhost:${DEV_APP_PORT}/: ${PICKER_BODY:0:200}"
+    sleep 1
+done
+case "$PICKER_BODY" in
+    *"/preview/"*) fail "app picker leaked /preview links: ${PICKER_BODY:0:200}" ;;
+esac
+exec_in "$ENABLED_NAME" python3 -c '
+import json
+import urllib.request
+
+data = json.load(urllib.request.urlopen("http://127.0.0.1:7685/api/apps", timeout=5))
+apps = [a for a in data.get("apps", []) if a.get("port") == 8000]
+assert apps, data
+assert apps[0]["browser_url"] == "http://localhost:8000/", apps[0]
+assert apps[0]["browser_source"] == "container", apps[0]
+print("picker-api-ok")
+' >/dev/null || fail "app picker /api/apps did not expose native browser_url/browser_source"
+printf '[browser-smoke] app picker: loopback-only, lists http://localhost:%s/ with no /preview prefix\n' \
+    "$DEV_APP_PORT"
+
 # --- WebSocket through the authenticated router listener ---------------------
 wait_for_http "http://127.0.0.1:${ENABLED_BROWSER_PORT}/" 200 "noVNC startup" auth
 WS_OUT="$(
@@ -290,8 +336,8 @@ printf '%s\n' "$LISTENERS" | grep -Eq '0\.0\.0\.0:(5900|6080|9222)[[:space:]]' \
     && fail "browser stack port is bound to 0.0.0.0"
 PUBLISHED="$(docker port "$ENABLED_NAME" 2>/dev/null || true)"
 case "$PUBLISHED" in
-    *"5900/tcp"*|*"6080/tcp"*|*"9222/tcp"*)
-        fail "VNC/noVNC/CDP leaked into published host ports: $PUBLISHED"
+    *"5900/tcp"*|*"6080/tcp"*|*"9222/tcp"*|*"7685/tcp"*)
+        fail "VNC/noVNC/CDP/picker leaked into published host ports: $PUBLISHED"
         ;;
 esac
 printf '[browser-smoke] ports: 5900/6080/9222 loopback-only and unpublished\n'
@@ -800,6 +846,18 @@ DISABLED_BODY="$(curl -s --max-time 5 -u ":${PASSWORD}" \
     "http://127.0.0.1:${DISABLED_BROWSER_PORT}/" || true)"
 printf '%s' "$DISABLED_BODY" | grep -qi 'disabled' \
     || fail "disabled browser surface did not explain the state: ${DISABLED_BODY}"
+DISABLED_PICKER_BODY="$(exec_in "$DISABLED_NAME" python3 -c '
+import sys
+import urllib.request
+
+sys.stdout.write(
+    urllib.request.urlopen(
+        "http://127.0.0.1:7685/", timeout=5
+    ).read().decode("utf-8", "replace")
+)
+' 2>/dev/null || true)"
+printf '%s' "$DISABLED_PICKER_BODY" | grep -qi 'disabled' \
+    || fail "disabled picker did not render a clear disabled state: ${DISABLED_PICKER_BODY:0:200}"
 if exec_in "$DISABLED_NAME" bash -c 'pgrep -x chromium >/dev/null 2>&1'; then
     fail "disabled configuration started Chromium"
 fi

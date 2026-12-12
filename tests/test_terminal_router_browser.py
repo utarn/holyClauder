@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -23,17 +24,30 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from holyclauder_router.apps import AppsService  # noqa: E402
+from holyclauder_router.apps import AppsService, DetectedApp  # noqa: E402
 from holyclauder_router.browser import (  # noqa: E402
     BROWSER_DISABLED_MESSAGE,
     BROWSER_UNAVAILABLE_MESSAGE,
     browser_reserved_ports,
+    browser_surface_url,
     build_browser_request_headers,
+    build_browser_surface_url,
     build_browser_websocket_headers,
     create_browser_app,
+    navigate_remote_browser,
 )
+from holyclauder_router.browser_picker import (  # noqa: E402
+    BROWSER_PICKER_MARKER,
+    PICKER_ADDRESS_NORMALIZER_JS,
+    create_browser_picker_app,
+    render_browser_picker_html,
+    request_is_private,
+)
+from holyclauder_router.i18n import UI_STRINGS  # noqa: E402
 from holyclauder_router.config import (  # noqa: E402
     DEFAULT_BROWSER_DOWNLOAD_DIR,
+    DEFAULT_BROWSER_HOST_PORT,
+    DEFAULT_BROWSER_PICKER_PORT,
     DEFAULT_WORKSPACE_ROOT,
     RouterConfig,
 )
@@ -107,6 +121,8 @@ class TestBrowserConfigAndHeaders(unittest.TestCase):
         self.assertEqual(custom.browser_listen_port, 17684)
         self.assertEqual(custom.browser_cdp_port, 19222)
         self.assertEqual(custom.browser_resolution, "1280x720x24")
+        self.assertEqual(custom.browser_host_port, 27683)
+        self.assertEqual(custom.browser_picker_port, 7685)
 
     def test_disable_parsing_is_explicit_and_defaults_enabled(self) -> None:
         for disabled in ("0", "false", "FALSE", "no", "off"):
@@ -186,13 +202,13 @@ class TestBrowserConfigAndHeaders(unittest.TestCase):
             }
         )
         self.assertEqual(
-            browser_reserved_ports(config), {16080, 15900, 17684, 19222}
+            browser_reserved_ports(config), {16080, 15900, 17684, 19222, 7685}
         )
         service = PreviewService(
             AppsService(),
             reserved_ports=frozenset(browser_reserved_ports(config)),
         )
-        for port in (16080, 15900, 17684, 19222):
+        for port in (16080, 15900, 17684, 19222, 7685):
             self.assertTrue(service.is_reserved_port(port))
 
     def test_custom_backend_and_router_ports_are_reserved(self) -> None:
@@ -392,6 +408,25 @@ class TestBrowserSurfaceResilience(unittest.IsolatedAsyncioTestCase):
         runner = await module.start_browser_surface(config, site_factory=FailingSite)
         self.assertIsNone(runner)
 
+    async def test_picker_bind_failure_is_contained_and_returns_none(self) -> None:
+        module = _load_terminal_router_module()
+
+        class FailingSite:
+            def __init__(self, *args, **kwargs) -> None:
+                pass
+
+            async def start(self) -> None:
+                raise OSError(98, "Address already in use")
+
+        # The picker is optional: a bind failure must return None so the main
+        # router keeps serving instead of failing startup.
+        runner = await module.start_browser_picker(
+            RouterConfig(password=b"browser-pw"),
+            AppsService(),
+            site_factory=FailingSite,
+        )
+        self.assertIsNone(runner)
+
     async def test_real_port_collision_is_caught(self) -> None:
         module = _load_terminal_router_module()
         occupied = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -408,6 +443,357 @@ class TestBrowserSurfaceResilience(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(runner)
         finally:
             occupied.close()
+
+
+class TestBrowserOpenEndpointIntegration(unittest.IsolatedAsyncioTestCase):
+    async def _start_router(self, config: RouterConfig, target: DetectedApp):
+        module = _load_terminal_router_module()
+
+        class FakeAppsService:
+            def __init__(self) -> None:
+                self.target = target
+
+            async def find_app_by_port(self, port: int):
+                return self.target if port == self.target.port else None
+
+        app = module.create_app(config, apps_service=FakeAppsService())
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        return runner, port
+
+    async def test_open_endpoint_csrf_native_url_and_disabled_state(self) -> None:
+        target = DetectedApp(
+            port=5173,
+            source="container",
+            label="todo (vite)",
+            family="ipv4",
+            target_host="127.0.0.1",
+            preview_url="/preview/5173/",
+            studio_url="/studio?port=5173",
+            direct_url="http://127.0.0.1:5173",
+            browser_url="http://localhost:5173/",
+            browser_source="container",
+        )
+        config = RouterConfig(
+            password=b"open-pw",
+            browser_host_port=27683,
+            browser_cdp_port=1,  # closed port: navigation fails gracefully
+        )
+        runner, port = await self._start_router(config, target)
+        auth = {"Authorization": _basic_header("open-pw")}
+        try:
+            async with ClientSession() as client:
+                url = f"http://127.0.0.1:{port}/api/browser/open"
+                # Missing CSRF header -> 403, no navigation attempt.
+                async with client.post(
+                    url, json={"port": 5173}, headers=auth
+                ) as response:
+                    self.assertEqual(response.status, 403)
+
+                async with client.post(
+                    url,
+                    json={"port": 5173},
+                    headers={**auth, "X-Requested-With": "holyclauder"},
+                ) as response:
+                    self.assertEqual(response.status, 200)
+                    payload = await response.json()
+                    self.assertTrue(payload["ok"])
+                    self.assertEqual(
+                        payload["browser_url"], "http://127.0.0.1:27683/"
+                    )
+                    self.assertEqual(
+                        payload["app_url"], "http://localhost:5173/"
+                    )
+                    self.assertEqual(payload["browser_source"], "container")
+                    self.assertFalse(payload["navigated"])
+
+                # A proxied HTTPS request yields an https surface URL.
+                async with client.post(
+                    url,
+                    json={"port": 5173},
+                    headers={
+                        **auth,
+                        "X-Requested-With": "holyclauder",
+                        "X-Forwarded-Proto": "https",
+                    },
+                ) as response:
+                    self.assertEqual(response.status, 200)
+                    payload = await response.json()
+                    self.assertEqual(
+                        payload["browser_url"], "https://127.0.0.1:27683/"
+                    )
+
+                async with client.post(
+                    url,
+                    json={"port": 9999},
+                    headers={**auth, "X-Requested-With": "holyclauder"},
+                ) as response:
+                    self.assertEqual(response.status, 404)
+
+                async with client.get(url, headers=auth) as response:
+                    self.assertEqual(response.status, 405)
+        finally:
+            await runner.cleanup()
+
+        disabled_config = RouterConfig(
+            password=b"open-pw", browser_enabled=False
+        )
+        disabled_runner, disabled_port = await self._start_router(
+            disabled_config, target
+        )
+        try:
+            async with ClientSession() as client:
+                async with client.post(
+                    f"http://127.0.0.1:{disabled_port}/api/browser/open",
+                    json={"port": 5173},
+                    headers={**auth, "X-Requested-With": "holyclauder"},
+                ) as response:
+                    self.assertEqual(response.status, 503)
+                    payload = await response.json()
+                    self.assertFalse(payload["ok"])
+                    self.assertEqual(payload["error"], "disabled")
+        finally:
+            await disabled_runner.cleanup()
+
+
+class TestBrowserSurfaceUrlAndPicker(unittest.TestCase):
+    def test_surface_url_uses_request_host_and_published_browser_port(self) -> None:
+        self.assertEqual(
+            DEFAULT_BROWSER_HOST_PORT, 27683
+        )
+        self.assertEqual(DEFAULT_BROWSER_PICKER_PORT, 7685)
+        self.assertEqual(
+            browser_surface_url("127.0.0.1:7681", 27683),
+            "http://127.0.0.1:27683/",
+        )
+        self.assertEqual(
+            browser_surface_url("myhost.example:7681", 27683),
+            "http://myhost.example:27683/",
+        )
+        self.assertEqual(
+            browser_surface_url("[::1]:7681", 27683),
+            "http://[::1]:27683/",
+        )
+        self.assertEqual(
+            browser_surface_url("", 27683), "http://127.0.0.1:27683/"
+        )
+        # The request scheme (or a forwarded HTTPS request) is honored while
+        # http remains the default.
+        self.assertEqual(
+            browser_surface_url("myhost.example:7681", 27683, scheme="https"),
+            "https://myhost.example:27683/",
+        )
+        self.assertEqual(
+            browser_surface_url("[::1]:7681", 27683, scheme="HTTPS"),
+            "https://[::1]:27683/",
+        )
+        config = RouterConfig(password=b"pw")
+        request = SimpleNamespace(host="localhost:7681")
+        self.assertEqual(
+            build_browser_surface_url(request, config),
+            "http://localhost:27683/",
+        )
+        https_request = SimpleNamespace(
+            host="localhost:7681", scheme="https", headers={}
+        )
+        self.assertEqual(
+            build_browser_surface_url(https_request, config),
+            "https://localhost:27683/",
+        )
+        forwarded_request = SimpleNamespace(
+            host="tunnel.example:7681",
+            scheme="http",
+            headers={"X-Forwarded-Proto": "https"},
+        )
+        self.assertEqual(
+            build_browser_surface_url(forwarded_request, config),
+            "https://tunnel.example:27683/",
+        )
+        forwarded_http = SimpleNamespace(
+            host="tunnel.example:7681",
+            scheme="http",
+            headers={"X-Forwarded-Proto": "http, https"},
+        )
+        self.assertEqual(
+            build_browser_surface_url(forwarded_http, config),
+            "http://tunnel.example:27683/",
+        )
+
+    def test_picker_lists_native_origins_per_source_without_preview_prefix(
+        self,
+    ) -> None:
+        apps = [
+            {
+                "port": 5173,
+                "label": "todo (vite)",
+                "browser_url": "http://localhost:5173/",
+                "browser_source": "container",
+            },
+            {
+                "port": 9000,
+                "label": "shop <script>alert(1)</script>",
+                "browser_url": "http://web:3000/",
+                "browser_source": "sibling",
+            },
+            {
+                "port": 9080,
+                "label": "host-app",
+                "browser_url": "http://host.docker.internal:9080/",
+                "browser_source": "host",
+            },
+        ]
+        html = render_browser_picker_html(apps)
+        self.assertIn(BROWSER_PICKER_MARKER, html)
+        self.assertIn('data-hc-browser-address-form="1"', html)
+        self.assertIn('id="hc-browser-picker-address"', html)
+        # Native origins, never the authenticated /preview proxy prefix.
+        self.assertIn('href="http://localhost:5173/"', html)
+        self.assertIn('href="http://web:3000/"', html)
+        self.assertIn('href="http://host.docker.internal:9080/"', html)
+        self.assertNotIn("/preview/", html)
+        self.assertIn('data-hc-browser-source="container"', html)
+        self.assertIn('data-hc-browser-source="sibling"', html)
+        self.assertIn('data-hc-browser-source="host"', html)
+        self.assertIn("In-container · localhost", html)
+        self.assertIn("Host gateway", html)
+        self.assertIn("Sibling container", html)
+        # The port badge mirrors the linked origin: the sibling card's public
+        # port is shown alongside the private port the link actually uses.
+        self.assertIn('class="hc-picker-badge port">:5173</span>', html)
+        self.assertIn('class="hc-picker-badge port">:9000 → :3000</span>', html)
+        self.assertIn('class="hc-picker-badge port">:9080</span>', html)
+        # A visible, localized error region backs aria-invalid on bad input.
+        self.assertIn('id="hc-browser-picker-error"', html)
+        self.assertIn('role="alert"', html)
+        self.assertIn('data-i18n="browser.pickerAddressInvalid"', html)
+        self.assertIn(PICKER_ADDRESS_NORMALIZER_JS.strip(), html)
+        # Labels are HTML-escaped; no injected script element from app text.
+        self.assertNotIn("<script>alert(1)</script>", html)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", html)
+
+        for lang in ("en", "th", "zh"):
+            localized = render_browser_picker_html(apps, lang=lang)
+            self.assertIn(f'lang="{lang}"', localized)
+            self.assertIn(
+                f'data-i18n="browser.pickerTitle"', localized
+            )
+            self.assertIn(
+                f'data-i18n="browser.pickerSourceContainer"', localized
+            )
+            self.assertIn(
+                f'data-i18n="browser.pickerSourceSibling"', localized
+            )
+            self.assertIn(UI_STRINGS[lang]["browser.pickerAddressInvalid"], localized)
+
+        disabled = render_browser_picker_html(apps, browser_enabled=False)
+        self.assertIn('data-hc-browser-state="disabled"', disabled)
+        self.assertIn('data-i18n="browser.disabledTitle"', disabled)
+        self.assertNotIn("data-hc-browser-open=", disabled)
+
+    def test_picker_private_guard_requires_loopback_peer_and_host(self) -> None:
+        ok = SimpleNamespace(remote="127.0.0.1", host="127.0.0.1:7685")
+        self.assertTrue(request_is_private(ok))
+        wrong_host = SimpleNamespace(remote="127.0.0.1", host="evil.example")
+        self.assertFalse(request_is_private(wrong_host))
+        wrong_peer = SimpleNamespace(remote="10.1.2.3", host="127.0.0.1:7685")
+        self.assertFalse(request_is_private(wrong_peer))
+
+    def test_picker_app_rejects_foreign_host_and_serves_native_links(self) -> None:
+        async def scenario() -> None:
+            class FakeAppsService:
+                async def get_apps(self) -> dict:
+                    return {
+                        "ok": True,
+                        "apps": [
+                            {
+                                "port": 5173,
+                                "label": "todo (vite)",
+                                "browser_url": "http://localhost:5173/",
+                                "browser_source": "container",
+                            }
+                        ],
+                    }
+
+            app = create_browser_picker_app(FakeAppsService())
+            runner = web.AppRunner(app)
+            await runner.setup()
+            site = web.TCPSite(runner, "127.0.0.1", 0)
+            await site.start()
+            port = site._server.sockets[0].getsockname()[1]
+            try:
+                async with ClientSession() as client:
+                    async with client.get(
+                        f"http://127.0.0.1:{port}/"
+                    ) as response:
+                        self.assertEqual(response.status, 200)
+                        body = await response.text()
+                        self.assertIn(
+                            'href="http://localhost:5173/"', body
+                        )
+                        self.assertIn("data-hc-browser-address-form", body)
+                    async with client.get(
+                        f"http://127.0.0.1:{port}/api/apps"
+                    ) as response:
+                        self.assertEqual(response.status, 200)
+                        payload = await response.json()
+                        self.assertEqual(
+                            payload["apps"][0]["browser_url"],
+                            "http://localhost:5173/",
+                        )
+                    async with client.get(
+                        f"http://127.0.0.1:{port}/",
+                        headers={"Host": "evil.example"},
+                    ) as response:
+                        self.assertEqual(response.status, 403)
+            finally:
+                await runner.cleanup()
+
+        asyncio.run(scenario())
+
+    def test_navigate_remote_browser_uses_loopback_cdp_and_rejects_non_http(
+        self,
+    ) -> None:
+        async def scenario() -> None:
+            hits: list[str] = []
+
+            async def new_target(request: web.Request) -> web.Response:
+                hits.append(request.raw_path)
+                return web.json_response({"id": "target-1"})
+
+            cdp = web.Application()
+            cdp.router.add_put("/json/new", new_target)
+            runner = web.AppRunner(cdp)
+            await runner.setup()
+            site = web.TCPSite(runner, "127.0.0.1", 0)
+            await site.start()
+            port = site._server.sockets[0].getsockname()[1]
+            config = RouterConfig(password=b"pw", browser_cdp_port=port)
+            try:
+                async with ClientSession() as client:
+                    self.assertTrue(
+                        await navigate_remote_browser(
+                            client, config, "http://localhost:5173/"
+                        )
+                    )
+                    self.assertEqual(len(hits), 1)
+                    self.assertTrue(
+                        "localhost:5173" in hits[0]
+                        or "localhost%3A5173" in hits[0],
+                        hits[0],
+                    )
+                    self.assertFalse(
+                        await navigate_remote_browser(
+                            client, config, "javascript:alert(1)"
+                        )
+                    )
+                    self.assertEqual(len(hits), 1)
+            finally:
+                await runner.cleanup()
+
+        asyncio.run(scenario())
 
 
 class TestBrowserImageContract(unittest.TestCase):
@@ -476,6 +862,50 @@ class TestBrowserImageContract(unittest.TestCase):
         disabled_at = stack.index("HOLYCLAUDER_BROWSER_ENABLED")
         xvfb_at = stack.index("Xvfb \"$DISPLAY_NUM\"")
         self.assertLess(disabled_at, xvfb_at, "disabled branch must run first")
+
+    def test_browser_stack_picker_port_falls_back_without_exiting(self) -> None:
+        stack = (REPO_ROOT / "scripts/browser-stack.sh").read_text(
+            encoding="utf-8"
+        )
+        # Only the picker port is non-fatal; the VNC/noVNC/CDP ports stay fatal.
+        self.assertIn(
+            'for port in "$VNC_PORT" "$NOVNC_PORT" "$CDP_PORT"; do', stack
+        )
+        match = re.search(
+            r"# BEGIN picker-port fallback\n(.*?)\n# END picker-port fallback",
+            stack,
+            re.S,
+        )
+        self.assertIsNotNone(match, "picker-port fallback block not found")
+        block = match.group(1)
+
+        cases = {
+            "abc": "7685",
+            "0": "7685",
+            "70000": "7685",
+            "": "7685",
+            "7686": "7686",
+            "65535": "65535",
+        }
+        for raw, expected in cases.items():
+            source = (
+                "log() { printf '%s' \"$*\" >&2; }\n"
+                f"PICKER_PORT='{raw}'\n"
+                f"{block}\n"
+                'printf %s "$PICKER_PORT"\n'
+            )
+            result = subprocess.run(
+                ["bash", "-c", source],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, (raw, result.stderr))
+            self.assertEqual(result.stdout, expected, raw)
+            if expected == "7685":
+                self.assertIn("falling back to 7685", result.stderr, raw)
+            else:
+                self.assertNotIn("falling back", result.stderr, raw)
 
     def test_compose_publishes_only_the_authenticated_browser_surface(self) -> None:
         compose = yaml.safe_load(

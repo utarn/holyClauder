@@ -16,13 +16,18 @@ function runPython(source, input = '') {
   return result.stdout;
 }
 
-function getDashboardHtml() {
+function getDashboardHtml(options = {}) {
+  const kwargs = [];
+  if (options.browserEnabled === false) kwargs.push('browser_enabled=False');
+  if (options.browserUrl) {
+    kwargs.push(`browser_url=${JSON.stringify(options.browserUrl)}`);
+  }
   const output = runPython(
     [
       'import json, sys',
       'sys.path.insert(0, "scripts")',
       'from holyclauder_router.dashboard import render_dashboard_html',
-      'json.dump({"html": render_dashboard_html()}, sys.stdout)',
+      `json.dump({"html": render_dashboard_html(${kwargs.join(', ')})}, sys.stdout)`,
     ].join('\n'),
   );
   return JSON.parse(output).html;
@@ -1184,6 +1189,93 @@ test('Dashboard Time Machine wires Save Checkpoint, Undo, conditional Redo, expa
   assert.deepEqual(JSON.parse(redoCall.opts.body), { project: 'shop-app' });
   const shopAfterRedo = list.querySelector('[data-hc-project="shop-app"]');
   assert.equal(shopAfterRedo.querySelector('[data-hc-action="redo-checkpoint"]'), null);
+});
+
+test('Dashboard app cards open the remote browser and ask CDP to navigate to the native origin', async () => {
+  const surface = 'http://myhost.example:27683/';
+  const dashboardHtml = getDashboardHtml({ browserUrl: surface });
+  const calls = [];
+  const jsonResponse = (body) =>
+    Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+  const fetchImpl = (url, opts = {}) => {
+    calls.push({ url, opts });
+    if (url.startsWith('/api/status')) {
+      return jsonResponse({ required_ready: true, checks: {} });
+    }
+    if (url.startsWith('/api/projects')) {
+      return jsonResponse({ ok: true, projects: [] });
+    }
+    if (url.startsWith('/api/apps')) {
+      return jsonResponse({
+        ok: true,
+        apps: [
+          {
+            port: 5173,
+            source: 'container',
+            label: 'todo (vite)',
+            project: 'todo',
+            process: 'vite',
+            preview_url: '/preview/5173/',
+            studio_url: '/studio?port=5173',
+            direct_url: 'http://127.0.0.1:5173',
+            browser_url: 'http://localhost:5173/',
+            browser_source: 'container',
+          },
+        ],
+      });
+    }
+    if (url === '/api/browser/open') {
+      return jsonResponse({ ok: true, navigated: true });
+    }
+    return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({}) });
+  };
+
+  const page = mountPage(dashboardHtml, {
+    pathname: '/',
+    storage: createStorage(),
+    fetchImpl,
+  });
+  await flushMicrotasks();
+
+  // The page-level action targets the published authenticated surface.
+  const global = page.document.getElementById('hc-open-browser');
+  assert.ok(global, 'global remote-browser action should render');
+  assert.equal(global.getAttribute('href'), surface);
+  assert.equal(global.getAttribute('target'), '_blank');
+  assert.equal(global.getAttribute('rel'), 'noopener noreferrer');
+
+  const card = page.document.querySelector('[data-hc-app-port="5173"]');
+  const action = card.querySelector('[data-hc-action="open-app-browser"]');
+  assert.ok(action, 'per-app remote-browser action should render');
+  assert.equal(action.getAttribute('href'), surface);
+  assert.equal(action.getAttribute('target'), '_blank');
+
+  action.dispatch('click');
+  await flushMicrotasks();
+
+  const openCall = calls.find((c) => c.url === '/api/browser/open');
+  assert.ok(openCall, 'click should POST /api/browser/open');
+  assert.equal(openCall.opts.method, 'POST');
+  assert.equal(openCall.opts.credentials, 'same-origin');
+  assert.equal(openCall.opts.headers['X-Requested-With'], 'holyclauder');
+  assert.equal(openCall.opts.headers['Content-Type'], 'application/json');
+  assert.deepEqual(JSON.parse(openCall.opts.body), { port: 5173 });
+
+  // Disabled mode renders a localized disabled state and no dead links.
+  const disabledHtml = getDashboardHtml({ browserEnabled: false, browserUrl: surface });
+  const disabledPage = mountPage(disabledHtml, {
+    pathname: '/',
+    storage: createStorage(),
+    fetchImpl,
+  });
+  await flushMicrotasks();
+  assert.ok(disabledPage.document.querySelector('[data-hc-browser-state="disabled"]'));
+  assert.equal(
+    disabledPage.document.querySelector('[data-hc-action="open-app-browser"]'),
+    null,
+  );
+  assert.equal(disabledPage.document.querySelector(`a[href="${surface}"]`), null);
+  assert.match(disabledPage.window.document.body.textContent, /Remote browser disabled/);
 });
 
 test('Dashboard Running Apps panel renders live in-container & sibling Docker cards, XSS-safe labels, empty/error states, Refresh, and EN/TH switching', async () => {
