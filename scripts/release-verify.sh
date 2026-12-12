@@ -1672,6 +1672,60 @@ PY
     pass_check "browser.cdp" "9222 loopback-only"
 }
 
+check_browser_profile_and_downloads() {
+    # Persistence/download contract: the profile mount root is private and
+    # owned by the mapped user, Chromium is pointed at the workspace download
+    # directory through its Preferences, and the directory the Files route
+    # serves exists inside the container.
+    local mode owner profile_mode prefs_out
+
+    mode="$(stat -c '%a' "$GATE_BROWSER" 2>/dev/null || true)"
+    [ "$mode" = "700" ] \
+        || fail_check "browser.profile-mode" "host profile root mode is '${mode:-none}', expected 700"
+    owner="$(stat -c '%u:%g' "$GATE_BROWSER" 2>/dev/null || true)"
+    [ "$owner" = "$PUID:$PGID" ] \
+        || fail_check "browser.profile-owner" "host profile root owner is '${owner:-none}', expected ${PUID}:${PGID}"
+
+    profile_mode="$(gate_exec bash -lc \
+        'stat -c "%a" /home/dev/.config/holyclauder/browser' 2>/dev/null | tr -d '\r' || true)"
+    [ "$profile_mode" = "700" ] \
+        || fail_check "browser.profile-mode" "container profile mode is '${profile_mode:-none}', expected 700"
+
+    prefs_out="$(
+        gate_exec python3 - <<'PY' 2>&1
+import json
+
+prefs_path = "/home/dev/.config/holyclauder/browser/Default/Preferences"
+try:
+    with open(prefs_path, encoding="utf-8") as handle:
+        data = json.load(handle)
+except OSError as error:
+    raise SystemExit(f"missing Preferences: {error}")
+download = data.get("download") or {}
+expected = "/workspace/.downloads"
+if download.get("default_directory") != expected:
+    raise SystemExit(
+        "download.default_directory="
+        f"{download.get('default_directory')!r}, expected {expected!r}"
+    )
+if download.get("prompt_for_download") is not False:
+    raise SystemExit("download.prompt_for_download is not false")
+if download.get("directory_upgrade") is not True:
+    raise SystemExit("download.directory_upgrade is not true")
+print("profile-preferences-ok")
+PY
+    )" || fail_check "browser.downloads" "Chromium download preferences are not enforced: ${prefs_out}"
+    case "$prefs_out" in
+        *profile-preferences-ok*) ;;
+        *) fail_check "browser.downloads" "unexpected preferences probe output: ${prefs_out}" ;;
+    esac
+
+    gate_exec bash -lc 'test -d /workspace/.downloads' \
+        || fail_check "browser.downloads" "/workspace/.downloads is missing from the workspace mount"
+    pass_check "browser.downloads" \
+        "profile 0700 owned by ${PUID}:${PGID}; Chromium downloads default to /workspace/.downloads"
+}
+
 check_health() {
     local status
     wait_for_healthy
@@ -2412,6 +2466,7 @@ run_extra_checks() {
     check_routes
     check_internal_ports
     check_browser_surface
+    check_browser_profile_and_downloads
     check_health
     check_toolchains
     check_seeding

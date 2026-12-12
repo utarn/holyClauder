@@ -161,6 +161,7 @@ def _files_script() -> str:
         '  var envBarBtn = document.getElementById("hc-files-env-action");\n'
         '  var hiddenToggleBtn = document.getElementById("hc-files-hidden-toggle");\n'
         '  var uploadsShortcutBtn = document.getElementById("hc-files-uploads-btn");\n'
+        '  var downloadsShortcutBtn = document.getElementById("hc-files-downloads-btn");\n'
         '  var newFolderBtn = document.getElementById("hc-files-mkdir-btn");\n'
         '  var newFileBtn = document.getElementById("hc-files-newfile-btn");\n'
         '  var refreshBtn = document.getElementById("hc-files-refresh-btn");\n'
@@ -1130,6 +1131,11 @@ def _files_script() -> str:
         '      loadDirectory(".uploads");\n'
         "    });\n"
         "  }\n"
+        "  if (downloadsShortcutBtn) {\n"
+        '    downloadsShortcutBtn.addEventListener("click", function () {\n'
+        '      loadDirectory(".downloads");\n'
+        "    });\n"
+        "  }\n"
         "  if (newFolderBtn) {\n"
         '    newFolderBtn.addEventListener("click", promptNewFolder);\n'
         "  }\n"
@@ -1380,6 +1386,7 @@ def render_files_html(lang: str = DEFAULT_LANG) -> str:
         '        <div class="hc-crumbs-row">\n'
         '          <nav id="hc-files-crumbs" class="hc-crumbs" aria-label="Breadcrumb"></nav>\n'
         f'          <button type="button" id="hc-files-uploads-btn" class="hc-btn xs" data-hc-action="jump-uploads" title="{t("files.uploadsShortcutTitle")}" data-i18n-title="files.uploadsShortcutTitle"><span aria-hidden="true">📎</span> <span data-i18n="files.uploadsShortcut">{t("files.uploadsShortcut")}</span></button>\n'
+        f'          <button type="button" id="hc-files-downloads-btn" class="hc-btn xs" data-hc-action="jump-downloads" title="{t("files.downloadsShortcutTitle")}" data-i18n-title="files.downloadsShortcutTitle"><span aria-hidden="true">⬇</span> <span data-i18n="files.downloadsShortcut">{t("files.downloadsShortcut")}</span></button>\n'
         "        </div>\n"
         '        <div class="hc-toolbar">\n'
         f'          <label class="hc-btn primary sm" for="hc-files-upload-input" title="{t("files.uploadTitle")}" data-i18n-title="files.uploadTitle"><span aria-hidden="true">⬆</span> <span data-i18n="files.upload">{t("files.upload")}</span></label>\n'

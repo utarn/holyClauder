@@ -357,6 +357,20 @@ else
     fail "browser gate asserts 401/200 auth and CDP 9222 loopback"
 fi
 
+# The browser profile and workspace downloads are part of the gate contract:
+# the profile mount root stays 0700, and Chromium's Preferences are asserted to
+# default downloads into the workspace path the Files route serves.
+if grep -Fq "check_browser_profile_and_downloads" "$GATE" \
+    && grep -Fq "browser.profile-mode" "$GATE" \
+    && grep -Fq "browser.downloads" "$GATE" \
+    && grep -Fq "download.default_directory" "$GATE" \
+    && grep -Fq "/workspace/.downloads" "$GATE"; then
+    pass "release gate asserts 0700 profile mount and workspace downloads"
+else
+    OUTPUT="release-verify.sh is missing the persistent-profile/download contract"
+    fail "release gate asserts 0700 profile mount and workspace downloads"
+fi
+
 # ------------------------------------------------------------------------------
 # Summary.
 # ------------------------------------------------------------------------------

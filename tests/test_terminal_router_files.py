@@ -269,6 +269,22 @@ class TestFilesCoreOperations(unittest.TestCase):
         for bad in ("escape_file", "escape_dir", "escape_dangling", "loop"):
             self.assertNotIn(bad, shown_names)
 
+    def test_downloads_dir_is_hidden_by_default_but_retrievable(self) -> None:
+        (self.workspace / ".downloads").mkdir()
+        (self.workspace / ".downloads" / "report.pdf").write_bytes(b"%PDF-1.4")
+        hidden = list_directory("", self.workspace, show_hidden=False)
+        self.assertTrue(hidden["has_downloads_dir"])
+        self.assertEqual(hidden["downloads_path"], ".downloads")
+        self.assertNotIn(
+            ".downloads", [entry["name"] for entry in hidden["entries"]]
+        )
+        shown = list_directory("", self.workspace, show_hidden=True)
+        self.assertIn(".downloads", [entry["name"] for entry in shown["entries"]])
+        inside = list_directory(".downloads", self.workspace)
+        self.assertEqual(
+            [entry["name"] for entry in inside["entries"]], ["report.pdf"]
+        )
+
     def test_read_write_atomic_env_0600_and_binary_or_oversized_rejection(self) -> None:
         # Write new plain-text UTF-8 file (Thai + emoji)
         written = asyncio.run(

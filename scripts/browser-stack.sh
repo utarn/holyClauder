@@ -30,7 +30,9 @@ esac
 DISPLAY_NUM="${HOLYCLAUDER_BROWSER_DISPLAY:-:99}"
 RESOLUTION="${HOLYCLAUDER_BROWSER_RESOLUTION:-1440x900x24}"
 PROFILE_DIR="${HOLYCLAUDER_BROWSER_CONTAINER_PROFILE_DIR:-/home/dev/.config/holyclauder/browser}"
-DOWNLOAD_DIR="${HOLYCLAUDER_BROWSER_DOWNLOAD_DIR:-/home/dev/.local/state/browser/downloads}"
+# Downloads land in the workspace mount so the Files route can list and
+# retrieve them. `.downloads` is hidden from project discovery, like `.uploads`.
+DOWNLOAD_DIR="${HOLYCLAUDER_BROWSER_DOWNLOAD_DIR:-/workspace/.downloads}"
 VNC_PORT="${HOLYCLAUDER_BROWSER_VNC_PORT:-5900}"
 NOVNC_PORT="${HOLYCLAUDER_BROWSER_NOVNC_PORT:-6080}"
 CDP_PORT="${HOLYCLAUDER_BROWSER_CDP_PORT:-9222}"
@@ -69,6 +71,108 @@ fi
 
 mkdir -p "$PROFILE_DIR" "$DOWNLOAD_DIR"
 chmod 0700 "$PROFILE_DIR" 2>/dev/null || true
+
+# Chromium keeps its download directory inside the profile's Preferences JSON,
+# not only XDG_DOWNLOAD_DIR. Seed (or patch) only the download-related keys so a
+# persistent profile keeps its cookies, history, and user preferences across
+# restarts while downloads reliably land where the Files route can see them.
+seed_download_preferences() {
+    local prefs_dir="$PROFILE_DIR/Default"
+    local prefs_file="$prefs_dir/Preferences"
+    if ! mkdir -p "$prefs_dir" 2>/dev/null; then
+        log "WARNING: cannot create the Chromium profile Default dir at ${prefs_dir}; downloads may use Chromium's default path"
+        return 0
+    fi
+    python3 -I - "$prefs_file" "$DOWNLOAD_DIR" <<'PY' || log "WARNING: could not seed Chromium download preferences at ${prefs_file}"
+import json
+import os
+import sys
+import tempfile
+import time
+
+prefs_path, download_dir = sys.argv[1], sys.argv[2]
+prefs_dir = os.path.dirname(prefs_path)
+data = {}
+try:
+    with open(prefs_path, "r", encoding="utf-8") as handle:
+        loaded = json.load(handle)
+    if isinstance(loaded, dict):
+        data = loaded
+    else:
+        raise ValueError("Preferences root is not an object")
+except FileNotFoundError:
+    pass
+except (OSError, ValueError, json.JSONDecodeError) as error:
+    # Never silently destroy an unreadable profile: move it aside so the user
+    # can recover it, then seed a fresh Preferences file.
+    backup = f"{prefs_path}.corrupt-{int(time.time())}"
+    try:
+        os.replace(prefs_path, backup)
+    except OSError:
+        pass
+    print(f"moved unreadable Preferences to {backup}: {error}", file=sys.stderr)
+    data = {}
+
+download = data.get("download")
+if not isinstance(download, dict):
+    download = {}
+download.update(
+    {
+        "default_directory": download_dir,
+        "prompt_for_download": False,
+        "directory_upgrade": True,
+    }
+)
+data["download"] = download
+
+# Chromium's own save-as helper also consults savefile.default_directory.
+savefile = data.get("savefile")
+if not isinstance(savefile, dict):
+    savefile = {}
+savefile["default_directory"] = download_dir
+data["savefile"] = savefile
+
+# Avoid the dangerous-download interstitial for files fetched through the
+# remote browser (the user explicitly downloads them) and permit multi-file
+# downloads without a second prompt.
+safebrowsing = data.get("safebrowsing")
+if not isinstance(safebrowsing, dict):
+    safebrowsing = {}
+safebrowsing["enabled"] = False
+data["safebrowsing"] = safebrowsing
+profile = data.get("profile")
+if not isinstance(profile, dict):
+    profile = {}
+content_settings = profile.get("default_content_setting_values")
+if not isinstance(content_settings, dict):
+    content_settings = {}
+content_settings["automatic_downloads"] = 1
+profile["default_content_setting_values"] = content_settings
+data["profile"] = profile
+
+serialized = json.dumps(data, indent=2, sort_keys=True) + "\n"
+try:
+    with open(prefs_path, "r", encoding="utf-8") as handle:
+        if handle.read() == serialized:
+            sys.exit(0)
+except OSError:
+    pass
+
+fd, tmp_path = tempfile.mkstemp(prefix=".Preferences.", dir=prefs_dir)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(serialized)
+    os.chmod(tmp_path, 0o600)
+    os.replace(tmp_path, prefs_path)
+finally:
+    try:
+        os.unlink(tmp_path)
+    except OSError:
+        pass
+PY
+}
+
+seed_download_preferences
 
 export HOME="${HOME:-/home/dev}"
 export DISPLAY="$DISPLAY_NUM"
@@ -149,6 +253,66 @@ done
     --new-window about:blank &
 pids+=("$!")
 log "Chromium started (profile=${PROFILE_DIR}, CDP=127.0.0.1:${CDP_PORT})"
+
+# Belt-and-suspenders for the seeded Preferences: ask Chromium over CDP to save
+# downloads into the workspace path too. Some Chromium versions can reset
+# MAC-tracked preferences on launch; the runtime behavior keeps the contract.
+set_download_behavior_cdp() {
+    local _
+    for _ in $(seq 1 50); do
+        if python3 -I - "$CDP_PORT" "$DOWNLOAD_DIR" <<'PY'
+import asyncio
+import sys
+
+import aiohttp
+
+
+async def main() -> None:
+    port, download_dir = sys.argv[1], sys.argv[2]
+    async with aiohttp.ClientSession() as session:
+        async with session.get(
+            f"http://127.0.0.1:{port}/json/version"
+        ) as response:
+            if response.status != 200:
+                raise SystemExit(1)
+            info = await response.json()
+        ws_url = info.get("webSocketDebuggerUrl")
+        if not ws_url:
+            raise SystemExit(1)
+        async with session.ws_connect(ws_url, max_msg_size=0) as ws:
+            await ws.send_json(
+                {
+                    "id": 1,
+                    "method": "Browser.setDownloadBehavior",
+                    "params": {
+                        "behavior": "allow",
+                        "downloadPath": download_dir,
+                        "eventsEnabled": True,
+                    },
+                }
+            )
+            while True:
+                message = await ws.receive_json(timeout=10)
+                if message.get("id") == 1:
+                    if "error" in message:
+                        raise SystemExit(f"{message['error']}")
+                    print("cdp-download-behavior-ok")
+                    return
+
+
+asyncio.run(main())
+PY
+        then
+            log "Chromium download behavior set to ${DOWNLOAD_DIR} via CDP"
+            return 0
+        fi
+        sleep 0.2
+    done
+    log "WARNING: could not set Chromium download behavior via CDP; relying on the seeded Preferences"
+    return 0
+}
+
+set_download_behavior_cdp
 
 wait -n
 status=$?

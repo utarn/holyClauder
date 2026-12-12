@@ -180,9 +180,10 @@ services:
       - ${HOLYCLAUDER_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
 
       # Persistent Chromium profile for the remote browser (cookies, local
-      # storage, history, and downloads metadata). Kept private on the host
-      # (0700). The image bakes no profile or cookie state; download files land
-      # under the persisted terminal-state mount by default.
+      # storage, history, and download preferences). Kept private on the host
+      # (0700) and survives container recreation. The image bakes no profile or
+      # cookie state; downloads land in the workspace mount at `.downloads`
+      # (visible to the Files route) rather than inside this profile.
       - ${HOLYCLAUDER_BROWSER_PROFILE_DIR:-./data/browser}:/home/dev/.config/holyclauder/browser
 
     # --------------------------------------------------------------------------
@@ -246,9 +247,11 @@ services:
       # Xvfb display and fixed initial screen geometry.
       - HOLYCLAUDER_BROWSER_DISPLAY=${HOLYCLAUDER_BROWSER_DISPLAY:-:99}
       - HOLYCLAUDER_BROWSER_RESOLUTION=${HOLYCLAUDER_BROWSER_RESOLUTION:-1440x900x24}
-      # Container paths for the profile bind mount and downloads.
+      # Container paths for the profile bind mount and downloads. Downloads
+      # live under the workspace mount (`/workspace/.downloads`) so the Files
+      # route can list and retrieve them.
       - HOLYCLAUDER_BROWSER_CONTAINER_PROFILE_DIR=/home/dev/.config/holyclauder/browser
-      - HOLYCLAUDER_BROWSER_DOWNLOAD_DIR=${HOLYCLAUDER_BROWSER_DOWNLOAD_DIR:-/home/dev/.local/state/browser/downloads}
+      - HOLYCLAUDER_BROWSER_DOWNLOAD_DIR=${HOLYCLAUDER_BROWSER_DOWNLOAD_DIR:-/workspace/.downloads}
 
       # Companion PostgreSQL connection variables. Because both services share
       # the `holyclauder` bridge network, `postgres` resolves directly to the

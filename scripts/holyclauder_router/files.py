@@ -56,6 +56,11 @@ ZIP_CHUNK_SIZE = 65536  # 64 KiB
 ENV_FILE_MODE = 0o600
 DEFAULT_FILE_MODE = 0o644
 GIT_TIMEOUT_SECONDS = 5.0
+# Remote-browser downloads land here inside the workspace. Kept in sync with
+# ``DEFAULT_BROWSER_DOWNLOAD_DIR`` ("/workspace/.downloads") and surfaced as a
+# Files-route shortcut so users can retrieve downloads without toggling hidden
+# files first.
+DOWNLOADS_SUBDIR = ".downloads"
 _MAX_NON_FILE_FIELD_BYTES = 64 * 1024
 
 ZIP_EXCLUDED_NAMES: frozenset[str] = frozenset(
@@ -79,6 +84,7 @@ ZIP_EXCLUDED_NAMES: frozenset[str] = frozenset(
         ".ruff_cache",
         ".DS_Store",
         ".uploads",
+        ".downloads",
     }
 )
 ZIP_EXCLUDED_SUFFIXES: tuple[str, ...] = (".pyc",)
@@ -467,6 +473,17 @@ def list_directory(
     except WorkspacePathError:
         has_uploads_dir = False
 
+    has_downloads_dir = False
+    try:
+        downloads_candidate = resolve_workspace_path(
+            DOWNLOADS_SUBDIR, workspace_root, allow_root=False
+        )
+        has_downloads_dir = (
+            downloads_candidate.exists() and downloads_candidate.is_dir()
+        )
+    except WorkspacePathError:
+        has_downloads_dir = False
+
     env_path = f"{norm_rel}/.env" if norm_rel else ".env"
     env_example_path = f"{norm_rel}/.env.example" if norm_rel else ".env.example"
     is_project_root = bool(norm_rel) and "/" not in norm_rel and not norm_rel.startswith(".")
@@ -480,6 +497,8 @@ def list_directory(
         "hidden_count": hidden_count,
         "has_uploads_dir": has_uploads_dir,
         "uploads_path": UPLOADS_SUBDIR,
+        "has_downloads_dir": has_downloads_dir,
+        "downloads_path": DOWNLOADS_SUBDIR,
         "has_env": has_env,
         "has_env_example": has_env_example,
         "env_path": env_path,

@@ -232,6 +232,28 @@ display. The **Preview route** above remains the inline, path-prefixed preview. 
 browser surface return `401`; an authenticated browser page connects to
 `/websockify` for the VNC stream.
 
+The browser profile is durable. It is a host bind mount at
+`${HOLYCLAUDER_BROWSER_PROFILE_DIR:-./data/browser}` (mode `0700`), so logins,
+cookies, local storage, history, and sessions survive container recreation
+(`docker compose down`/`up` and `--force-recreate`). The image bakes no profile,
+cookie, or session state. Cookies and stored logins are secrets: keep the host
+directory private and do not commit or copy it. To reset the browser, remove the
+profile directory and start the stack again:
+
+```bash
+docker compose down
+rm -rf ./data/browser   # or your HOLYCLAUDER_BROWSER_PROFILE_DIR
+docker compose up -d
+```
+
+Downloads are written to `/workspace/.downloads` (override with
+`HOLYCLAUDER_BROWSER_DOWNLOAD_DIR`). The browser stack seeds Chromium's
+`Default/Preferences` download keys to that path without discarding existing
+profile settings. Because the path is inside the workspace mount, downloads
+persist and the **Files route** can list and retrieve them: open `/files`, turn
+on **Show Hidden**, or use the `.downloads` shortcut. The directory is hidden
+from **Dashboard** project discovery, like `.uploads`.
+
 ### File uploads and `HOLYCLAUDER_UPLOAD_TTL_DAYS`
 
 Drag-and-drop, paste from the clipboard, or tap `📎 Upload` on `/claude`
@@ -593,6 +615,12 @@ control over the Docker daemon; see [Compose configuration](#compose-configurati
 - **Remote browser auth.** The browser surface authenticates both the noVNC HTTP
   page and the `/websockify` upgrade with the same `TTYD_PASSWORD`; the router
   strips its own Basic header before the upstream request.
+- **Browser profile is a secret store.** The persistent Chromium profile at
+  `${HOLYCLAUDER_BROWSER_PROFILE_DIR:-./data/browser}` holds cookies, stored
+  logins, and sessions. Keep it `0700` on the host, never commit or bake it into
+  an image, and remove it (`docker compose down && rm -rf ./data/browser`) to
+  reset all browser state. Remote-browser downloads go to
+  `/workspace/.downloads` and are retrievable through the Files route.
 - **Disabled browser.** `HOLYCLAUDER_BROWSER_ENABLED=0` starts no Xvfb, Chromium,
   x11vnc, or websockify and binds none of the browser stack ports; the browser
   surface returns a clear `503`.

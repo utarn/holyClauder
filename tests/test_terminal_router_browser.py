@@ -5,8 +5,11 @@ import base64
 import importlib.util
 import json
 import os
+import re
 import socket
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,7 +32,11 @@ from holyclauder_router.browser import (  # noqa: E402
     build_browser_websocket_headers,
     create_browser_app,
 )
-from holyclauder_router.config import RouterConfig  # noqa: E402
+from holyclauder_router.config import (  # noqa: E402
+    DEFAULT_BROWSER_DOWNLOAD_DIR,
+    DEFAULT_WORKSPACE_ROOT,
+    RouterConfig,
+)
 from holyclauder_router.dashboard import render_dashboard_html  # noqa: E402
 from holyclauder_router.preview import (  # noqa: E402
     PREVIEW_RESERVED_PORTS,
@@ -81,7 +88,7 @@ class TestBrowserConfigAndHeaders(unittest.TestCase):
         )
         self.assertEqual(
             config.browser_download_dir,
-            "/home/dev/.local/state/browser/downloads",
+            "/workspace/.downloads",
         )
 
         custom = RouterConfig.from_env(
@@ -515,6 +522,180 @@ class TestBrowserImageContract(unittest.TestCase):
             "HOLYCLAUDER_BROWSER_CDP_PORT",
         ):
             self.assertIn(name, env_example, name)
+        self.assertIn(
+            "HOLYCLAUDER_BROWSER_DOWNLOAD_DIR=/workspace/.downloads", env_example
+        )
+
+    def test_download_dir_defaults_inside_the_workspace_mount(self) -> None:
+        self.assertEqual(DEFAULT_BROWSER_DOWNLOAD_DIR, "/workspace/.downloads")
+        self.assertTrue(
+            DEFAULT_BROWSER_DOWNLOAD_DIR.startswith(DEFAULT_WORKSPACE_ROOT + "/")
+        )
+        config = RouterConfig.from_env({"TTYD_PASSWORD": "pw"})
+        self.assertEqual(config.browser_download_dir, DEFAULT_BROWSER_DOWNLOAD_DIR)
+
+    def test_entrypoint_owns_private_profile_and_workspace_downloads(self) -> None:
+        entrypoint = (REPO_ROOT / "scripts/entrypoint.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            'BROWSER_DOWNLOAD_DIR="$WORKSPACE_DIR/.downloads"', entrypoint
+        )
+        self.assertIn('prepare_dir "$BROWSER_PROFILE_DIR"', entrypoint)
+        self.assertIn('chmod 0700 "$BROWSER_PROFILE_DIR"', entrypoint)
+        self.assertIn('prepare_dir "$BROWSER_DOWNLOAD_DIR"', entrypoint)
+        # prepare_dir chowns only the mount root, never its contents.
+        self.assertIn('chown "$PUID:$PGID" "$path"', entrypoint)
+        self.assertNotIn(
+            'chown -R "$PUID:$PGID" "$BROWSER_PROFILE_DIR"', entrypoint
+        )
+
+    def test_browser_stack_seeds_chromium_download_preferences(self) -> None:
+        stack = (REPO_ROOT / "scripts/browser-stack.sh").read_text(
+            encoding="utf-8"
+        )
+        for needle in (
+            "/workspace/.downloads",
+            'prefs_dir="$PROFILE_DIR/Default"',
+            'prefs_file="$prefs_dir/Preferences"',
+            '"default_directory"',
+            '"prompt_for_download"',
+            '"directory_upgrade"',
+            '"savefile"',
+            '"automatic_downloads"',
+            "os.replace(tmp_path, prefs_path)",
+            "XDG_DOWNLOAD_DIR",
+            "Browser.setDownloadBehavior",
+            '"downloadPath": download_dir',
+        ):
+            self.assertIn(needle, stack, needle)
+        # Preferences are seeded before Chromium starts, and the merge is
+        # non-destructive (loads existing JSON rather than truncating it).
+        self.assertLess(
+            stack.index("seed_download_preferences\n"),
+            stack.index('"$CHROMIUM_BIN" ${CHROMIUM_FLAGS'),
+        )
+        self.assertIn('json.load(handle)', stack)
+        # A fresh profile and an existing profile both stay possible.
+        self.assertIn("except FileNotFoundError:", stack)
+
+    def test_browser_stack_preferences_seed_merges_without_data_loss(self) -> None:
+        # Execute the embedded Preferences-seeding program against a temporary
+        # profile. This catches shell/Python variable mismatches that a string
+        # assertion cannot, while staying image-independent.
+        stack = (REPO_ROOT / "scripts/browser-stack.sh").read_text(
+            encoding="utf-8"
+        )
+        match = re.search(
+            r"<<'PY'(?: \|\| log [^\n]*)?\n(.*?)\nPY\n", stack, re.S
+        )
+        self.assertIsNotNone(match, "Preferences seeding heredoc not found")
+        snippet = match.group(1)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = Path(tmp) / "Default"
+            profile.mkdir()
+            preferences = profile / "Preferences"
+            preferences.write_text(
+                json.dumps({"unrelated": True, "download": {"other": 1}}),
+                encoding="utf-8",
+            )
+
+            def seed() -> subprocess.CompletedProcess[str]:
+                return subprocess.run(
+                    [
+                        sys.executable,
+                        "-I",
+                        "-c",
+                        snippet,
+                        str(preferences),
+                        "/workspace/.downloads",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+
+            first = seed()
+            self.assertEqual(first.returncode, 0, first.stderr)
+            data = json.loads(preferences.read_text(encoding="utf-8"))
+            self.assertTrue(data["unrelated"])
+            self.assertEqual(data["download"]["other"], 1)
+            self.assertEqual(
+                data["download"]["default_directory"], "/workspace/.downloads"
+            )
+            self.assertIs(data["download"]["prompt_for_download"], False)
+            self.assertIs(data["download"]["directory_upgrade"], True)
+            self.assertEqual(
+                data["savefile"]["default_directory"], "/workspace/.downloads"
+            )
+            self.assertIs(data["safebrowsing"]["enabled"], False)
+            self.assertEqual(
+                data["profile"]["default_content_setting_values"][
+                    "automatic_downloads"
+                ],
+                1,
+            )
+            self.assertEqual(preferences.stat().st_mode & 0o777, 0o600)
+
+            # Idempotent: an unchanged file is not rewritten.
+            first_text = preferences.read_text(encoding="utf-8")
+            first_mtime = preferences.stat().st_mtime_ns
+            second = seed()
+            self.assertEqual(second.returncode, 0, second.stderr)
+            self.assertEqual(preferences.read_text(encoding="utf-8"), first_text)
+            self.assertEqual(preferences.stat().st_mtime_ns, first_mtime)
+
+    def test_image_bakes_no_profile_or_workspace_state(self) -> None:
+        dockerignore = (REPO_ROOT / ".dockerignore").read_text(encoding="utf-8")
+        for excluded in ("data/", "workspace/", ".env", ".env.*"):
+            self.assertIn(excluded, dockerignore, excluded)
+        dockerfile = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
+        for forbidden in (
+            "COPY data",
+            "COPY ./data",
+            "COPY workspace",
+            "COPY ./workspace",
+            "ADD data",
+            "ADD workspace",
+        ):
+            self.assertNotIn(forbidden, dockerfile, forbidden)
+        # The browser contract explicitly documents a runtime bind mount.
+        self.assertIn(
+            "no\n# Chromium profile, cookie, or credential state is baked into the image",
+            dockerfile,
+        )
+
+    def test_docs_explain_profile_persistence_downloads_and_clearing(self) -> None:
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        configuration = (REPO_ROOT / "docs/configuration.md").read_text(
+            encoding="utf-8"
+        )
+        context = (REPO_ROOT / "CONTEXT.md").read_text(encoding="utf-8")
+        combined = "\n".join((readme, configuration, context))
+        for needle in (
+            "data/browser",
+            "0700",
+            "/workspace/.downloads",
+            "rm -rf",
+            "survive",
+            "Show Hidden",
+        ):
+            self.assertIn(needle, combined, needle)
+        self.assertIn("credential", combined.lower())
+
+    def test_files_route_surfaces_the_downloads_directory(self) -> None:
+        files = (REPO_ROOT / "scripts/holyclauder_router/files.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('DOWNLOADS_SUBDIR = ".downloads"', files)
+        self.assertIn('"has_downloads_dir": has_downloads_dir', files)
+        self.assertIn('"downloads_path": DOWNLOADS_SUBDIR', files)
+        ui = (REPO_ROOT / "scripts/holyclauder_router/files_ui.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('id="hc-files-downloads-btn"', ui)
+        self.assertIn('loadDirectory(".downloads")', ui)
 
 
 if __name__ == "__main__":

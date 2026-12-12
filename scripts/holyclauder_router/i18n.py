@@ -264,6 +264,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "files.subtitle": "Browse /workspace, upload files, and edit configs or .env secrets safely.",
         "files.uploadsShortcut": ".uploads",
         "files.uploadsShortcutTitle": "Open /workspace/.uploads",
+        "files.downloadsShortcut": ".downloads",
+        "files.downloadsShortcutTitle": "Open /workspace/.downloads (remote browser downloads)",
         "files.upload": "Upload",
         "files.uploadTitle": "Upload files to this folder (max 25 MiB/file, 50 MiB/request)",
         "files.newFolder": "New Folder",
@@ -649,6 +651,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "files.subtitle": "เปิดดู /workspace อัปโหลดไฟล์ และแก้ไขไฟล์ตั้งค่าหรือ .env อย่างปลอดภัย",
         "files.uploadsShortcut": ".uploads",
         "files.uploadsShortcutTitle": "เปิดโฟลเดอร์ /workspace/.uploads",
+        "files.downloadsShortcut": ".downloads",
+        "files.downloadsShortcutTitle": "เปิดโฟลเดอร์ /workspace/.downloads (ไฟล์ดาวน์โหลดจากเบราว์เซอร์ระยะไกล)",
         "files.upload": "อัปโหลด",
         "files.uploadTitle": "อัปโหลดไฟล์เข้าโฟลเดอร์นี้ (สูงสุด 25 MiB/ไฟล์, 50 MiB/ครั้ง)",
         "files.newFolder": "สร้างโฟลเดอร์",
@@ -1039,6 +1043,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         ),
         "files.uploadsShortcut": ".uploads",
         "files.uploadsShortcutTitle": "打开 /workspace/.uploads",
+        "files.downloadsShortcut": ".downloads",
+        "files.downloadsShortcutTitle": "打开 /workspace/.downloads（远程浏览器下载）",
         "files.upload": "上传",
         "files.uploadTitle": (
             "上传文件到此文件夹（每个文件最多 25 MiB，每次请求 50 MiB）"

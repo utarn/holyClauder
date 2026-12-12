@@ -409,6 +409,11 @@ test('/files supports folder navigation, Show Hidden toggle, .uploads shortcut, 
   assert.equal(fetchCalls[2].url, '/api/files/list?path=.uploads&show_hidden=1');
   assert.ok(listEl.textContent.includes('shot.png'));
 
+  // Quick .downloads shortcut jumps directly to the remote-browser downloads
+  env.document.getElementById('hc-files-downloads-btn').dispatch('click');
+  await flushMicrotasks();
+  assert.equal(fetchCalls[3].url, '/api/files/list?path=.downloads&show_hidden=1');
+
   // EN -> TH switch updates chrome and page copy live
   const filesLangSelect = env.document.querySelector('[data-hc-lang-select]');
   filesLangSelect.value = 'th';

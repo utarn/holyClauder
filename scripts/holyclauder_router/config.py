@@ -28,7 +28,11 @@ DEFAULT_BROWSER_CDP_PORT = 9222
 DEFAULT_BROWSER_DISPLAY = ":99"
 DEFAULT_BROWSER_RESOLUTION = "1440x900x24"
 DEFAULT_BROWSER_PROFILE_DIR = "/home/dev/.config/holyclauder/browser"
-DEFAULT_BROWSER_DOWNLOAD_DIR = "/home/dev/.local/state/browser/downloads"
+# Downloads land in a workspace path so the authenticated Files route can list
+# and retrieve them. The hidden `.downloads` directory is excluded from project
+# discovery and mirrors the existing `.uploads` convention; the Files route
+# surfaces it through its Show Hidden toggle and a dedicated shortcut.
+DEFAULT_BROWSER_DOWNLOAD_DIR = "/workspace/.downloads"
 
 WWW_AUTHENTICATE = 'Basic realm="holyclauder"'
 

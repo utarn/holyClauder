@@ -326,7 +326,7 @@ required_env = {
     "HOLYCLAUDER_BROWSER_DISPLAY": ":99",
     "HOLYCLAUDER_BROWSER_RESOLUTION": "1440x900x24",
     "HOLYCLAUDER_BROWSER_CONTAINER_PROFILE_DIR": "/home/dev/.config/holyclauder/browser",
-    "HOLYCLAUDER_BROWSER_DOWNLOAD_DIR": "/home/dev/.local/state/browser/downloads",
+    "HOLYCLAUDER_BROWSER_DOWNLOAD_DIR": "/workspace/.downloads",
     "PGHOST": "postgres",
     "PGPORT": "5432",
     "PGUSER": "holyclauder",

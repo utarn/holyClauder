@@ -57,6 +57,21 @@ imports, and WebSockets work without a path prefix. x11vnc and noVNC stay
 loopback-only.
 _Avoid_: headless browser, preview browser
 
+**Browser profile**:
+The private host bind mount at `${HOLYCLAUDER_BROWSER_PROFILE_DIR}`
+(default `./data/browser`, mode `0700`) that holds Chromium cookies, stored
+logins, local storage, history, and sessions for the **Remote browser**.
+Survives container recreation; removing it resets the browser. Treat it as a
+credential store and never bake it into the image.
+_Avoid_: browser cache, cookies volume
+
+**Browser downloads**:
+Files the **Remote browser** saves to `/workspace/.downloads` (override with
+`HOLYCLAUDER_BROWSER_DOWNLOAD_DIR`). The path lives in the workspace mount, so
+it persists and the **Files route** lists and retrieves it (Show Hidden, or the
+`.downloads` shortcut). Hidden from **Dashboard** project discovery.
+_Avoid_: browser download shelf, temp downloads
+
 **Browser surface**:
 The dedicated authenticated port on the terminal router that proxies noVNC at
 the origin root (`HOLYCLAUDER_BROWSER_PORT`, default host `27683` to container

@@ -52,10 +52,40 @@ DevTools endpoint bind `127.0.0.1` inside the container and are never published.
 | `HOLYCLAUDER_BROWSER_PROFILE_DIR` | `./data/browser` | Host bind mount for the persistent Chromium profile (cookies, local storage, history). Keep it private (`0700`); the image bakes no profile state. |
 | `HOLYCLAUDER_BROWSER_RESOLUTION` | `1440x900x24` | Fixed initial Xvfb screen geometry. |
 | `HOLYCLAUDER_BROWSER_DISPLAY` | `:99` | X11 display used by Xvfb, openbox, Chromium, and x11vnc. |
-| `HOLYCLAUDER_BROWSER_DOWNLOAD_DIR` | `/home/dev/.local/state/browser/downloads` | Container download directory, under the persisted terminal-state mount. Full download UX is a later issue. |
+| `HOLYCLAUDER_BROWSER_DOWNLOAD_DIR` | `/workspace/.downloads` | Container download directory, inside the workspace mount. Chromium's profile preferences are seeded to use it, and the **Files route** lists it (Show Hidden, or the `.downloads` shortcut) so downloads can be retrieved. |
 | `HOLYCLAUDER_BROWSER_VNC_PORT` | `5900` | Loopback-only x11vnc port. Never publish it. |
 | `HOLYCLAUDER_BROWSER_NOVNC_PORT` | `6080` | Loopback-only websockify/noVNC port. Never publish it. |
 | `HOLYCLAUDER_BROWSER_CDP_PORT` | `9222` | Loopback-only Chromium DevTools (CDP) endpoint used by tests and tooling. Never publish it. |
+
+#### Profile persistence and downloads
+
+The Chromium profile is a host bind mount at
+`${HOLYCLAUDER_BROWSER_PROFILE_DIR:-./data/browser}` (mode `0700`), so logins,
+cookies, local storage, history, and sessions survive `docker compose down` /
+`up` and `--force-recreate`. The entrypoint owns only the mount root: it
+creates and chowns that directory (never its contents), then the browser stack
+runs Chromium as `dev`. No profile, cookie, or session state is baked into the
+image (`.dockerignore` excludes `data/` and `workspace/`).
+
+The profile is sensitive: cookies and stored logins are credentials. Keep the
+host directory private (`0700`) and do not copy it into images, commits, or
+backups you do not trust. To discard every login and start clean, stop the
+stack, remove the profile directory, and start it again:
+
+```bash
+docker compose down
+rm -rf ./data/browser          # or your HOLYCLAUDER_BROWSER_PROFILE_DIR
+docker compose up -d
+```
+
+On start the entrypoint recreates the empty profile root and the browser stack
+seeds fresh Chromium download preferences.
+
+Downloads are written to `/workspace/.downloads` (override with
+`HOLYCLAUDER_BROWSER_DOWNLOAD_DIR`). That path is inside the workspace bind
+mount, so it persists and the **Files route** can list and download the files.
+Open `/files`, turn on **Show Hidden**, or use the `.downloads` shortcut; the
+directory is hidden from **Dashboard** project discovery like `.uploads`.
 
 ### Bind-mount roots
 
@@ -295,7 +325,7 @@ Docker-managed named volume so database files stay owned by the container's
 | `${HOLYCLAUDER_BDATA_CONFIG_DIR:-./data/bdata}:/home/dev/.config/brightdata-cli` | Bright Data CLI (`bdata`/`brightdata`) credentials (`credentials.json`, `scrapers.json`). Survives `down`/`up` and `--force-recreate`. |
 | `${HOLYCLAUDER_GIT_CONFIG_DIR:-./data/git}:/home/dev/.config/git` | Host global Git config copied by the setup scripts as `config` (identity, aliases, and settings). Survives `down`/`up` and `--force-recreate`. |
 | `${HOLYCLAUDER_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock` | Host Docker daemon socket (Docker-out-of-Docker) so `docker`, `docker compose`, and `docker buildx` inside the container can create sibling containers on the host daemon. The entrypoint adds `dev` to the socket's GID group automatically (on Docker Desktop the socket is `root:root`, so `dev` is added to the container's root group instead). Grants host-root-equivalent control over the Docker daemon; remove this mapping with a local `compose.override.yml` if you do not want Docker socket access. |
-| `${HOLYCLAUDER_BROWSER_PROFILE_DIR:-./data/browser}:/home/dev/.config/holyclauder/browser` | Persistent Chromium profile for the **Remote browser** (cookies, local storage, history). The image bakes no profile or credential state. Keep the host directory private (`0700`). |
+| `${HOLYCLAUDER_BROWSER_PROFILE_DIR:-./data/browser}:/home/dev/.config/holyclauder/browser` | Persistent Chromium profile for the **Remote browser** (cookies, local storage, history, sessions, and download preferences). Survives `down`/`up` and `--force-recreate`; clear it to reset the browser. The image bakes no profile or credential state. Keep the host directory private (`0700`). Browser downloads land in the workspace at `/workspace/.downloads`, not here. |
 | `postgres_data:/var/lib/postgresql` | Persistent PostgreSQL 19 data volume (`PGDATA=/var/lib/postgresql/19/docker`, per the official PostgreSQL 18+ Docker Hub layout). Survives `docker compose down`/`up` (removed only with `down -v`). |
 | `pgadmin_data:/var/lib/pgadmin` | pgAdmin configuration, sessions, and the generated `servers.json`/`.pgpass`. Reset it to force a new pgAdmin login or drop UI-added servers. |
 | `${HOLYCLAUDER_PGADMIN_ENTRYPOINT:-./scripts/pgadmin-entrypoint.sh}:/usr/local/bin/pgadmin-entrypoint.sh` | Wrapper entrypoint for the `pgadmin` service; regenerates the default connection and pgpass on every start. |

@@ -12,6 +12,12 @@
 #     emits absolute requests to the native origin with no /preview prefix
 #   - VNC (5900), noVNC (6080), and Chromium CDP (9222) are loopback-only
 #     inside the container and absent from published host ports
+#   - the profile mount is 0700 and owned by PUID:PGID, Chromium's seeded
+#     Preferences save downloads to /workspace/.downloads, and the Files route
+#     lists and serves them
+#   - a cookie/localStorage value set in the browser survives container
+#     recreation, and removing the profile directory yields a clean session
+#   - the image itself bakes no profile, cookie, Preferences, or download state
 #   - a disabled configuration returns a clear 503 and starts no Chromium or
 #     noVNC/VNC listeners
 #
@@ -95,7 +101,7 @@ run_stack() {
         -e HOLYCLAUDER_BROWSER_DISPLAY=:99 \
         -e HOLYCLAUDER_BROWSER_RESOLUTION=1440x900x24 \
         -e HOLYCLAUDER_BROWSER_CONTAINER_PROFILE_DIR=/home/dev/.config/holyclauder/browser \
-        -e HOLYCLAUDER_BROWSER_DOWNLOAD_DIR=/home/dev/.local/state/browser/downloads \
+        -e HOLYCLAUDER_BROWSER_DOWNLOAD_DIR=/workspace/.downloads \
         -e HOLYCLAUDER_PUBLISHED_PORTS= \
         -v "$root/workspace:/workspace" \
         -v "$root/agent:/home/dev/.claude" \
@@ -130,6 +136,27 @@ exec_in() {
     run_capped docker exec -i -u dev -e HOME=/home/dev "$name" "$@"
 }
 
+start_fixture_server() {
+    exec_in "$ENABLED_NAME" bash -c \
+        "cd /workspace && nohup python3 -m http.server ${DEV_APP_PORT} --bind 127.0.0.1 </dev/null >/tmp/fixture.log 2>&1 &" \
+        || fail "could not start the native-origin fixture server"
+}
+
+recreate_enabled_container() {
+    # Stop gracefully so Chromium flushes cookies/localStorage, then remove and
+    # start a new container against the same host bind mounts. This is genuine
+    # container recreation, not just an in-place restart.
+    docker stop --time 10 "$ENABLED_NAME" >/dev/null 2>&1 || true
+    docker rm -f "$ENABLED_NAME" >/dev/null 2>&1 || true
+    run_stack "$ENABLED_NAME" "$ENABLED_TERM_PORT" "$ENABLED_BROWSER_PORT" 1 \
+        "$TMP_ROOT/enabled"
+    wait_for_http "http://127.0.0.1:${ENABLED_TERM_PORT}/" 401 \
+        "terminal router after recreation"
+    wait_for_http "http://127.0.0.1:${ENABLED_BROWSER_PORT}/" 200 \
+        "browser surface after recreation" auth
+    start_fixture_server
+}
+
 make_mounts "$TMP_ROOT/enabled"
 make_mounts "$TMP_ROOT/disabled"
 printf 'holyclauder-browser-smoke-native-origin\n' \
@@ -156,6 +183,35 @@ wait_for_http "http://127.0.0.1:${ENABLED_TERM_PORT}/" 401 "terminal router"
 BASE="http://127.0.0.1:${ENABLED_BROWSER_PORT}"
 wait_for_http "$BASE/" 401 "browser surface (unauthenticated)"
 wait_for_http "$BASE/" 200 "browser surface (authenticated)" auth
+
+# --- Persistent profile mode/ownership and workspace downloads path ----------
+HOST_PROFILE_MODE="$(stat -c '%a' "$TMP_ROOT/enabled/browser" 2>/dev/null || true)"
+[ "$HOST_PROFILE_MODE" = "700" ] \
+    || fail "host browser profile mode is '${HOST_PROFILE_MODE:-none}', expected 700"
+HOST_PROFILE_OWNER="$(stat -c '%u:%g' "$TMP_ROOT/enabled/browser" 2>/dev/null || true)"
+[ "$HOST_PROFILE_OWNER" = "${PUID_VALUE}:${PGID_VALUE}" ] \
+    || fail "host browser profile owner is '${HOST_PROFILE_OWNER:-none}', expected ${PUID_VALUE}:${PGID_VALUE}"
+CONTAINER_PROFILE_MODE="$(exec_in "$ENABLED_NAME" bash -c \
+    'stat -c "%a" /home/dev/.config/holyclauder/browser' 2>/dev/null | tr -d '\r' || true)"
+[ "$CONTAINER_PROFILE_MODE" = "700" ] \
+    || fail "container browser profile mode is '${CONTAINER_PROFILE_MODE:-none}', expected 700"
+exec_in "$ENABLED_NAME" bash -c 'test -d /workspace/.downloads' \
+    || fail "/workspace/.downloads was not prepared inside the workspace mount"
+PROFILE_PREFS="$TMP_ROOT/enabled/browser/Default/Preferences"
+[ -f "$PROFILE_PREFS" ] || fail "Chromium Preferences were not seeded at ${PROFILE_PREFS}"
+python3 - "$PROFILE_PREFS" <<'PY' || fail "Chromium Preferences do not enforce the workspace download directory"
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    data = json.load(handle)
+download = data.get("download") or {}
+assert download.get("default_directory") == "/workspace/.downloads", download
+assert download.get("prompt_for_download") is False, download
+assert download.get("directory_upgrade") is True, download
+PY
+printf '[browser-smoke] profile: host+container mode 0700 owned by %s:%s; downloads Preferences -> /workspace/.downloads\n' \
+    "$PUID_VALUE" "$PGID_VALUE"
 
 UNAUTH="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$BASE/" || true)"
 [ "$UNAUTH" = "401" ] || fail "unauthenticated browser surface returned ${UNAUTH}"
@@ -234,9 +290,7 @@ esac
 printf '[browser-smoke] ports: 5900/6080/9222 loopback-only and unpublished\n'
 
 # --- Chromium render and native-origin navigation via CDP -------------------
-exec_in "$ENABLED_NAME" bash -c \
-    "cd /workspace && nohup python3 -m http.server ${DEV_APP_PORT} --bind 127.0.0.1 </dev/null >/tmp/fixture.log 2>&1 &" \
-    || fail "could not start the native-origin fixture server"
+start_fixture_server
 CDP_OUT="$(
     exec_in "$ENABLED_NAME" python3 - "http://127.0.0.1:${DEV_APP_PORT}/" <<'PY' 2>&1
 import asyncio
@@ -328,6 +382,386 @@ XDOUT="$(exec_in "$ENABLED_NAME" bash -c \
 [ -n "$XDOUT" ] || fail "xdotool could not find a Chromium window on the Xvfb display"
 printf '[browser-smoke] render: %s\n' "$CDP_OUT"
 
+# --- Downloads land in /workspace/.downloads and the Files route serves them -
+DOWNLOAD_NAME="hc-browser-download-$$.txt"
+DL_OUT="$(
+    exec_in "$ENABLED_NAME" python3 - "http://127.0.0.1:${DEV_APP_PORT}/" "$DOWNLOAD_NAME" <<'PY' 2>&1
+import asyncio
+import json
+import sys
+import time
+
+import aiohttp
+
+
+async def main() -> None:
+    fixture, name = sys.argv[1], sys.argv[2]
+    async with aiohttp.ClientSession() as session:
+        pages = None
+        for _ in range(120):
+            try:
+                async with session.get("http://127.0.0.1:9222/json/list") as response:
+                    if response.status == 200:
+                        targets = await response.json()
+                        pages = [t for t in targets if t.get("type") == "page"]
+                        if pages:
+                            break
+            except Exception:
+                pass
+            await asyncio.sleep(0.5)
+        if not pages:
+            raise SystemExit("no CDP page target")
+        async with session.ws_connect(
+            pages[0]["webSocketDebuggerUrl"], max_msg_size=0
+        ) as ws:
+            seq = 0
+
+            async def call(method, params=None):
+                nonlocal seq
+                seq += 1
+                await ws.send_json(
+                    {"id": seq, "method": method, "params": params or {}}
+                )
+                while True:
+                    message = await ws.receive_json(timeout=30)
+                    if message.get("id") == seq:
+                        if "error" in message:
+                            raise RuntimeError(message["error"])
+                        return message.get("result", {})
+
+            await call("Page.enable")
+            await call("Runtime.enable")
+            await call("Page.navigate", {"url": fixture})
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                ready = await call(
+                    "Runtime.evaluate",
+                    {"expression": "document.readyState", "returnByValue": True},
+                )
+                if ready.get("result", {}).get("value") in ("interactive", "complete"):
+                    break
+                await asyncio.sleep(0.2)
+            expression = (
+                "(function () {"
+                "var a = document.createElement('a');"
+                "a.href = URL.createObjectURL(new Blob(['holyclauder-download-ok'],"
+                "{type: 'text/plain'}));"
+                f"a.download = {json.dumps(name)};"
+                "document.body.appendChild(a);"
+                "a.click();"
+                "a.remove();"
+                "return true;"
+                "})();"
+            )
+            result = await call(
+                "Runtime.evaluate",
+                {
+                    "expression": expression,
+                    "userGesture": True,
+                    "returnByValue": True,
+                },
+            )
+            if not result.get("result", {}).get("value"):
+                raise SystemExit(f"download click failed: {result}")
+            print("download-triggered")
+
+
+asyncio.run(main())
+PY
+)" || fail "could not trigger a Chromium download over CDP: ${DL_OUT}"
+case "$DL_OUT" in
+    *download-triggered*) ;;
+    *) fail "unexpected CDP download output: ${DL_OUT}" ;;
+esac
+
+DOWNLOAD_PATH="$TMP_ROOT/enabled/workspace/.downloads/$DOWNLOAD_NAME"
+DOWNLOAD_DEADLINE=$((SECONDS + 60))
+while [ ! -f "$DOWNLOAD_PATH" ]; do
+    [ "$SECONDS" -lt "$DOWNLOAD_DEADLINE" ] \
+        || fail "Chromium did not save the download under /workspace/.downloads (expected ${DOWNLOAD_PATH})"
+    sleep 1
+done
+DOWNLOAD_CONTENT="$(<"$DOWNLOAD_PATH")"
+[ "$DOWNLOAD_CONTENT" = "holyclauder-download-ok" ] \
+    || fail "downloaded file content mismatch: ${DOWNLOAD_CONTENT}"
+TERM_BASE="http://127.0.0.1:${ENABLED_TERM_PORT}"
+LIST_BODY="$(curl -s --max-time 10 -u ":${PASSWORD}" \
+    "${TERM_BASE}/api/files/list?path=.downloads&show_hidden=1" || true)"
+case "$LIST_BODY" in
+    *"$DOWNLOAD_NAME"*) ;;
+    *) fail "Files route did not list the browser download: ${LIST_BODY:0:200}" ;;
+esac
+RETRIEVED="$(curl -s --max-time 10 -u ":${PASSWORD}" \
+    "${TERM_BASE}/api/files/download?path=.downloads/${DOWNLOAD_NAME}" || true)"
+[ "$RETRIEVED" = "holyclauder-download-ok" ] \
+    || fail "Files route download content mismatch: ${RETRIEVED}"
+printf '[browser-smoke] downloads: Chromium saved %s under /workspace/.downloads; Files route lists and serves it\n' \
+    "$DOWNLOAD_NAME"
+
+# --- Persistence across container recreation ---------------------------------
+COOKIE_VALUE="hc-cookie-$$"
+STORAGE_VALUE="hc-storage-$$"
+PERSIST_SET="$(
+    exec_in "$ENABLED_NAME" python3 - "http://127.0.0.1:${DEV_APP_PORT}/" \
+        "$COOKIE_VALUE" "$STORAGE_VALUE" <<'PY' 2>&1
+import asyncio
+import json
+import sys
+import time
+
+import aiohttp
+
+
+async def main() -> None:
+    fixture, cookie, storage = sys.argv[1], sys.argv[2], sys.argv[3]
+    async with aiohttp.ClientSession() as session:
+        pages = None
+        for _ in range(120):
+            try:
+                async with session.get("http://127.0.0.1:9222/json/list") as response:
+                    if response.status == 200:
+                        targets = await response.json()
+                        pages = [t for t in targets if t.get("type") == "page"]
+                        if pages:
+                            break
+            except Exception:
+                pass
+            await asyncio.sleep(0.5)
+        if not pages:
+            raise SystemExit("no CDP page target")
+        async with session.ws_connect(
+            pages[0]["webSocketDebuggerUrl"], max_msg_size=0
+        ) as ws:
+            seq = 0
+
+            async def call(method, params=None):
+                nonlocal seq
+                seq += 1
+                await ws.send_json(
+                    {"id": seq, "method": method, "params": params or {}}
+                )
+                while True:
+                    message = await ws.receive_json(timeout=30)
+                    if message.get("id") == seq:
+                        if "error" in message:
+                            raise RuntimeError(message["error"])
+                        return message.get("result", {})
+
+            await call("Page.enable")
+            await call("Runtime.enable")
+            await call("Page.navigate", {"url": fixture})
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                ready = await call(
+                    "Runtime.evaluate",
+                    {"expression": "document.readyState", "returnByValue": True},
+                )
+                if ready.get("result", {}).get("value") in ("interactive", "complete"):
+                    break
+                await asyncio.sleep(0.2)
+            expression = (
+                "document.cookie = 'hc_persist=' + "
+                f"{json.dumps(cookie)} + '; path=/; max-age=86400';"
+                f"localStorage.setItem('hc_persist', {json.dumps(storage)});"
+                "document.cookie + '|' + localStorage.getItem('hc_persist')"
+            )
+            value = (
+                await call(
+                    "Runtime.evaluate",
+                    {"expression": expression, "returnByValue": True},
+                )
+            )["result"]["value"]
+            if cookie not in value or storage not in value:
+                raise SystemExit(f"could not set persistent state: {value!r}")
+            print("persist-set")
+
+
+asyncio.run(main())
+PY
+)" || fail "could not set browser cookie/localStorage: ${PERSIST_SET}"
+case "$PERSIST_SET" in
+    *persist-set*) ;;
+    *) fail "unexpected persistence-set output: ${PERSIST_SET}" ;;
+esac
+printf '[browser-smoke] persistence: cookie and localStorage set; recreating the container\n'
+sleep 2
+recreate_enabled_container
+PERSIST_CHECK="$(
+    exec_in "$ENABLED_NAME" python3 - "http://127.0.0.1:${DEV_APP_PORT}/" \
+        "$COOKIE_VALUE" "$STORAGE_VALUE" <<'PY' 2>&1
+import asyncio
+import json
+import sys
+import time
+
+import aiohttp
+
+
+async def main() -> None:
+    fixture, cookie, storage = sys.argv[1], sys.argv[2], sys.argv[3]
+    async with aiohttp.ClientSession() as session:
+        pages = None
+        for _ in range(120):
+            try:
+                async with session.get("http://127.0.0.1:9222/json/list") as response:
+                    if response.status == 200:
+                        targets = await response.json()
+                        pages = [t for t in targets if t.get("type") == "page"]
+                        if pages:
+                            break
+            except Exception:
+                pass
+            await asyncio.sleep(0.5)
+        if not pages:
+            raise SystemExit("no CDP page target")
+        async with session.ws_connect(
+            pages[0]["webSocketDebuggerUrl"], max_msg_size=0
+        ) as ws:
+            seq = 0
+
+            async def call(method, params=None):
+                nonlocal seq
+                seq += 1
+                await ws.send_json(
+                    {"id": seq, "method": method, "params": params or {}}
+                )
+                while True:
+                    message = await ws.receive_json(timeout=30)
+                    if message.get("id") == seq:
+                        if "error" in message:
+                            raise RuntimeError(message["error"])
+                        return message.get("result", {})
+
+            await call("Page.enable")
+            await call("Runtime.enable")
+            await call("Page.navigate", {"url": fixture})
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                ready = await call(
+                    "Runtime.evaluate",
+                    {"expression": "document.readyState", "returnByValue": True},
+                )
+                if ready.get("result", {}).get("value") in ("interactive", "complete"):
+                    break
+                await asyncio.sleep(0.2)
+            expression = (
+                "document.cookie + '|' + (localStorage.getItem('hc_persist') || '')"
+            )
+            value = (
+                await call(
+                    "Runtime.evaluate",
+                    {"expression": expression, "returnByValue": True},
+                )
+            )["result"]["value"]
+            if cookie not in value or storage not in value:
+                raise SystemExit(f"persistent state was lost: {value!r}")
+            print("persist-ok")
+
+
+asyncio.run(main())
+PY
+)" || fail "browser cookie/localStorage did not survive container recreation: ${PERSIST_CHECK}"
+case "$PERSIST_CHECK" in
+    *persist-ok*) ;;
+    *) fail "unexpected persistence-check output: ${PERSIST_CHECK}" ;;
+esac
+printf '[browser-smoke] persistence: cookie and localStorage survived container recreation\n'
+
+# --- Removing the profile yields a clean session -----------------------------
+rm -rf "$TMP_ROOT/enabled/browser"
+recreate_enabled_container
+CLEAN_CHECK="$(
+    exec_in "$ENABLED_NAME" python3 - "http://127.0.0.1:${DEV_APP_PORT}/" \
+        "$COOKIE_VALUE" <<'PY' 2>&1
+import asyncio
+import sys
+import time
+
+import aiohttp
+
+
+async def main() -> None:
+    fixture, cookie = sys.argv[1], sys.argv[2]
+    async with aiohttp.ClientSession() as session:
+        pages = None
+        for _ in range(120):
+            try:
+                async with session.get("http://127.0.0.1:9222/json/list") as response:
+                    if response.status == 200:
+                        targets = await response.json()
+                        pages = [t for t in targets if t.get("type") == "page"]
+                        if pages:
+                            break
+            except Exception:
+                pass
+            await asyncio.sleep(0.5)
+        if not pages:
+            raise SystemExit("no CDP page target")
+        async with session.ws_connect(
+            pages[0]["webSocketDebuggerUrl"], max_msg_size=0
+        ) as ws:
+            seq = 0
+
+            async def call(method, params=None):
+                nonlocal seq
+                seq += 1
+                await ws.send_json(
+                    {"id": seq, "method": method, "params": params or {}}
+                )
+                while True:
+                    message = await ws.receive_json(timeout=30)
+                    if message.get("id") == seq:
+                        if "error" in message:
+                            raise RuntimeError(message["error"])
+                        return message.get("result", {})
+
+            await call("Page.enable")
+            await call("Runtime.enable")
+            await call("Page.navigate", {"url": fixture})
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                ready = await call(
+                    "Runtime.evaluate",
+                    {"expression": "document.readyState", "returnByValue": True},
+                )
+                if ready.get("result", {}).get("value") in ("interactive", "complete"):
+                    break
+                await asyncio.sleep(0.2)
+            expression = (
+                "(document.cookie || '') + '|' +"
+                " (localStorage.getItem('hc_persist') || '')"
+            )
+            value = (
+                await call(
+                    "Runtime.evaluate",
+                    {"expression": expression, "returnByValue": True},
+                )
+            )["result"]["value"]
+            if cookie in value or "hc_persist=" in value:
+                raise SystemExit(f"removed profile still has state: {value!r}")
+            print("clean-ok")
+
+
+asyncio.run(main())
+PY
+)" || fail "removing the profile did not yield a clean browser session: ${CLEAN_CHECK}"
+case "$CLEAN_CHECK" in
+    *clean-ok*) ;;
+    *) fail "unexpected clean-session output: ${CLEAN_CHECK}" ;;
+esac
+printf '[browser-smoke] clean: removing the profile directory produced a fresh browser session\n'
+
+# --- No baked profile, cookie, or download state in the image --------------
+run_capped docker run --rm --entrypoint /bin/sh "$IMAGE" -c '
+    test ! -e /home/dev/.config/holyclauder/browser
+    test ! -e /home/dev/.local/state/browser
+    test ! -e /workspace/.downloads
+    if [ -d /home/dev/.config/holyclauder ]; then
+        test -z "$(find /home/dev/.config/holyclauder -type f -print -quit)"
+    fi
+' || fail "the image bakes browser profile, cookie, or download state"
+printf '[browser-smoke] no-baked-state: image has no profile, cookies, Preferences, or downloads\n'
+
 # --- Disabled configuration: clear error, no browser processes or ports -----
 run_stack "$DISABLED_NAME" "$DISABLED_TERM_PORT" "$DISABLED_BROWSER_PORT" 0 "$TMP_ROOT/disabled"
 wait_for_http "http://127.0.0.1:${DISABLED_TERM_PORT}/" 401 "disabled terminal router"
@@ -355,4 +789,4 @@ for port in 5900 6080 9222; do
 done
 printf '[browser-smoke] disabled: 503 clear error, no Chromium/Xvfb/x11vnc/websockify, no 5900/6080/9222 listeners\n'
 
-printf '[browser-smoke] PASS: auth/exposure, noVNC WebSocket, Chromium CDP render, loopback-only VNC/noVNC/CDP, disabled mode starts no browser processes\n'
+printf '[browser-smoke] PASS: auth/exposure, noVNC WebSocket, Chromium CDP render, loopback-only VNC/noVNC/CDP, 0700 profile, workspace downloads via Files route, persistence across recreation, clean-after-profile-removal, no baked state, disabled mode starts no browser processes\n'
