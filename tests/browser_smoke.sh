@@ -5,8 +5,13 @@
 # Runs the already-built image directly (no Compose port collisions) and
 # asserts the product boundary:
 #   - the authenticated browser surface is 401 unauthenticated and 200 with
-#     noVNC after Basic auth
+#     noVNC after Basic auth; the origin-root redirect stub points at noVNC,
+#     which scales the fixed display and ships its clipboard/touch UI
 #   - noVNC's WebSocket handshake works through the router listener
+#   - keyboard and mouse input reach Chromium on Xvfb (xdotool), and text
+#     clipboard synchronizes both directions over the authenticated RFB stream
+#   - the noVNC client fits desktop and phone viewports without horizontal
+#     overflow or cropping, and a touch tap moves the remote X pointer
 #   - the loopback-only Chromium start page lists the fixture app at its native
 #     origin with no /preview prefix and is never published to the host
 #   - Xvfb + openbox + Chromium render on the virtual display (CDP + PNG
@@ -229,10 +234,35 @@ UNAUTH="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$BASE/" || true)"
 [ "$UNAUTH" = "401" ] || fail "unauthenticated browser surface returned ${UNAUTH}"
 BODY="$(curl -s --max-time 5 -u ":${PASSWORD}" "$BASE/" || true)"
 case "$BODY" in
-    *noVNC*|*novnc*|*vnc*) ;;
+    *noVNC*|*novnc*|*vnc*|*HolyClauder\ Remote\ Browser*) ;;
     *) fail "authenticated browser surface did not serve noVNC: ${BODY:0:120}" ;;
 esac
-printf '[browser-smoke] browser surface: unauth=401 auth=200 noVNC served at /\n'
+# The origin-root stub must be a responsive redirect that configures
+# client-side scaling and a path noVNC resolves to a same-origin WebSocket
+# URL; all requests stay on the authenticated surface origin.
+case "$BODY" in
+    *'name="viewport"'*) ;;
+    *) fail "browser surface wrapper has no viewport meta: ${BODY:0:200}" ;;
+esac
+for needle in \
+    'vnc.html?autoconnect=1' \
+    'resize=scale' \
+    'reconnect=1' \
+    'show_dot=1' \
+    'path=websockify'; do
+    case "$BODY" in
+        *"$needle"*) ;;
+        *) fail "browser surface wrapper missing '${needle}': ${BODY:0:200}" ;;
+    esac
+done
+VNC_HTML="$(curl -s --max-time 10 -u ":${PASSWORD}" "$BASE/vnc.html" || true)"
+for needle in 'noVNC_clipboard_text' 'noVNC_mobile_buttons' 'width=device-width'; do
+    case "$VNC_HTML" in
+        *"$needle"*) ;;
+        *) fail "noVNC client is missing '${needle}' (clipboard/touch UI): ${VNC_HTML:0:200}" ;;
+    esac
+done
+printf '[browser-smoke] browser surface: unauth=401 auth=200 noVNC redirect stub at / (scale, reconnect, clipboard/touch UI)\n'
 
 # --- Chromium start-page app picker (loopback-only) --------------------------
 # The fixture app runs as `dev` inside the container, so the picker inventory
@@ -317,6 +347,190 @@ case "$WS_OUT" in
     *) fail "noVNC WebSocket did not return a VNC frame: ${WS_OUT}" ;;
 esac
 printf '[browser-smoke] websocket: authenticated /websockify returns VNC data\n'
+
+# --- Client fits desktop/phone viewports and touch moves the pointer ---------
+# Image-gated: the image ships Python Playwright. Load the authenticated noVNC
+# surface in headless Chromium at a desktop and a phone viewport, wait for the
+# RFB stream, and assert the page does not overflow horizontally and the
+# scaled canvas stays inside the viewport (no cropping). Then tap the canvas
+# from the phone context; noVNC maps the tap to a pointer event, so the X
+# pointer on the Xvfb display (which x11vnc serves) must move to the advertised
+# framebuffer coordinate.
+LAYOUT_TOUCH_OUT="$(
+    exec_in "$ENABLED_NAME" python3 - "$BROWSER_CONTAINER_PORT" "$PASSWORD" <<'PY' 2>&1
+import asyncio
+import os
+import subprocess
+import sys
+
+try:
+    from playwright.async_api import async_playwright
+except ImportError:
+    print("layout-touch-skip playwright-unavailable")
+    raise SystemExit(0)
+
+PORT, PASSWORD = sys.argv[1], sys.argv[2]
+SURFACE = f"http://127.0.0.1:{PORT}/"
+CHROMIUM = os.environ.get("HOLYCLAUDER_CHROMIUM_BINARY", "/usr/lib/chromium/chromium")
+DISPLAY = os.environ.get("DISPLAY", ":99")
+POINTER_TOLERANCE = 40
+ENV = dict(os.environ, DISPLAY=DISPLAY)
+
+
+def xdotool(*args):
+    return subprocess.run(
+        ["xdotool", *args], capture_output=True, text=True, env=ENV, check=False
+    )
+
+
+def mouse_location():
+    result = xdotool("getmouselocation", "--shell")
+    if result.returncode != 0:
+        raise SystemExit(f"xdotool getmouselocation failed: {result.stderr}")
+    values = dict(
+        line.split("=", 1) for line in result.stdout.splitlines() if "=" in line
+    )
+    return int(values["X"]), int(values["Y"])
+
+
+LAYOUT_JS = """() => {
+    const canvas = document.querySelector('#noVNC_container canvas');
+    const rect = canvas.getBoundingClientRect();
+    return {
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+        innerHeight: window.innerHeight,
+        width: rect.width,
+        height: rect.height,
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+        framebufferWidth: canvas.width,
+        framebufferHeight: canvas.height,
+    };
+}"""
+
+
+async def open_client(browser, label, viewport, mobile):
+    context = await browser.new_context(
+        viewport=viewport,
+        is_mobile=mobile,
+        has_touch=mobile,
+        device_scale_factor=1,
+        # The surface root requires empty-username Basic auth (":<password>").
+        http_credentials={"username": "", "password": PASSWORD},
+    )
+    page = await context.new_page()
+    # "commit" avoids a race with the stub's immediate meta refresh; the
+    # redirected vnc.html is then awaited below.
+    await page.goto(SURFACE, wait_until="commit", timeout=60000)
+    await page.wait_for_function(
+        "() => location.pathname.endsWith('/vnc.html')", timeout=30000
+    )
+    await page.wait_for_function(
+        "() => document.documentElement.classList.contains('noVNC_connected')",
+        timeout=90000,
+    )
+    await page.wait_for_selector(
+        "#noVNC_container canvas", state="attached", timeout=30000
+    )
+    await asyncio.sleep(1.0)  # let noVNC finish its autoscale/centering pass
+    layout = await page.evaluate(LAYOUT_JS)
+    if layout["scrollWidth"] > layout["innerWidth"] + 1:
+        raise SystemExit(
+            f"{label}: page overflows horizontally "
+            f"(scrollWidth {layout['scrollWidth']} > innerWidth {layout['innerWidth']})"
+        )
+    cropped = not (
+        layout["width"] > 0
+        and layout["height"] > 0
+        and layout["left"] >= -1
+        and layout["top"] >= -1
+        and layout["right"] <= layout["innerWidth"] + 1
+        and layout["bottom"] <= layout["innerHeight"] + 1
+    )
+    if cropped:
+        raise SystemExit(
+            f"{label}: scaled client canvas is cropped or outside the viewport: {layout}"
+        )
+    print(
+        f"layout-{label}-ok scrollWidth={layout['scrollWidth']} "
+        f"viewport={layout['innerWidth']}x{layout['innerHeight']} "
+        f"canvas={layout['width']:.0f}x{layout['height']:.0f}"
+    )
+    return context, page
+
+
+async def main():
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(
+            executable_path=CHROMIUM,
+            headless=True,
+            args=["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
+        )
+        try:
+            desktop, _ = await open_client(
+                browser, "desktop", {"width": 1280, "height": 800}, False
+            )
+            await desktop.close()  # free the extra VNC session before tapping
+            _, phone = await open_client(
+                browser, "mobile", {"width": 390, "height": 844}, True
+            )
+            layout = await phone.evaluate(LAYOUT_JS)
+            xdotool("mousemove", "3", "3")
+            await asyncio.sleep(0.3)
+            start = mouse_location()
+            tap_x = layout["left"] + layout["width"] * 0.75
+            tap_y = layout["top"] + layout["height"] * 0.60
+            expected_x = round(
+                (tap_x - layout["left"]) * layout["framebufferWidth"] / layout["width"]
+            )
+            expected_y = round(
+                (tap_y - layout["top"]) * layout["framebufferHeight"] / layout["height"]
+            )
+            await phone.touchscreen.tap(tap_x, tap_y)
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + 10
+            current = start
+            while loop.time() < deadline:
+                current = mouse_location()
+                if (
+                    abs(current[0] - expected_x) <= POINTER_TOLERANCE
+                    and abs(current[1] - expected_y) <= POINTER_TOLERANCE
+                ):
+                    break
+                await asyncio.sleep(0.2)
+            else:
+                raise SystemExit(
+                    f"touch did not move the remote pointer: start={start} "
+                    f"expected~({expected_x},{expected_y}) last={current}"
+                )
+            print(
+                f"touch-ok start={start} now={current} "
+                f"expected~({expected_x},{expected_y})"
+            )
+        finally:
+            await browser.close()
+
+
+asyncio.run(main())
+PY
+)" || fail "noVNC viewport/touch check failed: ${LAYOUT_TOUCH_OUT}"
+case "$LAYOUT_TOUCH_OUT" in
+    *layout-touch-skip*)
+        printf '[browser-smoke] viewport/touch: SKIP (Python Playwright unavailable in the image)\n'
+        ;;
+    *)
+        for marker in layout-desktop-ok layout-mobile-ok touch-ok; do
+            case "$LAYOUT_TOUCH_OUT" in
+                *"$marker"*) ;;
+                *) fail "noVNC viewport/touch check missing '${marker}': ${LAYOUT_TOUCH_OUT}" ;;
+            esac
+        done
+        printf '[browser-smoke] viewport/touch: desktop+mobile client fits without overflow/cropping; tap moved the remote pointer\n'
+        ;;
+esac
 
 # --- Direct VNC/noVNC/CDP ports stay loopback-only and unpublished ----------
 PORT_DEADLINE=$((SECONDS + TIMEOUT))
@@ -434,6 +648,280 @@ XDOUT="$(exec_in "$ENABLED_NAME" bash -c \
     'DISPLAY=:99 xdotool search --name "Chromium" 2>/dev/null | head -n 1' || true)"
 [ -n "$XDOUT" ] || fail "xdotool could not find a Chromium window on the Xvfb display"
 printf '[browser-smoke] render: %s\n' "$CDP_OUT"
+
+# --- Keyboard, mouse, and text clipboard through the remote display ---------
+# Keyboard/mouse are exercised with xdotool on the Xvfb display (the same seam
+# x11vnc injects into), and the text clipboard is exercised end-to-end over the
+# authenticated /websockify RFB stream: ClientCutText into x11vnc becomes the X
+# CLIPBOARD selection consumed by Chromium, and a Chromium copy is sent back as
+# ServerCutText. Both directions are text-only.
+REMOTE_INPUT_OUT="$(
+    exec_in "$ENABLED_NAME" python3 - "http://127.0.0.1:${DEV_APP_PORT}/" \
+        "$BROWSER_CONTAINER_PORT" "$PASSWORD" "$$" <<'PY' 2>&1
+import asyncio
+import base64
+import json
+import os
+import struct
+import subprocess
+import sys
+import time
+
+import aiohttp
+
+FIXTURE, SURFACE_PORT, PASSWORD, RUN_ID = sys.argv[1:5]
+ENV = dict(os.environ, DISPLAY=os.environ.get("DISPLAY", ":99"))
+
+
+def xdotool(*args):
+    return subprocess.run(
+        ["xdotool", *args], capture_output=True, text=True, env=ENV, check=False
+    )
+
+
+def find_window():
+    for _ in range(40):
+        result = xdotool("search", "--name", "Chromium")
+        lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+        if lines:
+            return lines[0]
+        time.sleep(0.25)
+    raise SystemExit("xdotool could not find the Chromium window")
+
+
+class FrameReader:
+    def __init__(self, websocket):
+        self.ws = websocket
+        self.buf = b""
+
+    async def read(self, size, timeout=15):
+        while len(self.buf) < size:
+            message = await self.ws.receive(timeout=timeout)
+            if message.type == aiohttp.WSMsgType.BINARY:
+                self.buf += message.data
+            elif message.type in (
+                aiohttp.WSMsgType.CLOSE,
+                aiohttp.WSMsgType.CLOSED,
+                aiohttp.WSMsgType.ERROR,
+            ):
+                raise SystemExit(f"VNC websocket closed: {message.type}")
+        data, self.buf = self.buf[:size], self.buf[size:]
+        return data
+
+    async def find(self, token, timeout=25):
+        deadline = time.monotonic() + timeout
+        if token in self.buf:
+            return
+        while time.monotonic() < deadline:
+            remaining = max(0.1, deadline - time.monotonic())
+            message = await self.ws.receive(timeout=remaining)
+            if message.type == aiohttp.WSMsgType.BINARY:
+                self.buf += message.data
+                if token in self.buf:
+                    return
+                if len(self.buf) > 4 * 1024 * 1024:
+                    self.buf = self.buf[-1024 * 1024:]
+            elif message.type in (
+                aiohttp.WSMsgType.CLOSE,
+                aiohttp.WSMsgType.CLOSED,
+                aiohttp.WSMsgType.ERROR,
+            ):
+                raise SystemExit(f"VNC websocket closed: {message.type}")
+        raise SystemExit(f"remote clipboard text never arrived over VNC: {token!r}")
+
+
+async def vnc_handshake(websocket):
+    reader = FrameReader(websocket)
+    version = await reader.read(12)
+    if not version.startswith(b"RFB "):
+        raise SystemExit(f"unexpected VNC banner: {version!r}")
+    major, minor = int(version[4:7]), int(version[8:11])
+    if major != 3:
+        raise SystemExit(f"unsupported VNC version: {version!r}")
+    chosen_minor = 8 if minor >= 8 else 7 if minor >= 7 else 3
+    await websocket.send_bytes(b"RFB 003.00%d\n" % chosen_minor)
+    count = (await reader.read(1))[0]
+    if count == 0:
+        reason_length = struct.unpack(">I", await reader.read(4))[0]
+        reason = await reader.read(reason_length)
+        raise SystemExit(f"VNC security negotiation failed: {reason!r}")
+    types = set(await reader.read(count))
+    if 1 not in types:
+        raise SystemExit(f"VNC server offers no None security type: {sorted(types)}")
+    await websocket.send_bytes(b"\x01")
+    if chosen_minor >= 8:
+        result = struct.unpack(">I", await reader.read(4))[0]
+        if result != 0:
+            raise SystemExit(f"VNC security result failed: {result}")
+    await websocket.send_bytes(b"\x01")  # shared ClientInit
+    head = await reader.read(24)
+    width, height = struct.unpack(">HH", head[0:4])
+    name_length = struct.unpack(">I", head[20:24])[0]
+    if name_length:
+        await reader.read(name_length)
+    if width <= 0 or height <= 0:
+        raise SystemExit(f"invalid VNC framebuffer: {width}x{height}")
+    return reader, (width, height)
+
+
+async def send_clipboard(websocket, text):
+    payload = text.encode("utf-8")
+    await websocket.send_bytes(
+        b"\x06\x00\x00\x00" + struct.pack(">I", len(payload)) + payload
+    )
+
+
+async def main():
+    token = f"hc-{RUN_ID}"
+    async with aiohttp.ClientSession() as session:
+        async with session.get("http://127.0.0.1:9222/json/list") as response:
+            targets = await response.json()
+        pages = [target for target in targets if target.get("type") == "page"]
+        if not pages:
+            raise SystemExit("no CDP page target")
+        async with session.ws_connect(
+            pages[0]["webSocketDebuggerUrl"], max_msg_size=0
+        ) as cdp:
+            sequence = 0
+
+            async def call(method, params=None):
+                nonlocal sequence
+                sequence += 1
+                await cdp.send_json(
+                    {"id": sequence, "method": method, "params": params or {}}
+                )
+                while True:
+                    message = await cdp.receive_json(timeout=30)
+                    if message.get("id") == sequence:
+                        if "error" in message:
+                            raise RuntimeError(message["error"])
+                        return message.get("result", {})
+
+            async def evaluate(expression):
+                result = await call(
+                    "Runtime.evaluate",
+                    {"expression": expression, "returnByValue": True},
+                )
+                return result.get("result", {}).get("value")
+
+            await call("Page.enable")
+            await call("Runtime.enable")
+            await call("Page.navigate", {"url": FIXTURE})
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                href = await evaluate("location.href")
+                ready = await evaluate("document.readyState")
+                if (
+                    isinstance(href, str)
+                    and href.startswith(FIXTURE)
+                    and ready in ("interactive", "complete")
+                ):
+                    break
+                await asyncio.sleep(0.2)
+            else:
+                raise SystemExit("fixture page did not load")
+
+            setup = (
+                "(function () {"
+                "document.body.innerHTML = '<input id=\"hc-input\""
+                " autocomplete=\"off\""
+                " style=\"position:fixed;left:10px;top:10px;width:640px;height:44px;z-index:9999\">'"
+                " + '<div id=\"hc-click\" style=\"position:fixed;left:10px;top:80px\">clicks:0</div>';"
+                "window.__hcClicks = 0;"
+                "document.addEventListener('click', function () {"
+                " window.__hcClicks += 1;"
+                " document.getElementById('hc-click').textContent = 'clicks:' + window.__hcClicks;"
+                "});"
+                "var input = document.getElementById('hc-input');"
+                "input.value = ''; input.focus(); return true;"
+                "})();"
+            )
+            if not await evaluate(setup):
+                raise SystemExit("could not install the input fixture")
+
+            window = find_window()
+            xdotool("windowactivate", "--sync", window)
+            xdotool("windowfocus", "--sync", window)
+            typed = f"hc-type-{token}"
+            type_result = xdotool(
+                "type", "--clearmodifiers", "--delay", "60", typed
+            )
+            if type_result.returncode != 0:
+                raise SystemExit(f"xdotool type failed: {type_result.stderr}")
+            click_result = xdotool(
+                "mousemove", "--window", window, "700", "500", "click", "1"
+            )
+            if click_result.returncode != 0:
+                raise SystemExit(f"xdotool click failed: {click_result.stderr}")
+            await asyncio.sleep(0.6)
+            value = await evaluate("document.getElementById('hc-input').value")
+            clicks = await evaluate("window.__hcClicks")
+            if typed not in (value or ""):
+                raise SystemExit(f"keyboard input did not reach Chromium: {value!r}")
+            if not isinstance(clicks, (int, float)) or clicks < 1:
+                raise SystemExit(f"mouse click did not reach Chromium: {clicks!r}")
+            print("input-ok")
+
+            auth = base64.b64encode(f":{PASSWORD}".encode("utf-8")).decode("ascii")
+            async with session.ws_connect(
+                f"ws://127.0.0.1:{SURFACE_PORT}/websockify",
+                headers={"Authorization": f"Basic {auth}"},
+                max_msg_size=0,
+            ) as vnc:
+                reader, geometry = await vnc_handshake(vnc)
+                client_text = f"hc-clip-client-{token}"
+                await send_clipboard(vnc, client_text)
+                await asyncio.sleep(0.6)
+                await evaluate(
+                    "var i = document.getElementById('hc-input');"
+                    "i.value = ''; i.focus(); i.select(); true"
+                )
+                xdotool("windowactivate", "--sync", window)
+                paste = xdotool("key", "--clearmodifiers", "ctrl+v")
+                if paste.returncode != 0:
+                    raise SystemExit(f"xdotool paste failed: {paste.stderr}")
+                deadline = time.monotonic() + 10
+                pasted = ""
+                while time.monotonic() < deadline:
+                    pasted = (
+                        await evaluate("document.getElementById('hc-input').value")
+                        or ""
+                    )
+                    if client_text in pasted:
+                        break
+                    await asyncio.sleep(0.25)
+                if client_text not in pasted:
+                    raise SystemExit(
+                        "client-to-remote clipboard text was not pasted: "
+                        f"{pasted!r}"
+                    )
+
+                remote_text = f"hc-clip-remote-{token}"
+                await evaluate(
+                    "var i = document.getElementById('hc-input');"
+                    f"i.value = {json.dumps(remote_text)};"
+                    "i.focus(); i.select(); true"
+                )
+                xdotool("windowactivate", "--sync", window)
+                copy = xdotool("key", "--clearmodifiers", "ctrl+c")
+                if copy.returncode != 0:
+                    raise SystemExit(f"xdotool copy failed: {copy.stderr}")
+                await reader.find(remote_text.encode("utf-8"), timeout=25)
+                print(f"clipboard-ok geometry={geometry[0]}x{geometry[1]}")
+
+
+asyncio.run(main())
+PY
+)" || fail "remote input/clipboard check failed: ${REMOTE_INPUT_OUT}"
+case "$REMOTE_INPUT_OUT" in
+    *input-ok*) ;;
+    *) fail "keyboard/mouse input did not reach Chromium: ${REMOTE_INPUT_OUT}" ;;
+esac
+case "$REMOTE_INPUT_OUT" in
+    *clipboard-ok*) ;;
+    *) fail "text clipboard did not round-trip over VNC: ${REMOTE_INPUT_OUT}" ;;
+esac
+printf '[browser-smoke] input/clipboard: xdotool keyboard+mouse and RFB text clipboard both directions ok\n'
 
 # --- Downloads land in /workspace/.downloads and the Files route serves them -
 DOWNLOAD_NAME="hc-browser-download-$$.txt"
@@ -877,4 +1365,4 @@ for port in 5900 6080 9222; do
 done
 printf '[browser-smoke] disabled: 503 clear error, no Chromium/Xvfb/x11vnc/websockify, no 5900/6080/9222 listeners\n'
 
-printf '[browser-smoke] PASS: auth/exposure, noVNC WebSocket, Chromium CDP render, loopback-only VNC/noVNC/CDP, 0700 profile, workspace downloads via Files route, persistence across recreation, clean-after-profile-removal, no baked state, disabled mode starts no browser processes\n'
+printf '[browser-smoke] PASS: auth/exposure, noVNC WebSocket, desktop+mobile client fit and touch pointer, Chromium CDP render, loopback-only VNC/noVNC/CDP, 0700 profile, workspace downloads via Files route, persistence across recreation, clean-after-profile-removal, no baked state, disabled mode starts no browser processes\n'

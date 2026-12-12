@@ -357,6 +357,18 @@ else
     fail "browser gate asserts 401/200 auth and CDP 9222 loopback"
 fi
 
+# Client-side scaling and the text clipboard panel are documented product
+# contracts, so the gate asserts both on the served noVNC client.
+if grep -Fq "browser.scaling" "$GATE" \
+    && grep -Fq "resize=scale" "$GATE" \
+    && grep -Fq "browser.clipboard" "$GATE" \
+    && grep -Fq "noVNC_clipboard_text" "$GATE"; then
+    pass "release gate asserts client-side scaling and the text clipboard panel"
+else
+    OUTPUT="release-verify.sh is missing the scaling/clipboard gate contract"
+    fail "release gate asserts client-side scaling and the text clipboard panel"
+fi
+
 # The browser profile and workspace downloads are part of the gate contract:
 # the profile mount root stays 0700, and Chromium's Preferences are asserted to
 # default downloads into the workspace path the Files route serves.

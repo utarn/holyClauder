@@ -58,6 +58,47 @@ DevTools endpoint bind `127.0.0.1` inside the container and are never published.
 | `HOLYCLAUDER_BROWSER_NOVNC_PORT` | `6080` | Loopback-only websockify/noVNC port. Never publish it. |
 | `HOLYCLAUDER_BROWSER_CDP_PORT` | `9222` | Loopback-only Chromium DevTools (CDP) endpoint used by tests and tooling. Never publish it. |
 
+#### Input, clipboard, scaling, and mobile
+
+The surface root serves a small redirect stub that auto-forwards to noVNC's
+`vnc.html` with these query parameters (they take precedence over any
+previously saved noVNC UI settings):
+
+- `autoconnect=1` joins the stream as soon as the page loads.
+- `resize=scale` scales the fixed Xvfb framebuffer to the client viewport so
+  Chromium's toolbar and page chrome are never cropped. This is client-side
+  scaling only: `HOLYCLAUDER_BROWSER_RESOLUTION` is not changed and the remote
+  display is never resized.
+- `reconnect=1` and `reconnect_delay=1000` rejoin after a dropped stream.
+- `show_dot=1` keeps the pointer visible when the remote cursor is hidden.
+- `path=websockify` is resolved by noVNC against `window.location` into an
+  absolute same-origin `ws://`/`wss://` URL, so the authenticated
+  browser-surface proxy carries the VNC stream.
+
+Keyboard, mouse, and touch input are handled by noVNC's own `vnc.html`: it
+carries the responsive `width=device-width` viewport and ships the mobile
+keyboard and gesture-to-mouse mapping. The origin-root stub is only a redirect;
+its viewport meta and safe-area padding make the brief fallback message
+readable but do not affect the client page. Chromium runs as a normal window
+(no kiosk or app mode), so its picker, address bar, and toolbar remain
+available. The display stays fixed, so a ~390px phone renders the 1440x900
+framebuffer at roughly 27% and small text can be hard to read; noVNC sets
+`user-scalable=no`, disabling pinch-zoom. Use the remote Chromium's own page
+zoom, a larger display, or a desktop VNC client (over an SSH tunnel, since the
+VNC port is loopback-only) for tiny text.
+
+Clipboard synchronization is text only and runs over the existing loopback-only
+VNC stream: x11vnc watches and sets the X `CLIPBOARD` selection in both
+directions (`-seldir send,recv`, enabled by default), and noVNC exposes it
+through the **Clipboard** panel. noVNC's automatic async-clipboard integration
+requires a secure context (HTTPS, or `localhost`/`127.0.0.1`); over plain HTTP
+at a LAN address, paste into the manual Clipboard panel instead. Binary
+clipboard data is not synchronized.
+
+Limitations: fixed virtual resolution (scaled, not resized), text-only
+clipboard, and no drag-and-drop file transfer. Move files with the **Files
+route** (`/files`) or the app's own upload UI.
+
 #### Profile persistence and downloads
 
 The Chromium profile is a host bind mount at

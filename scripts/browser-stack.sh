@@ -213,10 +213,17 @@ openbox --sm-disable &
 pids+=("$!")
 log "openbox started"
 
+# Text clipboard bridging is on by default in x11vnc (it watches the CLIPBOARD
+# selection for remote -> client updates and sets it for client -> remote
+# updates). `-seldir send,recv` states that both directions are intentional;
+# do not add -noclipboard/-nosetclipboard. Clipboard is text-only and is
+# carried over the existing loopback-only VNC stream, so this does not widen
+# any binding.
 x11vnc -display "$DISPLAY_NUM" \
     -rfbport "$VNC_PORT" \
     -listen 127.0.0.1 \
     -localhost \
+    -seldir send,recv \
     -nopw -forever -shared -quiet -noxdamage &
 pids+=("$!")
 log "x11vnc started on 127.0.0.1:${VNC_PORT}"
