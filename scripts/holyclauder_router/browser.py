@@ -21,7 +21,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from typing import Any, Optional
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 try:
     import aiohttp
@@ -73,6 +73,71 @@ BROWSER_UNAVAILABLE_MESSAGE = (
 def browser_reserved_ports(config: RouterConfig) -> frozenset[int]:
     """Return the browser stack ports that the Preview route must never proxy."""
     return config.browser_reserved_ports
+
+
+def browser_surface_url(host_header: str, host_port: int) -> str:
+    """Build the host-facing authenticated browser URL from a request Host.
+
+    The session's request host is reused (a tunnel or LAN hostname keeps
+    working) while the port switches to the configured published browser port.
+    """
+    raw = (host_header or "").strip()
+    try:
+        hostname = urlsplit("//" + raw).hostname if raw else None
+    except ValueError:
+        hostname = None
+    effective_host = hostname or "127.0.0.1"
+    if ":" in effective_host and not effective_host.startswith("["):
+        effective_host = f"[{effective_host}]"
+    return f"http://{effective_host}:{host_port}/"
+
+
+def build_browser_surface_url(request: Any, config: RouterConfig) -> str:
+    """Derive the published browser-surface URL for a Dashboard/Studio link."""
+    host_header = str(getattr(request, "host", "") or "127.0.0.1")
+    return browser_surface_url(host_header, config.browser_host_port)
+
+
+async def navigate_remote_browser(
+    session: ClientSession,
+    config: RouterConfig,
+    url: str,
+    *,
+    logger: logging.Logger | None = None,
+) -> bool:
+    """Ask the in-container Chromium to open *url* via its loopback CDP port.
+
+    Only server-resolved native app URLs are passed here, never client input.
+    Returns ``True`` when a new CDP target was accepted, ``False`` on any
+    unavailable/disabled backend failure so callers can still open the surface.
+    """
+    log = logger or LOGGER
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        return False
+    if session is None:
+        return False
+    cdp_url = (
+        f"http://127.0.0.1:{config.browser_cdp_port}/json/new?"
+        f"{quote(url, safe='')}"
+    )
+    try:
+        async with session.put(
+            cdp_url, timeout=ClientTimeout(total=5, connect=2)
+        ) as response:
+            if 200 <= response.status < 300:
+                # Drain the small JSON target document to release the socket.
+                await response.read()
+                return True
+            log.debug("CDP navigation returned HTTP %s", response.status)
+    except asyncio.CancelledError:
+        raise
+    except Exception as error:  # noqa: BLE001 - optional enhancement
+        log.debug("CDP navigation to %s failed: %s", url, error)
+    return False
 
 
 def _split_backend(backend: str) -> tuple[str, str, str]:

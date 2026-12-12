@@ -236,9 +236,15 @@ services:
       # stack ports are never bound, so nothing is reserved beyond the router
       # surface listener itself.
       - HOLYCLAUDER_BROWSER_ENABLED=${HOLYCLAUDER_BROWSER_ENABLED:-1}
+      # Host-side port the authenticated surface is published on. The router
+      # derives Dashboard/Studio links from the request host plus this port.
+      - HOLYCLAUDER_BROWSER_PORT=${HOLYCLAUDER_BROWSER_PORT:-27683}
       # Container-side terminal-router listener mapped to the loopback host
       # port above.
       - HOLYCLAUDER_BROWSER_CONTAINER_PORT=${HOLYCLAUDER_BROWSER_CONTAINER_PORT:-7684}
+      # Loopback-only app-picker port used as Chromium's start page. Never
+      # published; only the in-container browser can reach it.
+      - HOLYCLAUDER_BROWSER_PICKER_PORT=${HOLYCLAUDER_BROWSER_PICKER_PORT:-7685}
       # Loopback-only noVNC/websockify and x11vnc ports. Never publish these.
       - HOLYCLAUDER_BROWSER_NOVNC_PORT=${HOLYCLAUDER_BROWSER_NOVNC_PORT:-6080}
       - HOLYCLAUDER_BROWSER_VNC_PORT=${HOLYCLAUDER_BROWSER_VNC_PORT:-5900}

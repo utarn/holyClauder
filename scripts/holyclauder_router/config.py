@@ -22,6 +22,13 @@ DEFAULT_UPLOAD_TTL_DAYS = 7
 DEFAULT_BROWSER_ENABLED = True
 DEFAULT_BROWSER_LISTEN_HOST = "0.0.0.0"
 DEFAULT_BROWSER_CONTAINER_PORT = 7684
+# Host-side port Compose publishes the authenticated browser surface on. The
+# router derives Dashboard/Studio links from the current request host plus this
+# port; it is never bound inside the container.
+DEFAULT_BROWSER_HOST_PORT = 27683
+# Loopback-only in-container port for the Chromium start-page app picker. It is
+# never published; only Chromium inside the container can reach it.
+DEFAULT_BROWSER_PICKER_PORT = 7685
 DEFAULT_BROWSER_NOVNC_PORT = 6080
 DEFAULT_BROWSER_VNC_PORT = 5900
 DEFAULT_BROWSER_CDP_PORT = 9222
@@ -134,6 +141,8 @@ class RouterConfig:
     browser_backend: str = f"http://127.0.0.1:{DEFAULT_BROWSER_NOVNC_PORT}"
     browser_listen_host: str = DEFAULT_BROWSER_LISTEN_HOST
     browser_listen_port: int = DEFAULT_BROWSER_CONTAINER_PORT
+    browser_host_port: int = DEFAULT_BROWSER_HOST_PORT
+    browser_picker_port: int = DEFAULT_BROWSER_PICKER_PORT
     browser_novnc_port: int = DEFAULT_BROWSER_NOVNC_PORT
     browser_vnc_port: int = DEFAULT_BROWSER_VNC_PORT
     browser_cdp_port: int = DEFAULT_BROWSER_CDP_PORT
@@ -155,6 +164,7 @@ class RouterConfig:
         """
         ports = {
             self.browser_listen_port,
+            self.browser_picker_port,
             self.browser_novnc_port,
             self.browser_vnc_port,
             self.browser_cdp_port,
@@ -218,6 +228,14 @@ class RouterConfig:
             browser_listen_port=parse_port(
                 source.get("HOLYCLAUDER_BROWSER_CONTAINER_PORT"),
                 DEFAULT_BROWSER_CONTAINER_PORT,
+            ),
+            browser_host_port=parse_port(
+                source.get("HOLYCLAUDER_BROWSER_PORT"),
+                DEFAULT_BROWSER_HOST_PORT,
+            ),
+            browser_picker_port=parse_port(
+                source.get("HOLYCLAUDER_BROWSER_PICKER_PORT"),
+                DEFAULT_BROWSER_PICKER_PORT,
             ),
             browser_novnc_port=novnc_port,
             browser_vnc_port=parse_port(

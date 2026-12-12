@@ -135,6 +135,28 @@ class TestStudioRenderingAndRouting(unittest.TestCase):
         self.assertIn('id="hc-studio-empty-refresh"', html)
         self.assertIn('href="/"', html)
 
+    def test_studio_remote_browser_action_and_disabled_state(self) -> None:
+        surface = "http://myhost.example:27683/"
+        html = render_studio_html(browser_url=surface)
+        self.assertIn('id="hc-studio-open-browser"', html)
+        self.assertIn('data-hc-action="open-browser"', html)
+        self.assertIn(f'href="{surface}"', html)
+        self.assertIn('target="_blank"', html)
+        self.assertIn('rel="noopener noreferrer"', html)
+        self.assertIn('data-i18n="studio.openBrowser"', html)
+        self.assertIn(UI_STRINGS["en"]["studio.openBrowser"], html)
+        for lang in ("en", "th", "zh"):
+            localized = render_studio_html(lang=lang, browser_url=surface)
+            self.assertIn(UI_STRINGS[lang]["studio.openBrowser"], localized)
+
+        disabled = render_studio_html(
+            browser_url=surface, browser_enabled=False
+        )
+        self.assertIn('data-hc-browser-state="disabled"', disabled)
+        self.assertIn('data-i18n="browser.disabled"', disabled)
+        self.assertNotIn('data-hc-action="open-browser"', disabled)
+        self.assertNotIn(f'href="{surface}"', disabled)
+
     def test_studio_i18n_keys_complete_in_en_th_and_zh(self) -> None:
         html = render_studio_html()
         used_keys = _extract_i18n_keys(html)

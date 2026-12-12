@@ -49,6 +49,7 @@ DevTools endpoint bind `127.0.0.1` inside the container and are never published.
 | `HOLYCLAUDER_BROWSER_ENABLED` | `1` | Enables the in-container Chromium/noVNC stack. `0` starts no Xvfb, Chromium, x11vnc, or websockify; the browser surface returns a clear 503 explaining how to enable it. |
 | `HOLYCLAUDER_BROWSER_PORT` | `27683` | Loopback host port for the authenticated **browser surface**. Open `http://127.0.0.1:27683/` and use the same `TTYD_PASSWORD` Basic auth. |
 | `HOLYCLAUDER_BROWSER_CONTAINER_PORT` | `7684` | Container-side terminal-router listener mapped from `HOLYCLAUDER_BROWSER_PORT`. |
+| `HOLYCLAUDER_BROWSER_PICKER_PORT` | `7685` | Loopback-only in-container port for Chromium's start-page **app picker**. It lists running apps at their native origins (in-container `localhost`, sibling service DNS/bridge address, or `host.docker.internal` for host apps) and includes an address bar for arbitrary URLs. Never published; only the in-container browser reaches it. |
 | `HOLYCLAUDER_BROWSER_PROFILE_DIR` | `./data/browser` | Host bind mount for the persistent Chromium profile (cookies, local storage, history). Keep it private (`0700`); the image bakes no profile state. |
 | `HOLYCLAUDER_BROWSER_RESOLUTION` | `1440x900x24` | Fixed initial Xvfb screen geometry. |
 | `HOLYCLAUDER_BROWSER_DISPLAY` | `:99` | X11 display used by Xvfb, openbox, Chromium, and x11vnc. |

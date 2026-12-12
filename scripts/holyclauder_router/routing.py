@@ -74,6 +74,11 @@ def is_apps_api_path(raw_path: str) -> bool:
     return raw_path.partition("?")[0] == "/api/apps"
 
 
+def is_browser_open_api_path(raw_path: str) -> bool:
+    """Return True when *raw_path* targets ``/api/browser/open``."""
+    return raw_path.partition("?")[0] == "/api/browser/open"
+
+
 def is_upload_path(raw_path: str) -> bool:
     """Return True when *raw_path* targets a router-owned terminal upload endpoint."""
     return raw_path.partition("?")[0] in UPLOAD_PATHS

@@ -36,6 +36,9 @@ DOWNLOAD_DIR="${HOLYCLAUDER_BROWSER_DOWNLOAD_DIR:-/workspace/.downloads}"
 VNC_PORT="${HOLYCLAUDER_BROWSER_VNC_PORT:-5900}"
 NOVNC_PORT="${HOLYCLAUDER_BROWSER_NOVNC_PORT:-6080}"
 CDP_PORT="${HOLYCLAUDER_BROWSER_CDP_PORT:-9222}"
+# Loopback-only start-page app picker served by the terminal router. It is never
+# published; Chromium (same network namespace) opens it as its home page.
+PICKER_PORT="${HOLYCLAUDER_BROWSER_PICKER_PORT:-7685}"
 CHROMIUM_BIN="${HOLYCLAUDER_CHROMIUM_BINARY:-/usr/lib/chromium/chromium}"
 
 case "$DISPLAY_NUM" in
@@ -49,7 +52,7 @@ DISPLAY_INDEX="${DISPLAY_NUM#:}"
 DISPLAY_INDEX="${DISPLAY_INDEX%%.*}"
 DISPLAY_SOCKET="/tmp/.X11-unix/X${DISPLAY_INDEX}"
 
-for port in "$VNC_PORT" "$NOVNC_PORT" "$CDP_PORT"; do
+for port in "$VNC_PORT" "$NOVNC_PORT" "$CDP_PORT" "$PICKER_PORT"; do
     case "$port" in
         ''|*[!0-9]*)
             log "invalid browser port '${port}'"
@@ -222,6 +225,18 @@ for _ in $(seq 1 50); do
     sleep 0.1
 done
 
+# The terminal router's loopback-only app picker is Chromium's start page. Wait
+# briefly so the first paint is the picker instead of a connection error; if the
+# router is still starting, Chromium keeps this URL and the user can reload.
+for _ in $(seq 1 100); do
+    if (exec 3<>"/dev/tcp/127.0.0.1/${PICKER_PORT}") 2>/dev/null; then
+        exec 3>&-
+        break
+    fi
+    sleep 0.1
+done
+PICKER_URL="http://127.0.0.1:${PICKER_PORT}/"
+
 # shellcheck disable=SC2086  # CHROMIUM_FLAGS is intentionally word-split
 "$CHROMIUM_BIN" ${CHROMIUM_FLAGS:-} \
     --no-sandbox --disable-gpu --disable-dev-shm-usage \
@@ -232,9 +247,9 @@ done
     --disable-sync --disable-background-networking \
     --disable-component-update --disable-default-apps \
     --password-store=basic --use-mock-keychain \
-    --new-window about:blank &
+    --new-window "$PICKER_URL" &
 pids+=("$!")
-log "Chromium started (profile=${PROFILE_DIR}, CDP=127.0.0.1:${CDP_PORT})"
+log "Chromium started (profile=${PROFILE_DIR}, CDP=127.0.0.1:${CDP_PORT}, start=${PICKER_URL})"
 
 # Belt-and-suspenders for the seeded Preferences: ask Chromium over CDP to save
 # downloads into the workspace path too. Some Chromium versions can reset

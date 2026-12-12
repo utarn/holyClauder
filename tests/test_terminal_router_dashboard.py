@@ -96,6 +96,33 @@ class TestDashboardAndChromeRendering(unittest.TestCase):
         self.assertIn('id="hc-projects-slot"', html)
         self.assertIn('data-hc-slot="workspace-projects"', html)
 
+    def test_dashboard_remote_browser_action_opens_surface_and_disables_cleanly(
+        self,
+    ) -> None:
+        surface = "http://myhost.example:27683/"
+        html = render_dashboard_html(browser_url=surface)
+        self.assertIn('id="hc-open-browser"', html)
+        self.assertIn('data-hc-action="open-browser"', html)
+        self.assertIn(f'href="{surface}"', html)
+        self.assertIn('target="_blank"', html)
+        self.assertIn('rel="noopener noreferrer"', html)
+        self.assertIn('data-i18n="browser.open"', html)
+        self.assertIn(UI_STRINGS["en"]["browser.open"], html)
+        self.assertIn("apps.browser", html)
+
+        for lang in ("en", "th", "zh"):
+            localized = render_dashboard_html(lang=lang, browser_url=surface)
+            self.assertIn(UI_STRINGS[lang]["browser.open"], localized)
+
+        disabled = render_dashboard_html(
+            browser_url=surface, browser_enabled=False
+        )
+        self.assertIn('data-hc-browser-state="disabled"', disabled)
+        self.assertIn('data-i18n="browser.disabled"', disabled)
+        self.assertIn(UI_STRINGS["en"]["browser.disabled"], disabled)
+        self.assertNotIn('data-hc-action="open-browser"', disabled)
+        self.assertNotIn(f'href="{surface}"', disabled)
+
     def test_mission_control_strip_contains_all_six_routes_and_database_new_tab(
         self,
     ) -> None:

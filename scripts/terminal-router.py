@@ -27,6 +27,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import signal
@@ -41,7 +42,12 @@ from aiohttp import ClientSession, ClientTimeout, web
 from multidict import CIMultiDict
 
 from holyclauder_router.apps import AppsService
-from holyclauder_router.browser import create_browser_app
+from holyclauder_router.browser import (
+    build_browser_surface_url,
+    create_browser_app,
+    navigate_remote_browser,
+)
+from holyclauder_router.browser_picker import create_browser_picker_app
 from holyclauder_router.config import (
     PGADMIN_PREFIX,
     WWW_AUTHENTICATE,
@@ -82,6 +88,7 @@ from holyclauder_router.projects import (
 )
 from holyclauder_router.routing import (
     is_apps_api_path,
+    is_browser_open_api_path,
     is_checkpoints_api_path,
     is_dashboard_path,
     is_files_api_path,
@@ -96,8 +103,10 @@ from holyclauder_router.routing import (
     upload_target_for_path,
 )
 from holyclauder_router.security import (
+    CsrfError,
     expected_basic_credentials,
     is_request_authenticated,
+    validate_mutating_request,
 )
 from holyclauder_router.status import StatusService
 from holyclauder_router.uploads import (
@@ -227,6 +236,19 @@ async def proxy_websocket(
     )
 
 
+def _get_apps_service(app: object) -> AppsService:
+    service = app.get("apps_service") if hasattr(app, "get") else None
+    if service is not None:
+        return service
+    cfg = app.get("config") if hasattr(app, "get") else None
+    effective_cfg = cfg if cfg is not None else CONFIG
+    return AppsService(
+        workspace_root=effective_cfg.workspace_root,
+        router_port=effective_cfg.listen_port,
+        reserved_ports=effective_cfg.reserved_app_ports,
+    )
+
+
 def _get_preview_service(app: object) -> PreviewService:
     service = app.get("preview_service") if hasattr(app, "get") else None
     if service is not None:
@@ -328,6 +350,76 @@ async def handle(request: web.Request) -> web.StreamResponse:
             status=405,
             headers={"Allow": "GET, HEAD"},
             text="Method Not Allowed\n",
+        )
+
+    if is_browser_open_api_path(request.raw_path):
+        method = request.method.upper()
+        if method != "POST":
+            return web.Response(
+                status=405,
+                headers={"Allow": "POST"},
+                text="Method Not Allowed\n",
+            )
+        cfg = app.get("config") if hasattr(app, "get") else None
+        effective_cfg = cfg if cfg is not None else CONFIG
+        try:
+            validate_mutating_request(request)
+        except CsrfError as error:
+            return web.json_response(
+                {"ok": False, "error": "csrf", "detail": str(error)},
+                status=403,
+                headers={"Cache-Control": "no-store"},
+            )
+        if not effective_cfg.browser_enabled:
+            return web.json_response(
+                {"ok": False, "error": "disabled"},
+                status=503,
+                headers={"Cache-Control": "no-store"},
+            )
+        try:
+            payload = await request.json()
+        except (ValueError, json.JSONDecodeError):
+            return web.json_response(
+                {"ok": False, "error": "invalid_json"},
+                status=400,
+                headers={"Cache-Control": "no-store"},
+            )
+        raw_port = payload.get("port") if isinstance(payload, dict) else None
+        try:
+            port = int(raw_port)
+        except (TypeError, ValueError):
+            port = 0
+        if not (1 <= port <= 65535):
+            return web.json_response(
+                {"ok": False, "error": "invalid_port"},
+                status=400,
+                headers={"Cache-Control": "no-store"},
+            )
+        target = await _get_apps_service(app).find_app_by_port(port)
+        if target is None:
+            return web.json_response(
+                {"ok": False, "error": "not_found", "port": port},
+                status=404,
+                headers={"Cache-Control": "no-store"},
+            )
+        public_target = target.to_public_dict()
+        session = app.get("session") if hasattr(app, "get") else None
+        navigated = await navigate_remote_browser(
+            session,
+            effective_cfg,
+            str(public_target.get("browser_url") or ""),
+            logger=LOGGER,
+        )
+        return web.json_response(
+            {
+                "ok": True,
+                "port": port,
+                "browser_url": build_browser_surface_url(request, effective_cfg),
+                "app_url": public_target.get("browser_url"),
+                "browser_source": public_target.get("browser_source"),
+                "navigated": navigated,
+            },
+            headers={"Cache-Control": "no-store"},
         )
 
     if is_upload_path(request.raw_path):
@@ -441,7 +533,11 @@ async def handle(request: web.Request) -> web.StreamResponse:
             return web.Response(
                 status=200,
                 text=render_studio_html(
-                    reserved_ports=_reserved_ports_for(effective_cfg)
+                    reserved_ports=_reserved_ports_for(effective_cfg),
+                    browser_url=build_browser_surface_url(
+                        request, effective_cfg
+                    ),
+                    browser_enabled=effective_cfg.browser_enabled,
                 ),
                 content_type="text/html",
                 charset="utf-8",
@@ -497,7 +593,11 @@ async def handle(request: web.Request) -> web.StreamResponse:
             return web.Response(
                 status=200,
                 text=render_dashboard_html(
-                    reserved_ports=_reserved_ports_for(effective_cfg)
+                    reserved_ports=_reserved_ports_for(effective_cfg),
+                    browser_url=build_browser_surface_url(
+                        request, effective_cfg
+                    ),
+                    browser_enabled=effective_cfg.browser_enabled,
                 ),
                 content_type="text/html",
                 charset="utf-8",
@@ -642,9 +742,61 @@ async def start_browser_surface(
     return runner
 
 
+async def start_browser_picker(
+    config: RouterConfig,
+    apps_service: AppsService,
+    *,
+    host: str = "127.0.0.1",
+    app_factory: Callable[..., web.Application] = create_browser_picker_app,
+    runner_factory: Callable[..., Any] | None = None,
+    site_factory: Callable[..., Any] | None = None,
+) -> Optional[web.AppRunner]:
+    """Start the loopback-only Chromium start-page picker.
+
+    The listener binds container loopback only and is never published. A bind
+    failure is contained like the browser surface: the router keeps serving and
+    Chromium simply falls back to its normal start page.
+    """
+    if runner_factory is None:
+        runner_factory = web.AppRunner
+    if site_factory is None:
+        site_factory = web.TCPSite
+    runner: Optional[web.AppRunner] = None
+    try:
+        runner = runner_factory(
+            app_factory(
+                apps_service, browser_enabled=config.browser_enabled
+            ),
+            access_log=None,
+        )
+        await runner.setup()
+        await site_factory(runner, host, config.browser_picker_port).start()
+    except (OSError, RuntimeError) as error:
+        LOGGER.warning(
+            "browser picker unavailable on %s:%s (%s); continuing without it",
+            host,
+            config.browser_picker_port,
+            error,
+        )
+        if runner is not None:
+            try:
+                await runner.cleanup()
+            except (OSError, RuntimeError):
+                LOGGER.debug("browser picker cleanup failed", exc_info=True)
+        return None
+    LOGGER.info(
+        "browser picker listening on %s:%s (enabled=%s)",
+        host,
+        config.browser_picker_port,
+        config.browser_enabled,
+    )
+    return runner
+
+
 async def serve() -> None:
-    """Run the authenticated terminal router and the browser surface."""
-    runner = web.AppRunner(create_app(), access_log=None)
+    """Run the authenticated terminal router, picker, and browser surface."""
+    router_app = create_app()
+    runner = web.AppRunner(router_app, access_log=None)
     await runner.setup()
     await web.TCPSite(runner, LISTEN_HOST, LISTEN_PORT).start()
     LOGGER.info(
@@ -662,6 +814,7 @@ async def serve() -> None:
     # noVNC, or CDP ports itself. A bind failure here must not take the whole
     # router down, so it is caught and reported as a warning.
     browser_runner: Optional[web.AppRunner] = None
+    picker_runner: Optional[web.AppRunner] = None
 
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -674,6 +827,9 @@ async def serve() -> None:
             LOGGER.debug("signal handler for %s is unavailable", sig)
 
     try:
+        picker_runner = await start_browser_picker(
+            CONFIG, router_app["apps_service"]
+        )
         browser_runner = await start_browser_surface(CONFIG)
         await stop_event.wait()
     finally:
@@ -682,6 +838,8 @@ async def serve() -> None:
                 loop.remove_signal_handler(sig)
             except (NotImplementedError, RuntimeError):
                 pass
+        if picker_runner is not None:
+            await picker_runner.cleanup()
         if browser_runner is not None:
             await browser_runner.cleanup()
         await runner.cleanup()

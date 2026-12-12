@@ -10,6 +10,7 @@ from .chrome import (
     render_mission_control_bar,
     render_theme_bootstrap_script,
 )
+from .config import DEFAULT_BROWSER_HOST_PORT
 from .i18n import DEFAULT_LANG, translate
 from .preview import PREVIEW_RESERVED_PORTS
 
@@ -59,6 +60,7 @@ def _dashboard_css() -> str:
         ".hc-btn.primary:hover{background:var(--accent)}"
         ".hc-btn.warn{border-color:var(--warn-soft-border);background:var(--warn-soft-bg);color:var(--warn-soft-text)}"
         ".hc-btn.warn:hover{border-color:var(--warn);background:var(--warn-soft-bg)}"
+        ".hc-btn.is-disabled{opacity:.48;cursor:not-allowed;pointer-events:none}"
         ".hc-btn.sm{padding:5px 10px;font-size:12px}"
         ".hc-btn.xs{padding:4px 8px;font-size:11.5px;border-radius:6px}"
         ".hc-muted{color:var(--muted)}"
@@ -142,13 +144,61 @@ def _dashboard_css() -> str:
     )
 
 
-def _dashboard_script(reserved_ports: frozenset[int] | None = None) -> str:
+def _default_browser_surface_url() -> str:
+    return f"http://127.0.0.1:{DEFAULT_BROWSER_HOST_PORT}/"
+
+
+def _browser_action_html(
+    tr: object,
+    browser_url: str,
+    browser_enabled: bool,
+    *,
+    element_id: str,
+    css_class: str = "hc-btn sm",
+) -> str:
+    """Render one localized remote-browser action or its disabled state."""
+    if browser_enabled:
+        return (
+            f'<a class="{css_class}" id="{escape(element_id, quote=True)}" '
+            'data-hc-action="open-browser" '
+            f'href="{escape(browser_url, quote=True)}" '
+            'target="_blank" rel="noopener noreferrer" '
+            f'title="{escape(tr("browser.openTitle"), quote=True)}" '
+            'data-i18n-title="browser.openTitle">'
+            '<span aria-hidden="true">🌐</span> '
+            f'<span data-i18n="browser.open">{escape(tr("browser.open"))}</span> '
+            '<span aria-hidden="true">↗</span></a>'
+        )
+    return (
+        f'<span class="{css_class} is-disabled" '
+        f'id="{escape(element_id, quote=True)}" '
+        'data-hc-browser-state="disabled" aria-disabled="true" '
+        f'title="{escape(tr("browser.disabledTitle"), quote=True)}" '
+        'data-i18n-title="browser.disabledTitle">'
+        '<span aria-hidden="true">🌐</span> '
+        f'<span data-i18n="browser.disabled">{escape(tr("browser.disabled"))}</span>'
+        "</span>"
+    )
+
+
+def _dashboard_script(
+    reserved_ports: frozenset[int] | None = None,
+    *,
+    browser_enabled: bool = True,
+    browser_url: str | None = None,
+) -> str:
     effective_reserved = (
         PREVIEW_RESERVED_PORTS
         if reserved_ports is None
         else frozenset(reserved_ports)
     )
     reserved_literal = json.dumps(sorted(effective_reserved))
+    browser_enabled_literal = json.dumps(bool(browser_enabled))
+    # The surface URL embeds the request Host; escape `<` so a hostile Host
+    # header cannot close the script element.
+    browser_url_literal = json.dumps(
+        browser_url or _default_browser_surface_url()
+    ).replace("<", "\\u003c")
     return (
         "<script>\n"
         "(function () {\n"
@@ -1279,6 +1329,8 @@ def _dashboard_script(reserved_ports: frozenset[int] | None = None) -> str:
         "  var appsLoading = false;\n"
         "  var appsReqSeq = 0;\n"
         f"  var RESERVED_PORTS = {reserved_literal};\n"
+        f"  var BROWSER_ENABLED = {browser_enabled_literal};\n"
+        f"  var BROWSER_SURFACE_URL = {browser_url_literal};\n"
         "  function t(key) {\n"
         '    if (window.HolyClauderI18n && typeof window.HolyClauderI18n.t === "function") {\n'
         "      return window.HolyClauderI18n.t(key);\n"
@@ -1314,6 +1366,18 @@ def _dashboard_script(reserved_ports: frozenset[int] | None = None) -> str:
         "      return app.direct_url;\n"
         "    }\n"
         '    return "http://127.0.0.1:" + port;\n'
+        "  }\n"
+        "  function requestRemoteBrowser(port) {\n"
+        '    if (!BROWSER_ENABLED || typeof window.fetch !== "function") return;\n'
+        "    try {\n"
+        '      window.fetch("/api/browser/open", {\n'
+        '        method: "POST",\n'
+        '        credentials: "same-origin",\n'
+        '        cache: "no-store",\n'
+        '        headers: { "Content-Type": "application/json", "X-Requested-With": "holyclauder" },\n'
+        "        body: JSON.stringify({ port: port })\n"
+        '      }).catch(function () {});\n'
+        "    } catch (e) {}\n"
         "  }\n"
         "  function renderAppsHeader() {\n"
         "    if (appsRefresh) {\n"
@@ -1520,6 +1584,28 @@ def _dashboard_script(reserved_ports: frozenset[int] | None = None) -> str:
         "      directBtn.appendChild(directExt);\n"
         "      actions.appendChild(directBtn);\n"
         "\n"
+        "      if (BROWSER_ENABLED) {\n"
+        '        var browserBtn = document.createElement("a");\n'
+        '        browserBtn.className = "hc-btn xs";\n'
+        '        browserBtn.setAttribute("href", BROWSER_SURFACE_URL);\n'
+        '        browserBtn.setAttribute("target", "_blank");\n'
+        '        browserBtn.setAttribute("rel", "noopener noreferrer");\n'
+        '        browserBtn.setAttribute("data-hc-action", "open-app-browser");\n'
+        '        browserBtn.setAttribute("title", t("apps.browserTitle"));\n'
+        '        var browserIc = document.createElement("span");\n'
+        '        browserIc.setAttribute("aria-hidden", "true");\n'
+        '        browserIc.textContent = "🌐 ";\n'
+        '        var browserLbl = document.createElement("span");\n'
+        '        browserLbl.setAttribute("data-i18n", "apps.browser");\n'
+        '        browserLbl.textContent = t("apps.browser");\n'
+        "        browserBtn.appendChild(browserIc);\n"
+        "        browserBtn.appendChild(browserLbl);\n"
+        "        browserBtn.addEventListener(\"click\", function () {\n"
+        "          requestRemoteBrowser(port);\n"
+        "        });\n"
+        "        actions.appendChild(browserBtn);\n"
+        "      }\n"
+        "\n"
         "      card.appendChild(actions);\n"
         "      listWrap.appendChild(card);\n"
         "    }\n"
@@ -1589,14 +1675,32 @@ def render_dashboard_html(
     lang: str = DEFAULT_LANG,
     *,
     reserved_ports: frozenset[int] | None = None,
+    browser_url: str | None = None,
+    browser_enabled: bool = True,
 ) -> str:
     """Render the responsive Variant A Dashboard HTML document.
 
     ``reserved_ports`` lets the router pass the configured browser-stack and
     listener ports so the Running Apps panel never renders a card (or count)
-    for HolyClauder's own plumbing.
+    for HolyClauder's own plumbing. ``browser_url`` is derived by the router
+    from the current request host and the published browser port; when it is
+    omitted a loopback-host default is used for standalone renders.
     """
-    t = lambda key: escape(translate(key, lang))
+    tr = lambda key: translate(key, lang)
+    t = lambda key: escape(tr(key))
+    effective_browser_url = browser_url or _default_browser_surface_url()
+    hero_browser_action = _browser_action_html(
+        tr,
+        effective_browser_url,
+        browser_enabled,
+        element_id="hc-open-browser",
+    )
+    apps_browser_action = _browser_action_html(
+        tr,
+        effective_browser_url,
+        browser_enabled,
+        element_id="hc-apps-open-browser",
+    )
     bar = render_mission_control_bar(active_tab="home", include_terminal_controls=False, lang=lang)
     css = mission_control_css(terminal_mode=False) + _dashboard_css()
 
@@ -1658,6 +1762,7 @@ def render_dashboard_html(
         '      <div class="hc-hero-secondary">\n'
         f'        <a class="hc-btn sm" href="/files"><span aria-hidden="true">📁</span> <span data-i18n="hero.openFiles">{t("hero.openFiles")}</span></a>\n'
         f'        <a class="hc-btn sm" href="/shell"><span aria-hidden="true">$_</span> <span data-i18n="hero.openShell">{t("hero.openShell")}</span></a>\n'
+        f'        {hero_browser_action}\n'
         f'        <a class="hc-btn sm" href="/database" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">🗄</span> <span data-i18n="hero.openDatabase">{t("hero.openDatabase")}</span> <span aria-hidden="true">↗</span></a>\n'
         "      </div>\n"
         "    </div>\n"
@@ -1668,6 +1773,7 @@ def render_dashboard_html(
         f'        <h2 id="hc-apps-heading" class="hc-card-title"><span aria-hidden="true">🚀</span> <span data-i18n="apps.title">{t("apps.title")}</span></h2>\n'
         '        <div class="hc-card-head-right">\n'
         f'          <span class="hc-badge" id="hc-apps-count" data-hc-slot="apps-count" data-i18n="apps.badgeReady">{t("apps.badgeReady")}</span>\n'
+        f'          {apps_browser_action}\n'
         f'          <button type="button" class="hc-btn sm" id="hc-apps-refresh" data-hc-action="refresh-apps" data-i18n="apps.refresh">{t("apps.refresh")}</button>\n'
         "        </div>\n"
         "      </div>\n"
@@ -1703,7 +1809,7 @@ def render_dashboard_html(
         "  </div>\n"
         "</main>\n"
         f"{render_i18n_script()}\n"
-        f"{_dashboard_script(reserved_ports)}\n"
+        f"{_dashboard_script(reserved_ports, browser_enabled=browser_enabled, browser_url=effective_browser_url)}\n"
         "</body>\n"
         "</html>\n"
     )

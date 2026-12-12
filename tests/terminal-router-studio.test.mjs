@@ -24,12 +24,17 @@ const SAMPLE_APPS = [
   },
 ];
 
-function getStudioHtml() {
+function getStudioHtml(options = {}) {
+  const kwargs = [];
+  if (options.browserEnabled === false) kwargs.push('browser_enabled=False');
+  if (options.browserUrl) {
+    kwargs.push(`browser_url=${JSON.stringify(options.browserUrl)}`);
+  }
   const code = [
     'import json, sys',
     'sys.path.insert(0, "scripts")',
     'from holyclauder_router.studio import render_studio_html',
-    'json.dump({"html": render_studio_html()}, sys.stdout)',
+    `json.dump({"html": render_studio_html(${kwargs.join(', ')})}, sys.stdout)`,
   ].join('\n');
   const res = spawnSync('python3', ['-I', '-c', code], { cwd: repoRoot, encoding: 'utf8' });
   assert.equal(res.status, 0, res.stderr);
@@ -328,7 +333,7 @@ function buildStudioWindow(doc, storage, opts, historyCalls, fetchUrls) {
 }
 
 function mountStudio(opts = {}) {
-  const html = getStudioHtml();
+  const html = opts.html || getStudioHtml(opts);
   const doc = parseStudioDom(html);
   const storage = createMemoryStorage(opts.storage || {});
   const historyCalls = [];
@@ -383,6 +388,56 @@ test('every script block on /studio parses as valid JavaScript', () => {
   for (const body of scripts) {
     assert.doesNotThrow(() => new Function(body));
   }
+});
+
+test('Studio remote-browser action opens the surface and navigates the active app via CDP', async () => {
+  const surface = 'http://myhost.example:27683/';
+  const calls = [];
+  const env = mountStudio({
+    browserUrl: surface,
+    fetchImpl: (url, init = {}) => {
+      calls.push({ url, init });
+      if (url.startsWith('/api/apps')) {
+        return jsonResponse({ ok: true, apps: SAMPLE_APPS });
+      }
+      if (url === '/api/browser/open') {
+        return jsonResponse({ ok: true, navigated: true });
+      }
+      return jsonResponse({ ok: false }, 404);
+    },
+  });
+  await flushMicrotasks();
+
+  const link = env.doc.getElementById('hc-studio-open-browser');
+  assert.ok(link, 'remote-browser action should render');
+  assert.equal(link.getAttribute('href'), surface);
+  assert.equal(link.getAttribute('target'), '_blank');
+  assert.equal(link.getAttribute('rel'), 'noopener noreferrer');
+
+  link.dispatch('click');
+  await flushMicrotasks();
+  const open = calls.find((call) => call.url === '/api/browser/open');
+  assert.ok(open, 'click should POST /api/browser/open');
+  assert.equal(open.init.method, 'POST');
+  assert.equal(open.init.headers['X-Requested-With'], 'holyclauder');
+  assert.equal(open.init.headers['Content-Type'], 'application/json');
+  assert.deepEqual(JSON.parse(open.init.body), { port: 5173 });
+
+  // Disabled mode renders a clear span state, not a dead link.
+  const disabled = mountStudio({
+    browserEnabled: false,
+    fetchImpl: (url) => {
+      if (url.startsWith('/api/apps')) {
+        return jsonResponse({ ok: true, apps: SAMPLE_APPS });
+      }
+      return jsonResponse({ ok: false }, 404);
+    },
+  });
+  await flushMicrotasks();
+  const disabledAction = disabled.doc.getElementById('hc-studio-open-browser');
+  assert.equal(disabledAction.tagName, 'SPAN');
+  assert.equal(disabledAction.getAttribute('data-hc-browser-state'), 'disabled');
+  assert.equal(disabled.doc.querySelector('[data-hc-action="open-browser"]'), null);
 });
 
 test('loads /api/apps, populates selector safely, updates preview/direct links and URL', async () => {
