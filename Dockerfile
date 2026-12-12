@@ -389,15 +389,32 @@ RUN set -eux; \
 # Assert the developer tooling is visible to the non-root dev user in both
 # non-login (s6/`docker exec`) and login (ttyd `bash -l`) environments.
 RUN set -eux; \
-    runuser -u dev -- env HOME=/home/dev bash -ec 'for cmd in docker gh glab bdata brightdata rg fd bat fzf tmux psql redis-cli sqlite3 mysql node npm pnpm playwright chromium ssh sshd scp sftp htop btop iotop sar ncdu lsof strace iftop nethogs pstree lspci lsusb sensors smartctl nvme netstat ip ss ping dig nslookup mtr tcpdump perf pdftotext pdfinfo pdfimages pdfsig qpdf mutool gpg openssl catdoc xls2csv catppt docx2txt xlsx2csv odt2txt; do command -v "$cmd" >/dev/null; done'; \
-    runuser -u dev -- env HOME=/home/dev bash -lec 'for cmd in docker gh glab bdata brightdata rg fd bat fzf tmux psql redis-cli sqlite3 mysql node npm pnpm playwright chromium ssh sshd scp sftp htop btop iotop sar ncdu lsof strace iftop nethogs pstree lspci lsusb sensors smartctl nvme netstat ip ss ping dig nslookup mtr tcpdump perf pdftotext pdfinfo pdfimages pdfsig qpdf mutool gpg openssl catdoc xls2csv catppt docx2txt xlsx2csv odt2txt; do command -v "$cmd" >/dev/null; done'; \
-    runuser -u dev -- env HOME=/home/dev bash -lec 'docker --version; docker compose version; docker buildx version; gh --version; glab --version; bdata --version; brightdata --version; rg --version; fd --version; bat --version; fzf --version; tmux -V; psql --version; redis-cli --version; sqlite3 --version; mysql --version; node --version; npm --version; pnpm --version; playwright --version; chromium --version; ssh -V 2>&1; sshd -V 2>&1'
+    runuser -u dev -- env HOME=/home/dev bash -ec 'for cmd in docker gh glab bdata brightdata rg fd bat fzf tmux psql redis-cli sqlite3 mysql node npm pnpm playwright chromium ssh sshd scp sftp htop btop iotop sar ncdu lsof strace iftop nethogs pstree lspci lsusb sensors smartctl nvme netstat ip ss ping dig nslookup mtr tcpdump perf Xvfb x11vnc websockify openbox xdotool pdftotext pdfinfo pdfimages pdfsig qpdf mutool gpg openssl catdoc xls2csv catppt docx2txt xlsx2csv odt2txt; do command -v "$cmd" >/dev/null; done'; \
+    runuser -u dev -- env HOME=/home/dev bash -lec 'for cmd in docker gh glab bdata brightdata rg fd bat fzf tmux psql redis-cli sqlite3 mysql node npm pnpm playwright chromium ssh sshd scp sftp htop btop iotop sar ncdu lsof strace iftop nethogs pstree lspci lsusb sensors smartctl nvme netstat ip ss ping dig nslookup mtr tcpdump perf Xvfb x11vnc websockify openbox xdotool pdftotext pdfinfo pdfimages pdfsig qpdf mutool gpg openssl catdoc xls2csv catppt docx2txt xlsx2csv odt2txt; do command -v "$cmd" >/dev/null; done'; \
+    runuser -u dev -- env HOME=/home/dev bash -lec 'docker --version; docker compose version; docker buildx version; gh --version; glab --version; bdata --version; brightdata --version; rg --version; fd --version; bat --version; fzf --version; tmux -V; psql --version; redis-cli --version; sqlite3 --version; mysql --version; node --version; npm --version; pnpm --version; playwright --version; chromium --version; Xvfb -help >/dev/null 2>&1 || true; x11vnc -version 2>&1 | head -n 1; websockify --help >/dev/null 2>&1 || true; openbox --version; xdotool --version; ssh -V 2>&1; sshd -V 2>&1'
+
+# Remote browser contract: Xvfb, x11vnc, noVNC/websockify, a minimal window
+# manager, and xdotool must be present for the dev user, and the noVNC web root
+# must serve vnc.html at /. The browser profile is a runtime bind mount; no
+# Chromium profile, cookie, or credential state is baked into the image.
+RUN set -eux; \
+    test -x /usr/bin/Xvfb; \
+    test -x /usr/bin/x11vnc; \
+    test -x /usr/bin/websockify; \
+    test -x /usr/bin/openbox; \
+    test -x /usr/bin/xdotool; \
+    test -f /usr/share/novnc/vnc.html; \
+    test -f /usr/share/novnc/index.html; \
+    grep -Fq 'vnc.html?autoconnect=1' /usr/share/novnc/index.html; \
+    runuser -u dev -- test -r /usr/share/novnc/vnc.html; \
+    runuser -u dev -- test -r /usr/share/novnc/index.html; \
+    runuser -u dev -- test -x /usr/bin/websockify
 
 # Negative assertion: media/imaging extras remain absent. PDF and MS Office
 # tooling is installed (see install-developer-tools.sh) and asserted positive.
 RUN set -eux; \
     for cmd in pandoc ffmpeg vips marp; do ! command -v "$cmd"; done; \
-    for pkg in pandoc ffmpeg libvips42 libvips-dev imagemagick xvfb; do \
+    for pkg in pandoc ffmpeg libvips42 libvips-dev imagemagick; do \
       if dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed'; then \
         echo "excluded package is installed: $pkg" >&2; \
         exit 1; \
@@ -491,16 +508,20 @@ COPY templates/run.ps1 /usr/local/share/holyclauder/templates/run.ps1
 RUN chmod 0755 /usr/local/share/holyclauder/templates/run.sh \
     && chmod 0644 /usr/local/share/holyclauder/templates/run.ps1
 
-# Service definitions and entrypoint. Four long-running services:
-#   terminal-shell  — ttyd on loopback 7682 serving bash at /shell
-#   terminal-claude    — ttyd on loopback 7683 serving tmux+claude at /claude
-#   terminal-router — aiohttp basic-auth router on the public port 7681
-#   sshd            — OpenSSH on container port 22 (container network only,
-#                     never published to the Docker host)
+# Service definitions and entrypoint. Five long-running services:
+#   terminal-shell   — ttyd on loopback 7682 serving bash at /shell
+#   terminal-claude  — ttyd on loopback 7683 serving tmux+claude at /claude
+#   terminal-browser — Xvfb + openbox + Chromium + x11vnc + noVNC as dev
+#   terminal-router  — aiohttp basic-auth router on the public port 7681 plus
+#                      the authenticated browser surface on container 7684
+#   sshd             — OpenSSH on container port 22 (container network only,
+#                      never published to the Docker host)
 COPY s6-overlay/s6-rc.d/terminal-shell/type /etc/s6-overlay/s6-rc.d/terminal-shell/type
 COPY s6-overlay/s6-rc.d/terminal-shell/run /etc/s6-overlay/s6-rc.d/terminal-shell/run
 COPY s6-overlay/s6-rc.d/terminal-claude/type /etc/s6-overlay/s6-rc.d/terminal-claude/type
 COPY s6-overlay/s6-rc.d/terminal-claude/run /etc/s6-overlay/s6-rc.d/terminal-claude/run
+COPY s6-overlay/s6-rc.d/terminal-browser/type /etc/s6-overlay/s6-rc.d/terminal-browser/type
+COPY s6-overlay/s6-rc.d/terminal-browser/run /etc/s6-overlay/s6-rc.d/terminal-browser/run
 COPY s6-overlay/s6-rc.d/terminal-router/type /etc/s6-overlay/s6-rc.d/terminal-router/type
 COPY s6-overlay/s6-rc.d/terminal-router/run /etc/s6-overlay/s6-rc.d/terminal-router/run
 COPY s6-overlay/s6-rc.d/terminal-router/dependencies.d/terminal-shell /etc/s6-overlay/s6-rc.d/terminal-router/dependencies.d/terminal-shell
@@ -513,25 +534,30 @@ COPY config/sshd.conf /etc/ssh/sshd_config.d/holyclauder.conf
 COPY scripts/terminal-router.py /usr/local/bin/terminal-router.py
 COPY scripts/terminal_router_html.py /usr/local/bin/terminal_router_html.py
 COPY scripts/hc-checkpoint /usr/local/bin/hc-checkpoint
+COPY scripts/browser-stack.sh /usr/local/bin/holyclauder-browser-stack
 COPY scripts/holyclauder_router/ /usr/local/bin/holyclauder_router/
 COPY scripts/entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY config/tmux.conf /usr/local/share/holyclauder/tmux.conf
 
 RUN chmod 0755 /etc/s6-overlay/s6-rc.d/terminal-shell/run \
       /etc/s6-overlay/s6-rc.d/terminal-claude/run \
+      /etc/s6-overlay/s6-rc.d/terminal-browser/run \
       /etc/s6-overlay/s6-rc.d/terminal-router/run \
       /etc/s6-overlay/s6-rc.d/sshd/run \
       /usr/local/bin/terminal-router.py \
       /usr/local/bin/hc-checkpoint \
+      /usr/local/bin/holyclauder-browser-stack \
       /usr/local/bin/entrypoint.sh \
     && chmod 0644 /etc/ssh/sshd_config.d/holyclauder.conf \
       /usr/local/bin/terminal_router_html.py \
     && find /usr/local/bin/holyclauder_router -type d -exec chmod 0755 {} + \
     && find /usr/local/bin/holyclauder_router -type f -exec chmod 0644 {} + \
-    && runuser -u dev -- env HOME=/home/dev python3 -B -c 'import sys; sys.path.insert(0, "/usr/local/bin"); import holyclauder_router, holyclauder_router.security, holyclauder_router.checkpoints, holyclauder_router.apps, holyclauder_router.preview, holyclauder_router.studio' \
+    && runuser -u dev -- env HOME=/home/dev python3 -B -c 'import sys; sys.path.insert(0, "/usr/local/bin"); import holyclauder_router, holyclauder_router.security, holyclauder_router.checkpoints, holyclauder_router.apps, holyclauder_router.preview, holyclauder_router.studio, holyclauder_router.browser' \
     && runuser -u dev -- env HOME=/home/dev /usr/local/bin/hc-checkpoint --help >/dev/null \
+    && runuser -u dev -- env HOME=/home/dev bash -n /usr/local/bin/holyclauder-browser-stack \
     && touch /etc/s6-overlay/user-bundles.d/user/contents.d/terminal-shell \
              /etc/s6-overlay/user-bundles.d/user/contents.d/terminal-claude \
+             /etc/s6-overlay/user-bundles.d/user/contents.d/terminal-browser \
              /etc/s6-overlay/user-bundles.d/user/contents.d/terminal-router \
              /etc/s6-overlay/user-bundles.d/user/contents.d/sshd
 

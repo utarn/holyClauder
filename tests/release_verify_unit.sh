@@ -148,7 +148,7 @@ assert_line "MAX_IMAGE_BYTES=21474836480" "default 20 GiB image budget"
 assert_line "MAX_BUILD_SECONDS=3600" "default 3600 s build budget"
 assert_line "ALLOW_OVER_BUDGET=0" "default over-budget policy"
 assert_line "CPU_MASK=$EXPECTED_CPU_MASK" "auto CPU mask (at most four vCPUs)"
-assert_line "SUITE_COUNT=6" "six suites are registered"
+assert_line "SUITE_COUNT=7" "seven suites are registered"
 assert_contains "EVIDENCE_DIR=" "evidence directory resolved"
 assert_contains "release-evidence" "default evidence directory"
 
@@ -252,6 +252,7 @@ assert_status 0 "dry-run"
 assert_contains "mode: dry-run" "dry-run mode is reported"
 assert_contains "no Docker commands were run" "dry-run states Docker is untouched"
 assert_contains "tests/compose_contract_smoke.sh" "dry-run lists every suite"
+assert_contains "tests/browser_smoke.sh" "dry-run lists the browser smoke suite"
 assert_no_docker "dry-run"
 
 # ------------------------------------------------------------------------------
@@ -296,6 +297,7 @@ mount_vars=(
     HOLYCLAUDER_GH_CONFIG_DIR
     HOLYCLAUDER_GLAB_CONFIG_DIR
     HOLYCLAUDER_BDATA_CONFIG_DIR
+    HOLYCLAUDER_BROWSER_PROFILE_DIR
 )
 for suite in "${compose_suites[@]}"; do
     suite_path="$REPO_ROOT/tests/$suite"
@@ -328,6 +330,31 @@ if grep -Fq "stat -c '%a' /etc/claude-code/CLAUDE.md" "$GATE" \
 else
     OUTPUT="release-verify.sh does not assert /etc/claude-code/CLAUDE.md ownership"
     fail "managed rules check asserts root:root mode 0644"
+fi
+
+# ------------------------------------------------------------------------------
+# 7. The browser surface is part of the gate contract: the built-image smoke
+#    suite runs in order, and the extra checks assert auth + WebSocket + CDP
+#    loopback, not merely that a port is bound.
+# ------------------------------------------------------------------------------
+if grep -Fq "browser_smoke.sh" "$GATE" \
+    && grep -Fq "check_browser_surface" "$GATE" \
+    && grep -Fq "browser.websocket" "$GATE" \
+    && grep -Fq "browser.cdp" "$GATE"; then
+    pass "release gate wires browser smoke + auth/WebSocket/CDP checks"
+else
+    OUTPUT="release-verify.sh is missing the browser surface gate contract"
+    fail "release gate wires browser smoke + auth/WebSocket/CDP checks"
+fi
+
+# The browser surface must stay reachable through the router, so the gate
+# asserts a 401 unauthenticated and a 200 authenticated noVNC response.
+if grep -Fq "unauth=401 auth=200" "$GATE" \
+    && grep -Fq "9222" "$GATE"; then
+    pass "browser gate asserts 401/200 auth and CDP 9222 loopback"
+else
+    OUTPUT="release-verify.sh browser gate does not assert 401/200 and CDP 9222"
+    fail "browser gate asserts 401/200 auth and CDP 9222 loopback"
 fi
 
 # ------------------------------------------------------------------------------

@@ -977,6 +977,7 @@ class AppsService:
         *,
         workspace_root: str = DEFAULT_WORKSPACE_ROOT,
         router_port: int = DEFAULT_LISTEN_PORT,
+        reserved_ports: frozenset[int] | None = None,
         proc_root: str | Path = "/proc",
         owner_uid: int | None = None,
         env: Mapping[str, str] | None = None,
@@ -989,6 +990,7 @@ class AppsService:
     ) -> None:
         self._workspace_root = workspace_root
         self._router_port = router_port
+        self._reserved_ports = frozenset(reserved_ports or ())
         self._proc_root = proc_root
         self._owner_uid = owner_uid
         self._env = env
@@ -1001,6 +1003,15 @@ class AppsService:
         self._lock: asyncio.Lock | None = None
         self._cached_snapshot: AppsSnapshot | None = None
         self._cached_monotonic: float = 0.0
+
+    @property
+    def reserved_ports(self) -> frozenset[int]:
+        """Ports excluded from app detection (browser stack + router listener)."""
+        return self._reserved_ports
+
+    def is_reserved_port(self, port: int) -> bool:
+        """Return True when *port* belongs to HolyClauder, not a user app."""
+        return port in self._reserved_ports or port == self._router_port
 
     def _get_lock(self) -> asyncio.Lock:
         if self._lock is None:
@@ -1015,6 +1026,7 @@ class AppsService:
             workspace_root=self._workspace_root,
             owner_uid=self._owner_uid,
             router_port=self._router_port,
+            excluded_ports=EXCLUDED_CONTAINER_PORTS | self._reserved_ports,
         )
 
     async def _run_sibling_detector(self) -> tuple[list[DetectedApp], str]:
@@ -1024,7 +1036,9 @@ class AppsService:
         return await detect_sibling_apps(
             env=self._env,
             default_socket=self._default_socket,
-            excluded_ports=EXCLUDED_SIBLING_PORTS | {self._router_port},
+            excluded_ports=EXCLUDED_SIBLING_PORTS
+            | self._reserved_ports
+            | {self._router_port},
         )
 
     async def detect(self, *, refresh: bool = False) -> AppsSnapshot:
@@ -1066,10 +1080,17 @@ class AppsService:
                 docker_status = "error"
 
             # Merge deterministically by port; in-container listeners take precedence on tie.
+            # Reserved ports are filtered here as defense in depth so a detector
+            # (including a custom one) can never surface HolyClauder's own
+            # browser stack or router listener as a user app.
             merged: dict[int, DetectedApp] = {}
             for app in container_apps:
+                if self.is_reserved_port(app.port):
+                    continue
                 merged.setdefault(app.port, app)
             for app in sibling_apps:
+                if self.is_reserved_port(app.port):
+                    continue
                 merged.setdefault(app.port, app)
 
             ordered_apps = tuple(merged[port] for port in sorted(merged.keys()))

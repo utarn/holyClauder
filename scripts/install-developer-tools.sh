@@ -65,8 +65,9 @@ esac
 
 # ------------------------------------------------------------------------------
 # System packages: search/filter/terminal helpers, Linux monitoring utilities,
-# database clients, fonts, and PDF/signature/MS Office tooling. Imaging and
-# media extras remain excluded.
+# database clients, fonts, the remote-browser stack (Xvfb, x11vnc,
+# noVNC/websockify, openbox, xdotool), and PDF/signature/MS Office tooling.
+# Imaging and media extras remain excluded.
 # ------------------------------------------------------------------------------
 apt_packages=(
   ripgrep fd-find bat tree jq wget zip unzip shellcheck
@@ -75,6 +76,7 @@ apt_packages=(
   mtr-tiny tcpdump linux-perf
   postgresql-client-19 redis-tools sqlite3 default-mysql-client
   fonts-liberation2 fonts-dejavu-core fonts-noto-core fonts-noto-color-emoji
+  xvfb x11vnc novnc python3-websockify openbox xauth x11-utils xdotool
   poppler-utils qpdf mupdf-tools gnupg openssl
   catdoc antiword docx2txt xlsx2csv odt2txt
   python3-pypdf2 python3-pypdf python3-pdfminer python3-openpyxl python3-docx
@@ -106,6 +108,35 @@ apt-get install -y --no-install-recommends -o APT::Keep-Downloaded-Packages=true
 # Debian names the binaries fdfind and batcat; expose the canonical names.
 ln -sfn /usr/bin/fdfind /usr/local/bin/fd
 ln -sfn /usr/bin/batcat /usr/local/bin/bat
+
+# noVNC ships vnc.html but no index.html. Serve an auto-connecting index at
+# the browser surface origin root so opening the authenticated surface lands
+# directly on the live Chromium display.
+if [ -f /usr/share/novnc/vnc.html ]; then
+  cat > /usr/share/novnc/index.html <<'HTML'
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HolyClauder Remote Browser — noVNC</title>
+<meta http-equiv="refresh" content="0; url=vnc.html?autoconnect=1&amp;resize=scale&amp;path=websockify">
+</head>
+<body>
+<p>Opening the HolyClauder Remote Browser (noVNC)…
+<a href="vnc.html?autoconnect=1&amp;resize=scale&amp;path=websockify">Continue</a></p>
+</body>
+</html>
+HTML
+fi
+for cmd in Xvfb x11vnc websockify openbox xdotool; do
+  command -v "$cmd" >/dev/null || {
+    echo "[developer-tools] ERROR: remote-browser command missing: $cmd" >&2
+    exit 1
+  }
+done
+test -f /usr/share/novnc/vnc.html
+test -f /usr/share/novnc/index.html
+grep -Fq 'vnc.html?autoconnect=1' /usr/share/novnc/index.html
 
 FZF_ASSET="fzf-${FZF_VERSION}-linux_${DEB_ARCH}.tar.gz"
 GITHUB_CLI_PACKAGE="gh_${GITHUB_CLI_VERSION}_linux_${DEB_ARCH}.deb"

@@ -1,0 +1,13 @@
+#!/command/with-contenv sh
+# shellcheck shell=sh
+# HolyClauder remote browser stack: Xvfb + openbox + Chromium + x11vnc + noVNC.
+# Every process runs as the non-root dev user. x11vnc and websockify bind
+# 127.0.0.1 only and are never published to the Docker host; the terminal
+# router authenticates and proxies noVNC on its dedicated browser surface.
+# s6 restarts the whole stack if any supervised browser process exits.
+set -eu
+
+export HOME=/home/dev
+export PYTHONUNBUFFERED=1
+
+exec /command/s6-setuidgid dev /usr/local/bin/holyclauder-browser-stack

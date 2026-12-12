@@ -75,7 +75,13 @@ from .apps import (
     AppsService,
     DetectedApp,
 )
-from .config import DEFAULT_LISTEN_PORT
+from .config import (
+    DEFAULT_BROWSER_CDP_PORT,
+    DEFAULT_BROWSER_CONTAINER_PORT,
+    DEFAULT_BROWSER_NOVNC_PORT,
+    DEFAULT_BROWSER_VNC_PORT,
+    DEFAULT_LISTEN_PORT,
+)
 from .proxy import (
     REQUEST_EXCLUDE,
     RESPONSE_EXCLUDE,
@@ -204,7 +210,21 @@ _CSS_IMPORT_RE = re.compile(r'(@import\s+["\'])/(?!/|(?:preview/[0-9]+/))', re.I
 
 
 # Reserved ports that /preview/<port>/ must always refuse (defense in depth).
-PREVIEW_RESERVED_PORTS = frozenset({22, 5432, 7681, 7682, 7683}) | RESERVED_CORE_PORTS
+# The browser stack (VNC, noVNC, the router browser surface, and Chromium CDP)
+# binds loopback-only and must never be reachable through the Preview route.
+PREVIEW_RESERVED_PORTS = frozenset(
+    {
+        22,
+        5432,
+        7681,
+        7682,
+        7683,
+        DEFAULT_BROWSER_VNC_PORT,
+        DEFAULT_BROWSER_NOVNC_PORT,
+        DEFAULT_BROWSER_CONTAINER_PORT,
+        DEFAULT_BROWSER_CDP_PORT,
+    }
+) | RESERVED_CORE_PORTS
 
 HOST_GATEWAY_HOST = "host.docker.internal"
 HOST_GATEWAY_CONNECT_TIMEOUT = 0.5
@@ -1083,9 +1103,15 @@ class PreviewService:
         self_networks_override: Mapping[str, str] | None = None,
         tcp_probe: TcpProbe | None = None,
         clock: Callable[[], float] = time.monotonic,
+        reserved_ports: frozenset[int] | None = None,
     ) -> None:
         self._apps_service = apps_service
         self._router_port = router_port
+        self._reserved_ports = (
+            PREVIEW_RESERVED_PORTS
+            if reserved_ports is None
+            else frozenset(reserved_ports)
+        )
         self._env = env
         self._default_socket = default_socket
         self._preview_network = preview_network
@@ -1106,6 +1132,14 @@ class PreviewService:
     @property
     def router_port(self) -> int:
         return self._router_port
+
+    @property
+    def reserved_ports(self) -> frozenset[int]:
+        return self._reserved_ports
+
+    def is_reserved_port(self, port: int) -> bool:
+        """Return True when *port* is reserved and must never be preview-proxied."""
+        return port in self._reserved_ports or port == self._router_port
 
     def _get_self_networks_lock(self) -> asyncio.Lock:
         if self._self_networks_lock is None:
@@ -1134,7 +1168,7 @@ class PreviewService:
         self, port: int, *, force_refresh: bool = False
     ) -> DetectedApp | None:
         """Find a discovered app on *port*, refreshing once on cache miss."""
-        if is_reserved_preview_port(port, router_port=self._router_port):
+        if self.is_reserved_port(port):
             return None
         if force_refresh:
             return await self._apps_service.find_app_by_port(port, refresh=True)
@@ -1806,7 +1840,7 @@ async def handle_preview_request(
     if kind == "invalid" or port is None:
         return web.Response(status=400, text="Invalid preview port\n")
 
-    if is_reserved_preview_port(port, router_port=preview_service.router_port):
+    if preview_service.is_reserved_port(port):
         return web.Response(status=403, text="Preview port is reserved\n")
 
     if kind == "redirect":
@@ -1880,7 +1914,7 @@ async def handle_preview_fallback_request(
     if port is None:
         return None
 
-    if is_reserved_preview_port(port, router_port=preview_service.router_port):
+    if preview_service.is_reserved_port(port):
         return web.Response(status=403, text="Preview port is reserved\n")
 
     app = await preview_service.lookup_app(port)

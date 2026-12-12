@@ -171,8 +171,13 @@ def _studio_css() -> str:
     )
 
 
-def _studio_script() -> str:
-    reserved_literal = json.dumps(sorted(PREVIEW_RESERVED_PORTS))
+def _studio_script(reserved_ports: frozenset[int] | None = None) -> str:
+    effective_reserved = (
+        PREVIEW_RESERVED_PORTS
+        if reserved_ports is None
+        else frozenset(reserved_ports)
+    )
+    reserved_literal = json.dumps(sorted(effective_reserved))
     return (
         "<script>\n"
         "(function () {\n"
@@ -827,15 +832,24 @@ def _studio_script() -> str:
     )
 
 
-def render_studio_html(lang: str = DEFAULT_LANG) -> str:
-    """Render the authenticated /studio split-screen Agent and Preview page."""
+def render_studio_html(
+    lang: str = DEFAULT_LANG,
+    *,
+    reserved_ports: frozenset[int] | None = None,
+) -> str:
+    """Render the authenticated /studio split-screen Agent and Preview page.
+
+    ``reserved_ports`` carries the configured browser-stack and listener ports
+    so the app selector refuses them even when ``HOLYCLAUDER_BROWSER_*`` ports
+    are overridden.
+    """
     t = lambda key: escape(translate(key, lang))
     ta = lambda key: escape(translate(key, lang), quote=True)
 
     bar_html = render_mission_control_bar(active_tab="studio", lang=lang)
     i18n_script = render_i18n_script()
     css = mission_control_css(terminal_mode=False) + _studio_css()
-    script = _studio_script()
+    script = _studio_script(reserved_ports)
     dims_label = f"{STUDIO_MOBILE_FRAME_WIDTH_PX}×{STUDIO_MOBILE_FRAME_HEIGHT_PX}"
     dims_spaced = f"{STUDIO_MOBILE_FRAME_WIDTH_PX} × {STUDIO_MOBILE_FRAME_HEIGHT_PX}"
 

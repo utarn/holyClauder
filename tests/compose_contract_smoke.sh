@@ -51,6 +51,7 @@ REACH_PORT="${HOLYCLAUDER_REACH_TERMINAL_PORT:-17687}"
 REACH_DEV_PORT="${HOLYCLAUDER_REACHABILITY_PORT:-8000}"
 CONTAINER_DEV_PORT=8000
 REACH_CONTAINER_NAME="holyclauder-reach-$$"
+REACH_BROWSER_PORT="${HOLYCLAUDER_REACH_BROWSER_PORT:-17688}"
 
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/holyclauder-compose.XXXXXX")"
 EMPTY_ENV="$TMP_ROOT/empty.env"
@@ -62,7 +63,8 @@ TOUCHED_REACH=0
 
 : > "$EMPTY_ENV"
 mkdir -p "$REACH_DIR/workspace" "$REACH_DIR/agent" "$REACH_DIR/terminal" \
-    "$REACH_DIR/gh" "$REACH_DIR/glab" "$REACH_DIR/bdata" "$REACH_DIR/git"
+    "$REACH_DIR/gh" "$REACH_DIR/glab" "$REACH_DIR/bdata" "$REACH_DIR/git" \
+    "$REACH_DIR/browser"
 
 run_capped() {
     if command -v taskset >/dev/null 2>&1; then
@@ -82,6 +84,8 @@ reach_compose() {
         HOLYCLAUDER_IMAGE="$IMAGE" \
         HOLYCLAUDER_CONTAINER_NAME="$REACH_CONTAINER_NAME" \
         HOLYCLAUDER_TERMINAL_PORT="$REACH_PORT" \
+        HOLYCLAUDER_BROWSER_PORT="$REACH_BROWSER_PORT" \
+        HOLYCLAUDER_BROWSER_ENABLED=0 \
         HOLYCLAUDER_PUBLISHED_PORTS="${REACH_DEV_PORT}:${CONTAINER_DEV_PORT}" \
         HOLYCLAUDER_WORKSPACE="$REACH_DIR/workspace" \
         HOLYCLAUDER_CLAUDE_DIR="$REACH_DIR/agent" \
@@ -90,6 +94,7 @@ reach_compose() {
         HOLYCLAUDER_GLAB_CONFIG_DIR="$REACH_DIR/glab" \
         HOLYCLAUDER_BDATA_CONFIG_DIR="$REACH_DIR/bdata" \
         HOLYCLAUDER_GIT_CONFIG_DIR="$REACH_DIR/git" \
+        HOLYCLAUDER_BROWSER_PROFILE_DIR="$REACH_DIR/browser" \
         HOLYCLAUDER_PGADMIN_ENTRYPOINT="$REPO_ROOT/scripts/pgadmin-entrypoint.sh" \
         docker compose --project-directory "$REACH_DIR" \
         -p "$REACH_PROJECT" -f "$REACH_FILE" "$@"
@@ -134,6 +139,16 @@ compose_config() {
         -u HOLYCLAUDER_GIT_CONFIG_DIR \
         -u HOLYCLAUDER_DOCKER_SOCKET \
         -u HOLYCLAUDER_TERMINAL_PORT \
+        -u HOLYCLAUDER_BROWSER_PORT \
+        -u HOLYCLAUDER_BROWSER_ENABLED \
+        -u HOLYCLAUDER_BROWSER_CONTAINER_PORT \
+        -u HOLYCLAUDER_BROWSER_NOVNC_PORT \
+        -u HOLYCLAUDER_BROWSER_VNC_PORT \
+        -u HOLYCLAUDER_BROWSER_CDP_PORT \
+        -u HOLYCLAUDER_BROWSER_DISPLAY \
+        -u HOLYCLAUDER_BROWSER_RESOLUTION \
+        -u HOLYCLAUDER_BROWSER_PROFILE_DIR \
+        -u HOLYCLAUDER_BROWSER_DOWNLOAD_DIR \
         -u HOLYCLAUDER_WEB_PORT \
         -u HOLYCLAUDER_SSH_PORT \
         -u HOLYCLAUDER_PUBLISHED_PORTS \
@@ -243,13 +258,14 @@ dev_ports = [3000, 5173, 5174, 5175, 4321, 4322, 4323, 4173, 4174, 4175, 8000, 8
 expected_ports = sorted(
     [
         ("127.0.0.1", "7681", 7681, "tcp"),
+        ("127.0.0.1", "27683", 7684, "tcp"),
         ("127.0.0.1", "8080", 8080, "tcp"),
         ("127.0.0.1", "2222", 22, "tcp"),
     ]
     + [("127.0.0.1", str(port), port, "tcp") for port in dev_ports]
 )
 if norm_ports(hg) != expected_ports:
-    error(f"holyclauder: expected the loopback terminal, web, SSH, and thirteen dev ports, got {hg.get('ports')}")
+    error(f"holyclauder: expected the loopback terminal, browser, web, SSH, and thirteen dev ports, got {hg.get('ports')}")
 for port in hg.get("ports") or []:
     if port.get("host_ip") != "127.0.0.1":
         error(f"holyclauder: published port is not loopback-only: {port}")
@@ -263,6 +279,7 @@ expected_volumes = {
     "/home/dev/.config/glab-cli": os.path.abspath(os.path.join(repo_root, "data", "glab")),
     "/home/dev/.config/brightdata-cli": os.path.abspath(os.path.join(repo_root, "data", "bdata")),
     "/home/dev/.config/git": os.path.abspath(os.path.join(repo_root, "data", "git")),
+    "/home/dev/.config/holyclauder/browser": os.path.abspath(os.path.join(repo_root, "data", "browser")),
     "/var/run/docker.sock": "/var/run/docker.sock",
 }
 expected_named_volumes = {}
@@ -301,6 +318,15 @@ required_env = {
     "CLAUDE_CODE_PLUGIN_PREFER_HTTPS": "1",
     "HOLYCLAUDER_PUBLISHED_PORTS": "3000,5173,5174,5175,4321,4322,4323,4173,4174,4175,8000,8001,8002",
     "HOLYCLAUDER_UPLOAD_TTL_DAYS": "7",
+    "HOLYCLAUDER_BROWSER_ENABLED": "1",
+    "HOLYCLAUDER_BROWSER_CONTAINER_PORT": "7684",
+    "HOLYCLAUDER_BROWSER_NOVNC_PORT": "6080",
+    "HOLYCLAUDER_BROWSER_VNC_PORT": "5900",
+    "HOLYCLAUDER_BROWSER_CDP_PORT": "9222",
+    "HOLYCLAUDER_BROWSER_DISPLAY": ":99",
+    "HOLYCLAUDER_BROWSER_RESOLUTION": "1440x900x24",
+    "HOLYCLAUDER_BROWSER_CONTAINER_PROFILE_DIR": "/home/dev/.config/holyclauder/browser",
+    "HOLYCLAUDER_BROWSER_DOWNLOAD_DIR": "/home/dev/.local/state/browser/downloads",
     "PGHOST": "postgres",
     "PGPORT": "5432",
     "PGUSER": "holyclauder",
@@ -508,7 +534,9 @@ check_dev_ports() {
         || fail "must publish the active HOLYCLAUDER_POSTGRES_PORT mapping"
     grep -Eq '^[[:space:]]*-[[:space:]]*"127\.0\.0\.1:\$\{HOLYCLAUDER_SSH_PORT:-2222\}:22"' "$COMPOSE_FILE" \
         || fail "must publish SSH on loopback with an overridable HOLYCLAUDER_SSH_PORT"
-    printf '[compose-contract] publishes the dev ports plus web, SSH, and Postgres mappings\n'
+    grep -Eq '^[[:space:]]*-[[:space:]]*"127\.0\.0\.1:\$\{HOLYCLAUDER_BROWSER_PORT:-27683\}:\$\{HOLYCLAUDER_BROWSER_CONTAINER_PORT:-7684\}"' "$COMPOSE_FILE" \
+        || fail "must publish the authenticated browser surface on loopback"
+    printf '[compose-contract] publishes the dev ports plus web, SSH, Postgres, and browser mappings\n'
 }
 
 # ------------------------------------------------------------------------------
@@ -518,6 +546,15 @@ check_annotations() {
     local marker
     local -a markers=(
         'HOLYCLAUDER_TERMINAL_PORT'
+        'HOLYCLAUDER_BROWSER_ENABLED'
+        'HOLYCLAUDER_BROWSER_PORT'
+        'HOLYCLAUDER_BROWSER_CONTAINER_PORT'
+        'HOLYCLAUDER_BROWSER_NOVNC_PORT'
+        'HOLYCLAUDER_BROWSER_VNC_PORT'
+        'HOLYCLAUDER_BROWSER_CDP_PORT'
+        'HOLYCLAUDER_BROWSER_PROFILE_DIR'
+        'HOLYCLAUDER_BROWSER_DOWNLOAD_DIR'
+        'HOLYCLAUDER_BROWSER_RESOLUTION'
         'HOLYCLAUDER_WEB_PORT'
         'HOLYCLAUDER_PUBLISHED_PORTS'
         'HOLYCLAUDER_UPLOAD_TTL_DAYS'
@@ -664,6 +701,9 @@ check_reachability() {
     if port_in_use "$REACH_PORT"; then
         fail "host port ${REACH_PORT} is already in use; set HOLYCLAUDER_REACH_TERMINAL_PORT"
     fi
+    if port_in_use "$REACH_BROWSER_PORT"; then
+        fail "host port ${REACH_BROWSER_PORT} is already in use; set HOLYCLAUDER_REACH_BROWSER_PORT"
+    fi
 
     cp "$COMPOSE_FILE" "$REACH_FILE"
     grep -Eq '^[[:space:]]*- "127\.0\.0\.1:8000:8000"' "$REACH_FILE" \
@@ -695,8 +735,8 @@ check_reachability() {
         || fail "could not write the host workspace sentinel"
 
     TOUCHED_REACH=1
-    printf '[compose-contract] reachability: project=%s terminal=%s dev=%s:%s\n' \
-        "$REACH_PROJECT" "$REACH_PORT" "$REACH_DEV_PORT" "$CONTAINER_DEV_PORT"
+    printf '[compose-contract] reachability: project=%s terminal=%s browser=%s dev=%s:%s\n' \
+        "$REACH_PROJECT" "$REACH_PORT" "$REACH_BROWSER_PORT" "$REACH_DEV_PORT" "$CONTAINER_DEV_PORT"
     reach_compose up -d --no-build || fail "reachability compose up failed"
 
     REACH_CONTAINER_ID="$(reach_compose ps -q "$SERVICE")"

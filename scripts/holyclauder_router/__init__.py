@@ -24,6 +24,17 @@ from .apps import (
     parse_docker_containers_json,
     parse_proc_net_tcp,
 )
+from .browser import (
+    BROWSER_DISABLED_MESSAGE,
+    BROWSER_UNAVAILABLE_MESSAGE,
+    browser_reserved_ports,
+    build_browser_request_headers,
+    build_browser_websocket_headers,
+    create_browser_app,
+    handle_browser_surface,
+    proxy_browser_http,
+    proxy_browser_websocket,
+)
 from .checkpoints import (
     ALLOWED_ENV_TEMPLATES,
     DEFAULT_BRANCH,
@@ -55,6 +66,16 @@ from .chrome import (
     render_mission_control_bar,
 )
 from .config import (
+    DEFAULT_BROWSER_CDP_PORT,
+    DEFAULT_BROWSER_CONTAINER_PORT,
+    DEFAULT_BROWSER_DISPLAY,
+    DEFAULT_BROWSER_DOWNLOAD_DIR,
+    DEFAULT_BROWSER_ENABLED,
+    DEFAULT_BROWSER_LISTEN_HOST,
+    DEFAULT_BROWSER_NOVNC_PORT,
+    DEFAULT_BROWSER_PROFILE_DIR,
+    DEFAULT_BROWSER_RESOLUTION,
+    DEFAULT_BROWSER_VNC_PORT,
     DEFAULT_CLAUDE_BACKEND,
     DEFAULT_LISTEN_HOST,
     DEFAULT_LISTEN_PORT,
@@ -66,6 +87,8 @@ from .config import (
     WWW_AUTHENTICATE,
     RouterConfig,
     load_password,
+    parse_bool,
+    parse_port,
     parse_upload_ttl_days,
 )
 from .dashboard import (
@@ -262,6 +285,8 @@ from .uploads import (
 )
 
 __all__ = [
+    "BROWSER_DISABLED_MESSAGE",
+    "BROWSER_UNAVAILABLE_MESSAGE",
     "CLAUDE_MEDIA_EXTENSIONS",
     "CLAUDE_MEDIA_MIME_TYPES",
     "ALLOWED_ENV_TEMPLATES",
@@ -485,4 +510,23 @@ __all__ = [
     "verify_basic_auth",
     "websocket_protocols",
     "write_text_file",
+    "DEFAULT_BROWSER_CDP_PORT",
+    "DEFAULT_BROWSER_CONTAINER_PORT",
+    "DEFAULT_BROWSER_DISPLAY",
+    "DEFAULT_BROWSER_DOWNLOAD_DIR",
+    "DEFAULT_BROWSER_ENABLED",
+    "DEFAULT_BROWSER_LISTEN_HOST",
+    "DEFAULT_BROWSER_NOVNC_PORT",
+    "DEFAULT_BROWSER_PROFILE_DIR",
+    "DEFAULT_BROWSER_RESOLUTION",
+    "DEFAULT_BROWSER_VNC_PORT",
+    "browser_reserved_ports",
+    "build_browser_request_headers",
+    "build_browser_websocket_headers",
+    "create_browser_app",
+    "handle_browser_surface",
+    "parse_bool",
+    "parse_port",
+    "proxy_browser_http",
+    "proxy_browser_websocket",
 ]

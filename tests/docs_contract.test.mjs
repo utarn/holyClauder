@@ -163,7 +163,7 @@ test('every .env.example variable is documented', () => {
 
 test('every compose volume (host substitution and target) is documented', () => {
   const volumes = composeVolumes(compose);
-  assert.equal(volumes.length, 8, 'docker-compose.yml should declare 8 bind mounts');
+  assert.equal(volumes.length, 9, 'docker-compose.yml should declare 9 bind mounts');
   for (const { host, target } of volumes) {
     assert.ok(docs.includes(host), `host ${host} is undocumented`);
     assert.ok(docs.includes(target), `target ${target} is undocumented`);
@@ -283,7 +283,7 @@ test('every interpolated Compose variable, port, and mount across the core stack
   );
 
   const ports = allComposePorts(compose);
-  assert.equal(ports.length, 17, 'expected 17 published ports across core stack');
+  assert.equal(ports.length, 18, 'expected 18 published ports across core stack');
   const missingPorts = ports.filter((port) => !docs.includes(port));
   assert.deepEqual(
     missingPorts,
@@ -292,7 +292,7 @@ test('every interpolated Compose variable, port, and mount across the core stack
   );
 
   const volumes = allComposeVolumes(compose);
-  assert.equal(volumes.length, 11, 'expected 11 volume mounts across core stack');
+  assert.equal(volumes.length, 12, 'expected 12 volume mounts across core stack');
   const missingVolumes = volumes
     .map(({ source, target }) => `${source}:${target}`)
     .filter((mapping) => !docs.includes(mapping));

@@ -511,6 +511,125 @@ class TestSiblingDockerDetector(unittest.TestCase):
 
 
 class TestAppsServiceAndHttpApi(unittest.TestCase):
+    def test_browser_and_router_ports_never_appear_in_app_inventory(self) -> None:
+        overrides = {
+            "HOLYCLAUDER_ROUTER_PORT": "18381",
+            "HOLYCLAUDER_BROWSER_NOVNC_PORT": "16080",
+            "HOLYCLAUDER_BROWSER_VNC_PORT": "15900",
+            "HOLYCLAUDER_BROWSER_CONTAINER_PORT": "17684",
+            "HOLYCLAUDER_BROWSER_CDP_PORT": "19222",
+            "HOLYCLAUDER_BROWSER_BACKEND": "http://127.0.0.1:17080",
+        }
+        for extra in ({}, overrides):
+            config = RouterConfig.from_env({"TTYD_PASSWORD": "pw", **extra})
+            with tempfile.TemporaryDirectory(prefix="hc-apps-reserved-") as tmp:
+                proc_root = Path(tmp) / "proc"
+                (proc_root / "net").mkdir(parents=True)
+                lines = [
+                    "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode"
+                ]
+                for idx, port in enumerate(
+                    sorted(config.reserved_app_ports) + [5173]
+                ):
+                    lines.append(
+                        _proc_tcp_line(
+                            idx,
+                            "127.0.0.1",
+                            port,
+                            uid=1000,
+                            inode=30000 + idx,
+                        )
+                    )
+                (proc_root / "net" / "tcp").write_text(
+                    "\n".join(lines) + "\n", encoding="utf-8"
+                )
+                service = AppsService(
+                    proc_root=proc_root,
+                    workspace_root="/workspace",
+                    owner_uid=1000,
+                    router_port=config.listen_port,
+                    reserved_ports=config.reserved_app_ports,
+                    env={},
+                    default_socket=str(Path(tmp) / "missing-docker.sock"),
+                )
+                payload = asyncio.run(service.get_apps())
+                ports = {app["port"] for app in payload["apps"]}
+                self.assertEqual(ports, {5173}, extra)
+                self.assertTrue(
+                    ports.isdisjoint(config.reserved_app_ports | {7684, 9222})
+                )
+
+    def test_custom_detector_cannot_surface_a_reserved_port(self) -> None:
+        def fake_container() -> list[DetectedApp]:
+            return [
+                DetectedApp(
+                    port=7684,
+                    source="container",
+                    label="python",
+                    family="ipv4",
+                    target_host="127.0.0.1",
+                    preview_url="/preview/7684/",
+                    studio_url="/studio?port=7684",
+                    direct_url="http://127.0.0.1:7684",
+                )
+            ]
+
+        async def fake_sibling() -> tuple[list[DetectedApp], str]:
+            return [], "unmounted"
+
+        service = AppsService(
+            container_detector=fake_container,
+            sibling_detector=fake_sibling,
+            reserved_ports=frozenset({7684}),
+        )
+        payload = asyncio.run(service.get_apps())
+        self.assertEqual(payload["apps"], [])
+
+    def test_create_app_and_get_preview_service_wire_reserved_ports(self) -> None:
+        overrides = {
+            "TTYD_PASSWORD": "apps-pass",
+            "HOLYCLAUDER_ROUTER_PORT": "18381",
+            "HOLYCLAUDER_BROWSER_NOVNC_PORT": "16080",
+            "HOLYCLAUDER_BROWSER_VNC_PORT": "15900",
+            "HOLYCLAUDER_BROWSER_CONTAINER_PORT": "17684",
+            "HOLYCLAUDER_BROWSER_CDP_PORT": "19222",
+            "HOLYCLAUDER_BROWSER_BACKEND": "http://127.0.0.1:17080",
+        }
+        previous_pw = os.environ.get("TTYD_PASSWORD")
+        os.environ["TTYD_PASSWORD"] = "apps-pass"
+        try:
+            spec = importlib.util.spec_from_file_location(
+                "terminal_router_apps_wiring_test",
+                SCRIPTS_DIR / "terminal-router.py",
+            )
+            assert spec is not None and spec.loader is not None
+            router_mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(router_mod)
+        finally:
+            if previous_pw is None:
+                os.environ.pop("TTYD_PASSWORD", None)
+            else:
+                os.environ["TTYD_PASSWORD"] = previous_pw
+
+        config = RouterConfig.from_env(overrides)
+        expected = {16080, 15900, 17684, 19222, 17080, 18381}
+        app = router_mod.create_app(config)
+        apps_service = app["apps_service"]
+        preview_service = app["preview_service"]
+        for port in expected:
+            self.assertIn(port, apps_service.reserved_ports)
+            self.assertTrue(preview_service.is_reserved_port(port))
+        for port in (22, 5432, 7681, 7682, 7683):
+            self.assertTrue(preview_service.is_reserved_port(port))
+
+        # The lazy builder used when a request arrives without a pre-wired
+        # PreviewService must reach the same conclusion.
+        bare_app = web.Application()
+        bare_app["config"] = config
+        rebuilt = router_mod._get_preview_service(bare_app)
+        for port in expected | {22, 5432, 7681, 7682, 7683}:
+            self.assertTrue(rebuilt.is_reserved_port(port), port)
+
     def test_ttl_cache_single_flight_refresh_fault_isolation_and_port_lookup(
         self,
     ) -> None:

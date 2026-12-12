@@ -47,8 +47,9 @@ image that vendors the pinned Claude Code CLI (`claude`), an authenticated brows
 **terminal router**, and a broad language/compiler toolchain. It runs on any
 Docker host as a compact **core stack** (`holyclauder`, companion `postgres`, and
 internal `pgadmin`), keeps your workspace and Claude Code credentials persisted
-across restarts, and exposes one authenticated browser entry point on port
-`7681`.
+across restarts, and exposes one authenticated terminal entry point on port
+`7681` plus an authenticated **browser surface** for the optional **Remote
+browser** on port `27683`.
 
 - `claude` is installed at image build time with Anthropic's native `install.sh`,
   which verifies Anthropic's signed manifest and downloads the Linux x64 artifact
@@ -60,6 +61,12 @@ across restarts, and exposes one authenticated browser entry point on port
   and two directly bookmarkable browser terminals: `/shell` (a login shell) and
   `/claude` (the Claude Code TUI in a persistent tmux session, started with
   `--dangerously-skip-permissions` so tool requests are auto-approved).
+- An optional **Remote browser** runs Chromium on an Xvfb display inside the
+  container and streams it through noVNC over an authenticated **browser
+  surface** (`http://127.0.0.1:27683/`, same `TTYD_PASSWORD`). It loads apps at
+  their native origins, so root-absolute URLs, redirects, cookies, dynamic
+  imports, and WebSockets behave without a `/preview` prefix. VNC, noVNC, and
+  Chromium's DevTools endpoint stay loopback-only inside the container.
 - A compact `40px` **Mission Control Strip** spans `/`, `/claude`, `/studio`,
   `/files`, and `/shell` (with `Database` opening `/database` in a new tab),
   sharing a persisted `EN / ไทย / 中文` language selector and a
@@ -216,6 +223,15 @@ between them with a shared persisted `EN / ไทย / 中文` language selector
 | `/preview/<port>/` | **Preview route** — streaming HTTP and WebSocket proxy over single port `7681` for detected in-container dev servers (IPv4 and IPv6-only `[::1]`) and sibling Docker Compose web containers. Strips router Basic Auth while preserving app `Bearer`/custom headers, streams SSE/SSR, negotiates WebSocket subprotocols (such as `vite-hmr`), and provides a direct `http://127.0.0.1:<port>` escape hatch. |
 | `/database` | **Database route** — proxies the internal pgAdmin 4 service (opens in a new tab from the Mission Control Strip; no host port published). |
 
+The **Remote browser** has its own authenticated surface on
+`http://127.0.0.1:${HOLYCLAUDER_BROWSER_PORT:-27683}/` (same Basic auth). It
+proxies noVNC at the origin root so the browser app can be loaded at its native
+origin (`http://localhost:<port>/`, `http://host.docker.internal:<port>/`, or a
+sibling bridge address). The root page auto-connects to the live Chromium
+display. The **Preview route** above remains the inline, path-prefixed preview. Unauthenticated HTTP and WebSocket requests to the
+browser surface return `401`; an authenticated browser page connects to
+`/websockify` for the VNC stream.
+
 ### File uploads and `HOLYCLAUDER_UPLOAD_TTL_DAYS`
 
 Drag-and-drop, paste from the clipboard, or tap `📎 Upload` on `/claude`
@@ -303,7 +319,10 @@ artifact with SHA-256 verification; a checksum mismatch fails the build closed.
 | GitHub CLI (`gh`) | 2.106.1 | Persisted at `/home/dev/.config/gh`. |
 | GitLab CLI (`glab`) | 1.135.0 | Persisted at `/home/dev/.config/glab-cli`. |
 | Bright Data CLI (`bdata`, `brightdata`) | 0.4.2 | Persisted at `/home/dev/.config/brightdata-cli`. |
-| Chromium | 156.0.8078.129-1~deb12u1 | Debian security build, driven by Playwright. |
+| Chromium | 156.0.8078.129-1~deb12u1 | Debian security build, driven by Playwright and by the **Remote browser** on Xvfb. |
+| Xvfb / x11vnc | Debian bookworm | Virtual X display and loopback-only VNC server for the **Remote browser**. |
+| noVNC / websockify | Debian bookworm | Loopback-only WebSocket VNC bridge and noVNC web client. |
+| openbox | Debian bookworm | Minimal window manager so Chromium dialogs and focus behave normally. |
 | Playwright | 1.65.2 | Node and Python bindings; uses the system Chromium. |
 | OpenSSH server | Debian bookworm | `sshd` on container port 22, published on loopback host port 2222 (`127.0.0.1:2222:22`). |
 | fzf | 0.75.0 | |
@@ -363,7 +382,8 @@ OpenJDK 17). The PRD's global TypeScript 7.0.2 is the native compiler and ships
 no `tsserver.js`, so `typescript-language-server` gets a nested legacy
 TypeScript 5.9.3 while `tsc` remains 7.0.2.
 
-The complete runtime set measures 19,528,146,063 bytes (18.19 GiB) uncompressed.
+The complete runtime set measured 19,528,146,063 bytes (18.19 GiB) uncompressed
+before the remote-browser stack (Xvfb/x11vnc/noVNC/websockify/openbox) was added.
 Because that exceeds the old 12 GiB target, the release gate budget is now
 20 GiB (raised explicitly in #15) rather than dropping an LSP from the catalog.
 
@@ -393,7 +413,9 @@ The image keeps a deliberately slim surface.
 
 - `pandoc`, `ffmpeg`, and `libvips` are intentionally **excluded** as media
   extras.
-- ImageMagick, Xvfb, and Marp are intentionally **excluded** as well.
+- ImageMagick and Marp are intentionally **excluded** as well. Xvfb is not an
+  imaging/editor extra: it is installed solely to host the **Remote browser**
+  display.
 - PDF rendering/canvas modules (reportlab, WeasyPrint, CairoSVG, fpdf, PyMuPDF,
   img2pdf, matplotlib, seaborn) are intentionally **excluded**; the shipped
   readers cover text extraction, inspection, and signature checks.
@@ -414,13 +436,15 @@ dedicated `holyclauder-preview` bridge network attached exclusively to
 [ADR-0002](docs/adr/0002-preview-route-and-sibling-bridge.md)) so the **Preview
 route** can lazily connect native-Linux loopback sibling Compose web containers
 without DNS collisions or disrupting sibling `docker compose down`. It publishes
-the terminal router (`127.0.0.1:${HOLYCLAUDER_TERMINAL_PORT:-7681}:7681`),
+the terminal router (`127.0.0.1:${HOLYCLAUDER_TERMINAL_PORT:-7681}:7681`), the
+authenticated browser surface
+(`127.0.0.1:${HOLYCLAUDER_BROWSER_PORT:-27683}:${HOLYCLAUDER_BROWSER_CONTAINER_PORT:-7684}`),
 thirteen loopback dev-server **published ports**, the web port, SSH
-(`127.0.0.1:2222:22`), and the Postgres host port by default, declares seven
+(`127.0.0.1:2222:22`), and the Postgres host port by default, declares eight
 core host bind mounts (workspace, Claude config, terminal state, three CLI
-credential stores, and host Git config), PostgreSQL's persistent volume
-(`postgres_data:/var/lib/postgresql`), and pgAdmin's `pgadmin_data` volume. The
-same file mounts the host Docker daemon socket
+credential stores, host Git config, and the browser profile), PostgreSQL's
+persistent volume (`postgres_data:/var/lib/postgresql`), and pgAdmin's
+`pgadmin_data` volume. The same file mounts the host Docker daemon socket
 (`${HOLYCLAUDER_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock`) so
 `docker`, `docker compose`, and `docker buildx` inside the container can create
 sibling containers on the host daemon (the entrypoint automatically adds `dev` to
@@ -467,6 +491,7 @@ inside the container must listen on the same port.
 | `127.0.0.1:4173:4173`, `127.0.0.1:4174:4174`, `127.0.0.1:4175:4175` | Vite preview servers |
 | `127.0.0.1:8000:8000`, `127.0.0.1:8001:8001`, `127.0.0.1:8002:8002` | Django, Flask, `python3 -m http.server`, `http-server` |
 | `127.0.0.1:${HOLYCLAUDER_WEB_PORT:-8080}:${HOLYCLAUDER_WEB_PORT:-8080}` | Arbitrary web app on an overridable port |
+| `127.0.0.1:${HOLYCLAUDER_BROWSER_PORT:-27683}:${HOLYCLAUDER_BROWSER_CONTAINER_PORT:-7684}` | Authenticated **browser surface** (Remote browser/noVNC at the origin root); VNC `5900`, noVNC `6080`, and CDP `9222` stay loopback-only |
 | `127.0.0.1:${HOLYCLAUDER_SSH_PORT:-2222}:22` | SSH server (host `2222` by default → container `22`) |
 
 PostgreSQL is also published on loopback at
@@ -559,10 +584,18 @@ control over the Docker daemon; see [Compose configuration](#compose-configurati
 - **Basic auth is not encryption.** Credentials and terminal traffic are only
   base64-encoded. Keep the port on loopback, or terminate TLS in front.
 - **Loopback by default.** The published ports are the terminal
-  (`127.0.0.1:7681`), thirteen loopback dev-server ports, the web port, SSH
+  (`127.0.0.1:7681`), the authenticated browser surface
+  (`127.0.0.1:27683`), thirteen loopback dev-server ports, the web port, SSH
   (`127.0.0.1:2222`), and the Postgres port; every binding stays on `127.0.0.1`.
-  The inner ttyd-mobile instances listen on loopback-only `7682`/`7683` and are never
-  published.
+  The inner ttyd-mobile instances listen on loopback-only `7682`/`7683`, and the
+  browser stack's VNC (`5900`), noVNC (`6080`), and Chromium DevTools (`9222`)
+  ports listen on loopback-only inside the container. None of these are published.
+- **Remote browser auth.** The browser surface authenticates both the noVNC HTTP
+  page and the `/websockify` upgrade with the same `TTYD_PASSWORD`; the router
+  strips its own Basic header before the upstream request.
+- **Disabled browser.** `HOLYCLAUDER_BROWSER_ENABLED=0` starts no Xvfb, Chromium,
+  x11vnc, or websockify and binds none of the browser stack ports; the browser
+  surface returns a clear `503`.
 - **Deliberately minimal privileges.** No `SYS_ADMIN`, no `SYS_PTRACE`, no
   `seccomp=unconfined`, no `cap_add`, no `security_opt`, and no privileged mode.
   This is the intended posture, not an omission.
@@ -780,11 +813,11 @@ marketplaces) remain under their own licenses and terms.
 │   ├── configuration.md       # env vars, ports, and mounts reference
 │   ├── first-publish.md       # pulled-artifact verification and publish tags
 │   └── runner-provisioning.md # self-hosted publish runner runbook
-├── s6-overlay/s6-rc.d/        # supervised services (terminals + sshd)
+├── s6-overlay/s6-rc.d/        # supervised services (terminals, browser, sshd)
 ├── scripts/                   # entrypoint, terminal router (`holyclauder_router/`),
-│                              # `hc-checkpoint`, plugin/LSP installers, release gate,
-│                              # auto-setup (setup.sh / setup.ps1), and
-│                              # publish-debian-dev.mjs
+│                              # browser stack supervisor, `hc-checkpoint`,
+│                              # plugin/LSP installers, release gate, auto-setup
+│                              # (setup.sh / setup.ps1), and publish-debian-dev.mjs
 └── tests/                     # smoke suites and contract tests
 ```
 
