@@ -9,6 +9,12 @@
 //   Dockerfile                                       ARG HOLYCLAUDER_VERSION=X.Y.Z
 //   README.md                                        (currently `X.Y.Z`)
 //   README.md                                        application version (X.Y.Z)
+//   README.md                                        default image tag .../holyclauder:X.Y.Z
+//   docs/configuration.md                            default image tag .../holyclauder:X.Y.Z
+//   CONTEXT.md                                       (currently `X.Y.Z`)
+//   .env.example                                     HOLYCLAUDER_IMAGE=.../holyclauder:X.Y.Z
+//   scripts/setup.sh                                 image="$IMAGE_REPO:X.Y.Z"
+//   scripts/setup.ps1                                $image = "${ImageRepo}:X.Y.Z"
 //
 // It reads and validates every target before writing anything, so a missing
 // pattern aborts the whole bump with no partial update. Pinned tool versions in
@@ -75,6 +81,16 @@ export function resolveTargetVersion(current, input) {
     }
 }
 
+function replaceExactly(text, pattern, replacement, file, description) {
+    const matches = text.match(pattern) ?? [];
+    if (matches.length !== 1) {
+        throw new Error(
+            `${file}: expected exactly one ${description}, found ${matches.length}`,
+        );
+    }
+    return text.replace(pattern, replacement);
+}
+
 export function planBump({ root, targetInput }) {
     const versionPath = join(root, 'VERSION');
     let versionRaw;
@@ -85,40 +101,91 @@ export function planBump({ root, targetInput }) {
     }
     const currentVersion = normalizeVersion(versionRaw, 'VERSION file');
     const targetVersion = resolveTargetVersion(currentVersion, targetInput);
+    const imageTag = `registry2.zarimpun.com/ddmt/holyclauder:${targetVersion}`;
 
     const dockerfilePath = join(root, 'Dockerfile');
     const dockerfile = readFileSync(dockerfilePath, 'utf8');
-    const dockerfilePattern = /^ARG HOLYCLAUDER_VERSION=\d+\.\d+\.\d+$/gm;
-    const dockerfileMatches = dockerfile.match(dockerfilePattern) ?? [];
-    if (dockerfileMatches.length !== 1) {
-        throw new Error(
-            `Dockerfile: expected exactly one 'ARG HOLYCLAUDER_VERSION=X.Y.Z' line, found ${dockerfileMatches.length}`,
-        );
-    }
-    const dockerfileAfter = dockerfile.replace(
-        dockerfilePattern,
+    const dockerfileAfter = replaceExactly(
+        dockerfile,
+        /^ARG HOLYCLAUDER_VERSION=\d+\.\d+\.\d+$/gm,
         `ARG HOLYCLAUDER_VERSION=${targetVersion}`,
+        'Dockerfile',
+        "'ARG HOLYCLAUDER_VERSION=X.Y.Z' line",
     );
 
     const readmePath = join(root, 'README.md');
     const readme = readFileSync(readmePath, 'utf8');
-    const currentlyPattern = /\(currently `\d+\.\d+\.\d+`\)/g;
-    const layoutPattern = /application version \(\d+\.\d+\.\d+\)/g;
-    const currentlyMatches = readme.match(currentlyPattern) ?? [];
-    const layoutMatches = readme.match(layoutPattern) ?? [];
-    if (currentlyMatches.length !== 1) {
-        throw new Error(
-            `README.md: expected exactly one '(currently \`X.Y.Z\`)' mention, found ${currentlyMatches.length}`,
-        );
-    }
-    if (layoutMatches.length !== 1) {
-        throw new Error(
-            `README.md: expected exactly one 'application version (X.Y.Z)' mention, found ${layoutMatches.length}`,
-        );
-    }
-    const readmeAfter = readme
-        .replace(currentlyPattern, `(currently \`${targetVersion}\`)`)
-        .replace(layoutPattern, `application version (${targetVersion})`);
+    const readmeAfter = [
+        [
+            /\(currently `\d+\.\d+\.\d+`\)/g,
+            `(currently \`${targetVersion}\`)`,
+            "'(currently `X.Y.Z`)' mention",
+        ],
+        [
+            /application version \(\d+\.\d+\.\d+\)/g,
+            `application version (${targetVersion})`,
+            "'application version (X.Y.Z)' mention",
+        ],
+        [
+            /registry2\.zarimpun\.com\/ddmt\/holyclauder:\d+\.\d+\.\d+/g,
+            imageTag,
+            'default image tag',
+        ],
+    ].reduce(
+        (text, [pattern, replacement, description]) =>
+            replaceExactly(text, pattern, replacement, 'README.md', description),
+        readme,
+    );
+
+    const configPath = join(root, 'docs', 'configuration.md');
+    const config = readFileSync(configPath, 'utf8');
+    const configAfter = replaceExactly(
+        config,
+        /registry2\.zarimpun\.com\/ddmt\/holyclauder:\d+\.\d+\.\d+/g,
+        imageTag,
+        'docs/configuration.md',
+        'default image tag',
+    );
+
+    const contextPath = join(root, 'CONTEXT.md');
+    const context = readFileSync(contextPath, 'utf8');
+    const contextAfter = replaceExactly(
+        context,
+        /currently `\d+\.\d+\.\d+`/g,
+        `currently \`${targetVersion}\``,
+        'CONTEXT.md',
+        "'currently `X.Y.Z`' mention",
+    );
+
+    const envExamplePath = join(root, '.env.example');
+    const envExample = readFileSync(envExamplePath, 'utf8');
+    const envExampleAfter = replaceExactly(
+        envExample,
+        /^HOLYCLAUDER_IMAGE=registry2\.zarimpun\.com\/ddmt\/holyclauder:\d+\.\d+\.\d+$/gm,
+        `HOLYCLAUDER_IMAGE=${imageTag}`,
+        '.env.example',
+        'HOLYCLAUDER_IMAGE tag',
+    );
+
+    const setupShPath = join(root, 'scripts', 'setup.sh');
+    const setupSh = readFileSync(setupShPath, 'utf8');
+    const setupShAfter = replaceExactly(
+        setupSh,
+        /^image="\$IMAGE_REPO:\d+\.\d+\.\d+"$/gm,
+        `image="$IMAGE_REPO:${targetVersion}"`,
+        'scripts/setup.sh',
+        "'image=\"$IMAGE_REPO:X.Y.Z\"' line",
+    );
+
+    const setupPs1Path = join(root, 'scripts', 'setup.ps1');
+    const setupPs1 = readFileSync(setupPs1Path, 'utf8');
+    const setupPs1After = replaceExactly(
+        setupPs1,
+        /\$image = "\$\{ImageRepo\}:\d+\.\d+\.\d+"/g,
+        `$image = "\${ImageRepo}:${targetVersion}"`,
+        'scripts/setup.ps1',
+        "'$image = \"${ImageRepo}:X.Y.Z\"' line",
+    );
 
     return {
         currentVersion,
@@ -141,6 +208,36 @@ export function planBump({ root, targetInput }) {
                 absolutePath: readmePath,
                 before: readme,
                 after: readmeAfter,
+            },
+            {
+                file: 'docs/configuration.md',
+                absolutePath: configPath,
+                before: config,
+                after: configAfter,
+            },
+            {
+                file: 'CONTEXT.md',
+                absolutePath: contextPath,
+                before: context,
+                after: contextAfter,
+            },
+            {
+                file: '.env.example',
+                absolutePath: envExamplePath,
+                before: envExample,
+                after: envExampleAfter,
+            },
+            {
+                file: 'scripts/setup.sh',
+                absolutePath: setupShPath,
+                before: setupSh,
+                after: setupShAfter,
+            },
+            {
+                file: 'scripts/setup.ps1',
+                absolutePath: setupPs1Path,
+                before: setupPs1,
+                after: setupPs1After,
             },
         ],
     };

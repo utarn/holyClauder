@@ -183,9 +183,47 @@ export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-/home/dev/.config}"
 export XDG_DOWNLOAD_DIR="$DOWNLOAD_DIR"
 
 pids=()
+CHROMIUM_PID=""
+
+# Close Chromium through CDP on shutdown. Chromium does not flush the cookie /
+# history databases on SIGTERM; Browser.close is a clean shutdown that persists
+# them to the profile. Keep it short so s6's stop window is respected.
+cdp_close_chromium() {
+    [ -n "$CHROMIUM_PID" ] || return 0
+    kill -0 "$CHROMIUM_PID" 2>/dev/null || return 0
+    python3 -I - "$CDP_PORT" <<'PY' 2>/dev/null || true
+import asyncio
+import sys
+
+import aiohttp
+
+
+async def main() -> None:
+    port = sys.argv[1]
+    timeout = aiohttp.ClientTimeout(total=2)
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        async with session.get(f"http://127.0.0.1:{port}/json/version") as response:
+            if response.status != 200:
+                return
+            info = await response.json()
+        ws_url = info.get("webSocketDebuggerUrl")
+        if not ws_url:
+            return
+        async with session.ws_connect(ws_url) as ws:
+            await ws.send_json({"id": 1, "method": "Browser.close"})
+
+
+asyncio.run(main())
+PY
+    for _ in $(seq 1 30); do
+        kill -0 "$CHROMIUM_PID" 2>/dev/null || break
+        sleep 0.1
+    done
+}
 
 cleanup() {
     trap - TERM INT EXIT
+    cdp_close_chromium
     for pid in "${pids[@]}"; do
         kill "$pid" 2>/dev/null || true
     done
@@ -218,8 +256,11 @@ log "openbox started"
 # updates). `-seldir send,recv` states that both directions are intentional;
 # do not add -noclipboard/-nosetclipboard. Clipboard is text-only and is
 # carried over the existing loopback-only VNC stream, so this does not widen
-# any binding.
-x11vnc -display "$DISPLAY_NUM" \
+# any binding. `X11VNC_AVOID_WINDOWS=never` skips x11vnc's display-manager
+# heuristic, which otherwise delays creating its selection-owner window for
+# 8-45s after a viewer connects and drops an early ClientCutText; this is a
+# container, so there is no display manager to wait for.
+X11VNC_AVOID_WINDOWS=never x11vnc -display "$DISPLAY_NUM" \
     -rfbport "$VNC_PORT" \
     -listen 127.0.0.1 \
     -localhost \
@@ -262,6 +303,14 @@ for _ in $(seq 1 100); do
 done
 PICKER_URL="http://127.0.0.1:${PICKER_PORT}/"
 
+# Chromium refuses to use a profile whose SingletonLock names another host,
+# which is exactly what happens after the container is recreated with the same
+# persistent profile mount. Remove only the singleton files; cookies, history,
+# logins, and Preferences stay intact.
+rm -f "$PROFILE_DIR/SingletonLock" \
+    "$PROFILE_DIR/SingletonCookie" \
+    "$PROFILE_DIR/SingletonSocket" 2>/dev/null || true
+
 # shellcheck disable=SC2086  # CHROMIUM_FLAGS is intentionally word-split
 "$CHROMIUM_BIN" ${CHROMIUM_FLAGS:-} \
     --no-sandbox --disable-gpu --disable-dev-shm-usage \
@@ -273,7 +322,8 @@ PICKER_URL="http://127.0.0.1:${PICKER_PORT}/"
     --disable-component-update --disable-default-apps \
     --password-store=basic --use-mock-keychain \
     --new-window "$PICKER_URL" &
-pids+=("$!")
+CHROMIUM_PID=$!
+pids+=("$CHROMIUM_PID")
 log "Chromium started (profile=${PROFILE_DIR}, CDP=127.0.0.1:${CDP_PORT}, start=${PICKER_URL})"
 
 # Belt-and-suspenders for the seeded Preferences: ask Chromium over CDP to save

@@ -341,7 +341,8 @@ dry_run() {
     printf '  6. tests/compose_contract_smoke.sh\n'
     printf '  7. tests/browser_smoke.sh\n'
     printf 'image checks: claude version+sha256, 29-plugin inventory, 13 LSP servers,\n'
-    printf '  managed rules, residue, secrets, pinned Python suite, real-image registry\n'
+    printf '  managed rules, residue, secrets, browser binaries/noVNC/s6 service,\n'
+    printf '  pinned Python suite, real-image registry\n'
     printf 'extra checks: image metadata, auth, route matrix, security, seeding, persistence, lifecycle, budgets\n'
     printf 'no Docker commands were run\n'
 }
@@ -1740,6 +1741,52 @@ PY
         "profile 0700 owned by ${PUID}:${PGID}; Chromium downloads default to /workspace/.downloads"
 }
 
+check_browser_image_contract() {
+    local summary
+    # The remote browser is shipped in the image itself: assert the runtime
+    # binaries/packages, the bundled noVNC client, the s6 longrun that starts
+    # the stack as `dev`, and that no profile/cookie state is baked in.
+    summary="$(image_exec "$(cat <<'EOS'
+set -e
+for cmd in Xvfb x11vnc websockify openbox xdotool chromium xdpyinfo xwininfo xauth; do
+    command -v "$cmd" >/dev/null 2>&1 \
+        || { echo "missing browser binary: $cmd"; exit 1; }
+done
+for path in /usr/share/novnc/vnc.html /usr/share/novnc/index.html; do
+    test -f "$path" || { echo "missing noVNC file: $path"; exit 1; }
+done
+grep -Fq 'vnc.html?autoconnect=1' /usr/share/novnc/index.html \
+    || { echo "noVNC index is not the auto-connecting client stub"; exit 1; }
+test "$(cat /etc/s6-overlay/s6-rc.d/terminal-browser/type)" = "longrun" \
+    || { echo "terminal-browser is not a longrun service"; exit 1; }
+run_script=/etc/s6-overlay/s6-rc.d/terminal-browser/run
+test -f "$run_script" || { echo "missing terminal-browser run script"; exit 1; }
+test -x "$run_script" || { echo "terminal-browser run script is not executable"; exit 1; }
+grep -Fq '/command/s6-setuidgid dev' "$run_script" \
+    || { echo "terminal-browser does not run as dev"; exit 1; }
+grep -Fq '/usr/local/bin/holyclauder-browser-stack' "$run_script" \
+    || { echo "terminal-browser does not exec the browser stack"; exit 1; }
+test -x /usr/local/bin/holyclauder-browser-stack \
+    || { echo "missing browser stack supervisor"; exit 1; }
+test -f /etc/s6-overlay/user-bundles.d/user/contents.d/terminal-browser \
+    || { echo "terminal-browser is not bundled into the user bundle"; exit 1; }
+for path in \
+    /home/dev/.config/holyclauder/browser \
+    /home/dev/.config/chromium \
+    /home/dev/.cache/chromium \
+    /root/.config/chromium; do
+    test ! -e "$path" || { echo "baked browser profile state: $path"; exit 1; }
+done
+test -z "$(find /home/dev/.config /root/.config -maxdepth 2 \
+    \( -name 'Cookies' -o -name 'Login Data' -o -name 'Local State' \) \
+    -print -quit 2>/dev/null)" \
+    || { echo "baked cookie/login state found"; exit 1; }
+echo "browser binaries + noVNC + s6 terminal-browser present; no baked profile state"
+EOS
+)")" || fail_check "browser.image" "browser image contract failed: ${summary}"
+    pass_check "browser.image" "$summary"
+}
+
 check_health() {
     local status
     wait_for_healthy
@@ -1803,7 +1850,7 @@ check_toolchains() {
     check_contains "toolchain.redis-cli" "redis-cli" "$(tc_capture 'redis-cli --version')"
     check_nonempty "toolchain.sqlite3" "$(tc_capture 'sqlite3 --version')"
     check_contains "toolchain.mysql" "Distrib" "$(tc_capture 'mysql --version')"
-    check_contains "toolchain.chromium" "Chromium 156.0.8078.129" \
+    check_contains "toolchain.chromium" "Chromium 156.0.8078.149" \
         "$(tc_capture 'chromium --version')"
     check_contains "toolchain.playwright" "1.65.2" "$(tc_capture 'playwright --version')"
 
@@ -2468,6 +2515,7 @@ run_image_checks() {
     check_managed_rules
     check_residue
     check_secrets
+    check_browser_image_contract
     check_python_suite
     check_registry_runtime
     run_lsp_smoke

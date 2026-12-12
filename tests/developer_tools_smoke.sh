@@ -227,7 +227,7 @@ dev_exec mysql --help >/dev/null || fail "mysql --help failed"
 printf '[devtools] %-20s %s\n' "database help" "psql/redis-cli/sqlite3/mysql OK"
 
 # ---------- Chromium ----------
-check_contains "chromium --version" "Chromium 156.0.8078.129" "$(dev_exec chromium --version | tr -d '\r')"
+check_contains "chromium --version" "Chromium 156.0.8078.149" "$(dev_exec chromium --version | tr -d '\r')"
 dev_exec test -r /usr/lib/chromium/chromium || fail "dev cannot read /usr/lib/chromium/chromium"
 dev_exec test -x /usr/lib/chromium/chromium || fail "dev cannot execute /usr/lib/chromium/chromium"
 printf '[devtools] %-20s %s\n' "in-container env" \
@@ -376,4 +376,4 @@ printf '%s\n' "$excluded_python_out" | grep -q 'excluded-python:none' \
     || fail "an excluded Python module is importable"
 printf '[devtools] %-20s %s\n' "excluded commands" "pandoc/ffmpeg/vips/marp absent"
 
-printf '[devtools] PASS: gh=2.106.1 glab=1.135.0 chromium=156.0.8078.129 playwright=1.65.2 (node+python)\n'
+printf '[devtools] PASS: gh=2.106.1 glab=1.135.0 chromium=156.0.8078.149 playwright=1.65.2 (node+python)\n'

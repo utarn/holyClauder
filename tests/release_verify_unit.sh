@@ -383,6 +383,20 @@ else
     fail "release gate asserts 0700 profile mount and workspace downloads"
 fi
 
+# The image contract asserts the browser packages/binaries, the bundled noVNC
+# client, and the s6 terminal-browser service (type/run, runs as dev, bundled).
+if grep -Fq "check_browser_image_contract" "$GATE" \
+    && grep -Fq "browser.image" "$GATE" \
+    && grep -Fq "terminal-browser" "$GATE" \
+    && grep -Fq "s6-setuidgid dev" "$GATE" \
+    && grep -Fq "xdpyinfo" "$GATE" \
+    && grep -Fq "no baked profile state" "$GATE"; then
+    pass "release gate asserts browser binaries, noVNC, and the s6 service"
+else
+    OUTPUT="release-verify.sh is missing the browser image/s6 contract"
+    fail "release gate asserts browser binaries, noVNC, and the s6 service"
+fi
+
 # ------------------------------------------------------------------------------
 # Summary.
 # ------------------------------------------------------------------------------

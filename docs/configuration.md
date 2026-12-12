@@ -33,7 +33,7 @@ relative to it.
 | `HOLYCLAUDER_WEB_PORT` | `8080` | Host and container port used by the active `HOLYCLAUDER_WEB_PORT` mapping. The app inside the container must listen on the same port. Loopback-bound like every other published port. |
 | `HOLYCLAUDER_PUBLISHED_PORTS` | `3000,5173,5174,5175,4321,4322,4323,4173,4174,4175,8000,8001,8002` | Comma- or whitespace-separated list of published application ports. The thirteen dev-server ports are published by default, and an unset value (or one absent from `.env`) resolves to the same list. Change it only when you alter the Compose mappings (for example `13000:3000`) so the managed `/etc/claude-code/CLAUDE.md` rules use that preference order. Set it to an explicitly empty value (`HOLYCLAUDER_PUBLISHED_PORTS=`) to write no rule and remove a HolyClauder-managed one. |
 | `HOLYCLAUDER_UPLOAD_TTL_DAYS` | `7` | Retention period (in days) for browser-uploaded files stored in `/workspace/.uploads/` via `/claude`, `/shell`, or the **Files route** (`/files`). Expired files are lazily pruned on upload requests. Set to `0` to disable automatic pruning. |
-| `HOLYCLAUDER_IMAGE` | `registry2.zarimpun.com/ddmt/holyclauder:1.0.0` | Image tag Compose runs. Override to pin another published tag or an image built elsewhere. The setup scripts write this tag for a new `.env` and update an existing `.env` to it when it differs. |
+| `HOLYCLAUDER_IMAGE` | `registry2.zarimpun.com/ddmt/holyclauder:1.1.0` | Image tag Compose runs. Override to pin another published tag or an image built elsewhere. The setup scripts write this tag for a new `.env` and update an existing `.env` to it when it differs. |
 | `HOLYCLAUDER_CONTAINER_NAME` | `holyclauder` | Container name. Override when running a second instance beside the normal stack. |
 
 ### Remote browser
@@ -57,6 +57,11 @@ DevTools endpoint bind `127.0.0.1` inside the container and are never published.
 | `HOLYCLAUDER_BROWSER_VNC_PORT` | `5900` | Loopback-only x11vnc port. Never publish it. |
 | `HOLYCLAUDER_BROWSER_NOVNC_PORT` | `6080` | Loopback-only websockify/noVNC port. Never publish it. |
 | `HOLYCLAUDER_BROWSER_CDP_PORT` | `9222` | Loopback-only Chromium DevTools (CDP) endpoint used by tests and tooling. Never publish it. |
+
+Basic auth is not encryption: the noVNC page and its `/websockify` WebSocket
+carry `TTYD_PASSWORD` base64-encoded only. Keep the surface on `127.0.0.1`, or
+terminate TLS in front of it (and keep authentication) before widening the
+binding.
 
 #### Input, clipboard, scaling, and mobile
 

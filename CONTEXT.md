@@ -79,6 +79,13 @@ the origin root (`HOLYCLAUDER_BROWSER_PORT`, default host `27683` to container
 entry point to the **Remote browser**.
 _Avoid_: VNC port, noVNC route
 
+**App picker**:
+The loopback-only start page the **Remote browser** opens by default
+(`HOLYCLAUDER_BROWSER_PICKER_PORT`, default `7685`; never published). It lists
+running apps at their native origins and includes an address bar that accepts
+full `http(s)://` URLs or `host:port` shorthand such as `localhost:5173`.
+_Avoid_: home page, start page URL
+
 **Studio**:
 The `/studio` split-screen route on the terminal router pairing `/claude` beside a
 live preview route viewport.
@@ -158,6 +165,6 @@ _Avoid_: global prompt, system prompt file
 
 **Image tag**:
 A published reference for `registry2.zarimpun.com/ddmt/holyclauder`:
-`X.Y.Z`/`vX.Y.Z` (read from `VERSION`, currently `1.0.0`), `sha-<12>`, and
+`X.Y.Z`/`vX.Y.Z` (read from `VERSION`, currently `1.1.0`), `sha-<12>`, and
 `latest`, for `linux/amd64` only.
 _Avoid_: build number, release ID

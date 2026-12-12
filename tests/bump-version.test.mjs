@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    unlinkSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,13 +34,62 @@ const README = [
     '└── Dockerfile',
     '```',
     '',
+    'A new `.env` sets',
+    '`HOLYCLAUDER_IMAGE=registry2.zarimpun.com/ddmt/holyclauder:1.0.0`.',
+    '',
 ].join('\n');
+
+const CONFIGURATION = [
+    '| `HOLYCLAUDER_IMAGE` | `registry2.zarimpun.com/ddmt/holyclauder:1.0.0` | Image tag Compose runs. |',
+    '',
+].join('\n');
+
+const CONTEXT = [
+    '**Image tag**:',
+    'A published reference: `X.Y.Z`/`vX.Y.Z` (read from `VERSION`, currently `1.0.0`), `sha-<12>`, and `latest`.',
+    '',
+].join('\n');
+
+const ENV_EXAMPLE = [
+    '# Image tag used by docker compose.',
+    'HOLYCLAUDER_IMAGE=registry2.zarimpun.com/ddmt/holyclauder:1.0.0',
+    '',
+].join('\n');
+
+const SETUP_SH = [
+    '#!/usr/bin/env bash',
+    'version="$(tr -d \'[:space:]\' <VERSION)"',
+    'image="$IMAGE_REPO:1.0.0"',
+    '',
+].join('\n');
+
+const SETUP_PS1 = [
+    '$version = (Get-Content -LiteralPath \'VERSION\' -Raw).Trim()',
+    '$image = "${ImageRepo}:1.0.0"',
+    '',
+].join('\n');
+
+const TARGET_FILES = [
+    'VERSION',
+    'Dockerfile',
+    'README.md',
+    'docs/configuration.md',
+    'CONTEXT.md',
+    '.env.example',
+    'scripts/setup.sh',
+    'scripts/setup.ps1',
+];
 
 function fixture({
     version = '1.0.0',
     dockerfileVersion = version,
     readme = README,
     dockerfile,
+    configuration = CONFIGURATION,
+    context = CONTEXT,
+    envExample = ENV_EXAMPLE,
+    setupSh = SETUP_SH,
+    setupPs1 = SETUP_PS1,
 } = {}) {
     const root = mkdtempSync(join(tmpdir(), 'holyclauder-bump-'));
     writeFileSync(join(root, 'VERSION'), `${version}\n`, 'utf8');
@@ -43,6 +99,13 @@ function fixture({
         'utf8',
     );
     writeFileSync(join(root, 'README.md'), readme, 'utf8');
+    mkdirSync(join(root, 'docs'));
+    writeFileSync(join(root, 'docs', 'configuration.md'), configuration, 'utf8');
+    writeFileSync(join(root, 'CONTEXT.md'), context, 'utf8');
+    writeFileSync(join(root, '.env.example'), envExample, 'utf8');
+    mkdirSync(join(root, 'scripts'));
+    writeFileSync(join(root, 'scripts', 'setup.sh'), setupSh, 'utf8');
+    writeFileSync(join(root, 'scripts', 'setup.ps1'), setupPs1, 'utf8');
     return root;
 }
 
@@ -84,13 +147,13 @@ test('resolveTargetVersion accepts bump kinds and explicit versions', () => {
     assert.throws(() => resolveTargetVersion('1.2.3', 'banana'), /invalid version or bump kind 'banana'/);
 });
 
-test('planBump and applyBump rewrite all four spots', () => {
+test('planBump and applyBump rewrite every version location', () => {
     const root = fixture();
     try {
         const plan = planBump({ root, targetInput: 'minor' });
         assert.equal(plan.currentVersion, '1.0.0');
         assert.equal(plan.targetVersion, '1.1.0');
-        assert.deepEqual(plan.changes.map((change) => change.file), ['VERSION', 'Dockerfile', 'README.md']);
+        assert.deepEqual(plan.changes.map((change) => change.file), TARGET_FILES);
 
         applyBump(plan.changes);
 
@@ -99,7 +162,19 @@ test('planBump and applyBump rewrite all four spots', () => {
         const readme = read(root, 'README.md');
         assert.match(readme, /\(currently `1\.1\.0`\)/);
         assert.match(readme, /application version \(1\.1\.0\)/);
+        assert.match(readme, /holyclauder:1\.1\.0/);
         assert.doesNotMatch(readme, /1\.0\.0/);
+        assert.match(
+            read(root, 'docs/configuration.md'),
+            /holyclauder:1\.1\.0/,
+        );
+        assert.match(read(root, 'CONTEXT.md'), /currently `1\.1\.0`/);
+        assert.match(read(root, '.env.example'), /^HOLYCLAUDER_IMAGE=.*:1\.1\.0$/m);
+        assert.match(read(root, 'scripts/setup.sh'), /^image="\$IMAGE_REPO:1\.1\.0"$/m);
+        assert.match(
+            read(root, 'scripts/setup.ps1'),
+            /^\$image = "\$\{ImageRepo\}:1\.1\.0"$/m,
+        );
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
@@ -175,6 +250,17 @@ test('planBump aborts when only one README mention is present', () => {
     });
     try {
         assert.throws(() => planBump({ root, targetInput: 'patch' }), /README\.md/);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('planBump aborts without writing when a setup default is missing', () => {
+    const root = fixture({ setupSh: '#!/usr/bin/env bash\n' });
+    try {
+        assert.throws(() => planBump({ root, targetInput: 'patch' }), /scripts\/setup\.sh/);
+        assert.equal(read(root, 'VERSION'), '1.0.0\n');
+        assert.equal(read(root, '.env.example'), ENV_EXAMPLE);
     } finally {
         rmSync(root, { recursive: true, force: true });
     }

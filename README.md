@@ -160,7 +160,7 @@ Bash also accepts the equivalent flags.
 | `HOLYCLAUDER_SETUP_SOURCE_URL` | — | — | Windows only: URL used when a piped run relaunches itself elevated. |
 
 A newly created `.env` sets
-`HOLYCLAUDER_IMAGE=registry2.zarimpun.com/ddmt/holyclauder:1.0.0`. An existing
+`HOLYCLAUDER_IMAGE=registry2.zarimpun.com/ddmt/holyclauder:1.1.0`. An existing
 `.env` gets the key added when it is absent (or repaired when empty) and
 updated to that tag when it differs; all other values are preserved. When
 starting the stack, both scripts resolve the image Compose will actually use
@@ -222,6 +222,7 @@ between them with a shared persisted `EN / ไทย / 中文` language selector
 | `/shell` | Login shell (`bash -l` in `/workspace`) with `claudey`/`ccc` (start Claude with permissions bypassed), `checkpoint`, and `undo` aliases plus drag-and-drop, clipboard paste, and mobile uploads. |
 | `/preview/<port>/` | **Preview route** — streaming HTTP and WebSocket proxy over single port `7681` for detected in-container dev servers (IPv4 and IPv6-only `[::1]`) and sibling Docker Compose web containers. Strips router Basic Auth while preserving app `Bearer`/custom headers, streams SSE/SSR, negotiates WebSocket subprotocols (such as `vite-hmr`), and provides a direct `http://127.0.0.1:<port>` escape hatch. |
 | `/database` | **Database route** — proxies the internal pgAdmin 4 service (opens in a new tab from the Mission Control Strip; no host port published). |
+| Browser surface (`127.0.0.1:${HOLYCLAUDER_BROWSER_PORT:-27683}` → container `${HOLYCLAUDER_BROWSER_CONTAINER_PORT:-7684}`) | **Remote browser** — dedicated authenticated noVNC listener (not a path on `7681`), proxied at the origin root with the same Basic auth. The **App picker** start page and interface address bar load apps at native origins; VNC `5900`, noVNC `6080`, picker `7685`, and CDP `9222` stay loopback-only. |
 
 The **Remote browser** has its own authenticated surface on
 `http://127.0.0.1:${HOLYCLAUDER_BROWSER_PORT:-27683}/` (same Basic auth). It
@@ -236,7 +237,9 @@ listing detected apps plus an address bar that accepts full `http(s)://` URLs or
 `host:port` shorthand such as `localhost:5173`. The **Preview route** above
 remains the inline, path-prefixed preview. Unauthenticated HTTP and WebSocket
 requests to the browser surface return `401`; an authenticated browser page
-connects to `/websockify` for the VNC stream.
+connects to `/websockify` for the VNC stream. See
+[ADR-0004](docs/adr/0004-remote-browser.md) for the isolation, exposure, and
+privacy rationale.
 
 #### Input, clipboard, and scaling
 
@@ -377,7 +380,7 @@ artifact with SHA-256 verification; a checksum mismatch fails the build closed.
 | GitHub CLI (`gh`) | 2.106.1 | Persisted at `/home/dev/.config/gh`. |
 | GitLab CLI (`glab`) | 1.135.0 | Persisted at `/home/dev/.config/glab-cli`. |
 | Bright Data CLI (`bdata`, `brightdata`) | 0.4.2 | Persisted at `/home/dev/.config/brightdata-cli`. |
-| Chromium | 156.0.8078.129-1~deb12u1 | Debian security build, driven by Playwright and by the **Remote browser** on Xvfb. |
+| Chromium | 156.0.8078.149-1~deb12u1 | Debian security build, driven by Playwright and by the **Remote browser** on Xvfb. |
 | Xvfb / x11vnc | Debian bookworm | Virtual X display and loopback-only VNC server for the **Remote browser**. |
 | noVNC / websockify | Debian bookworm | Loopback-only WebSocket VNC bridge and noVNC web client. |
 | openbox | Debian bookworm | Minimal window manager so Chromium dialogs and focus behave normally. |
@@ -640,7 +643,10 @@ control over the Docker daemon; see [Compose configuration](#compose-configurati
   Override it in `.env` on any shared or non-loopback host — the default is
   public and must not be treated as a secret.
 - **Basic auth is not encryption.** Credentials and terminal traffic are only
-  base64-encoded. Keep the port on loopback, or terminate TLS in front.
+  base64-encoded. Keep the port on loopback, or terminate TLS in front. This
+  includes the **browser surface**: the noVNC page and its `/websockify`
+  WebSocket are authenticated but unencrypted, so terminate TLS in front before
+  widening that binding.
 - **Loopback by default.** The published ports are the terminal
   (`127.0.0.1:7681`), the authenticated browser surface
   (`127.0.0.1:27683`), thirteen loopback dev-server ports, the web port, SSH
@@ -681,7 +687,7 @@ control over the Docker daemon; see [Compose configuration](#compose-configurati
 
 Images are published as `registry2.zarimpun.com/ddmt/holyclauder` for
 `linux/amd64` by `.github/workflows/publish-image.yml`. The image and application
-version lives in [VERSION](VERSION) (currently `1.0.0`).
+version lives in [VERSION](VERSION) (currently `1.1.0`).
 
 | Tag | When |
 | --- | --- |
@@ -696,7 +702,8 @@ create a multi-platform manifest.
 
 Bump the version with `node scripts/bump-version.mjs patch` (or `minor`,
 `major`, or an explicit `X.Y.Z`). It updates `VERSION`, the `Dockerfile`
-default, and the two version mentions in this README.
+default, the README version and default-image mentions, `CONTEXT.md`,
+`docs/configuration.md`, `.env.example`, and both setup scripts.
 
 Runner setup, SELinux notes, and operational rules are in
 [docs/runner-provisioning.md](docs/runner-provisioning.md). Pulled-artifact
@@ -863,7 +870,7 @@ marketplaces) remain under their own licenses and terms.
 
 ```text
 .
-├── VERSION                    # HolyClauder image and application version (1.0.0)
+├── VERSION                    # HolyClauder image and application version (1.1.0)
 ├── Dockerfile                 # amd64 build; pinned downloads and checksums
 ├── Dockerfile.debian-dev      # reusable Debian build base (deps + tmux 3.8)
 ├── docker-compose.yml         # the Compose stack (holyclauder + postgres + pgadmin)
