@@ -112,18 +112,63 @@ ln -sfn /usr/bin/batcat /usr/local/bin/bat
 # noVNC ships vnc.html but no index.html. Serve an auto-connecting index at
 # the browser surface origin root so opening the authenticated surface lands
 # directly on the live Chromium display.
+#
+# Client configuration (docs/EMBEDDING.md, noVNC 1.3.0 in Debian bookworm):
+#   autoconnect=1          connect as soon as the page loads
+#   resize=scale           scale the fixed Xvfb display to fit the client
+#                          viewport; this is client-side only and does not
+#                          resize the remote display
+#   reconnect=1            reconnect after a dropped noVNC/VNC stream
+#   reconnect_delay=1000   retry quickly after an s6/x11vnc restart
+#   show_dot=1             render a visible dot for the pointer when the
+#                          remote cursor shape is unavailable
+#   path=websockify        relative WebSocket path at the origin root, so the
+#                          authenticated browser-surface proxy carries it
+#
+# Keyboard, mouse, and touch input (including noVNC's mobile touch buttons and
+# gesture-to-mouse mapping) are handled by vnc.html itself; no extra parameter
+# enables them. The page is responsive because vnc.html carries
+# width=device-width and the touch-device UI, and this wrapper adds the same
+# viewport meta plus a readable fallback.
 if [ -f /usr/share/novnc/vnc.html ]; then
   cat > /usr/share/novnc/index.html <<'HTML'
 <!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>HolyClauder Remote Browser — noVNC</title>
-<meta http-equiv="refresh" content="0; url=vnc.html?autoconnect=1&amp;resize=scale&amp;path=websockify">
+<title>HolyClauder Remote Browser</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta http-equiv="refresh" content="0; url=vnc.html?autoconnect=1&amp;resize=scale&amp;reconnect=1&amp;reconnect_delay=1000&amp;show_dot=1&amp;path=websockify">
+<style>
+  :root { color-scheme: dark light; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    padding: max(1rem, env(safe-area-inset-top))
+             max(1rem, env(safe-area-inset-right))
+             max(1rem, env(safe-area-inset-bottom))
+             max(1rem, env(safe-area-inset-left));
+    background: #0b0f14;
+    color: #e6edf3;
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 34rem; text-align: center; }
+  h1 { font-size: clamp(1.25rem, 4vw, 1.75rem); margin: 0 0 0.75rem; }
+  a { color: #7cc4ff; }
+  .muted { color: #9aa7b4; font-size: 0.95rem; }
+</style>
 </head>
 <body>
-<p>Opening the HolyClauder Remote Browser (noVNC)…
-<a href="vnc.html?autoconnect=1&amp;resize=scale&amp;path=websockify">Continue</a></p>
+<main>
+<h1>HolyClauder Remote Browser</h1>
+<p>Connecting to the live Chromium display…</p>
+<p><a href="vnc.html?autoconnect=1&amp;resize=scale&amp;reconnect=1&amp;reconnect_delay=1000&amp;show_dot=1&amp;path=websockify">Open the remote browser</a></p>
+<p class="muted">The fixed virtual display scales to fit this window. Use the noVNC clipboard panel to paste text; file uploads belong to the Files route.</p>
+</main>
 </body>
 </html>
 HTML
@@ -137,6 +182,9 @@ done
 test -f /usr/share/novnc/vnc.html
 test -f /usr/share/novnc/index.html
 grep -Fq 'vnc.html?autoconnect=1' /usr/share/novnc/index.html
+grep -Fq 'resize=scale' /usr/share/novnc/index.html
+grep -Fq 'path=websockify' /usr/share/novnc/index.html
+grep -Fq 'name="viewport"' /usr/share/novnc/index.html
 
 FZF_ASSET="fzf-${FZF_VERSION}-linux_${DEB_ARCH}.tar.gz"
 GITHUB_CLI_PACKAGE="gh_${GITHUB_CLI_VERSION}_linux_${DEB_ARCH}.deb"

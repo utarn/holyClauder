@@ -12,8 +12,10 @@ import sys
 import tempfile
 import unittest
 import asyncio
+from html.parser import HTMLParser
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 
 import yaml
 from aiohttp import ClientSession, WSServerHandshakeError, WSMsgType, web
@@ -1220,6 +1222,164 @@ class TestBrowserImageContract(unittest.TestCase):
         )
         self.assertIn('id="hc-files-downloads-btn"', ui)
         self.assertIn('loadDirectory(".downloads")', ui)
+
+
+class _ClientPageParser(HTMLParser):
+    """Collect the meta tags and links from the generated noVNC wrapper."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.metas: list[dict[str, str]] = []
+        self.links: list[dict[str, str]] = []
+
+    def handle_starttag(
+        self, tag: str, attrs: list[tuple[str, str | None]]
+    ) -> None:
+        values = {name: value or "" for name, value in attrs}
+        if tag == "meta":
+            self.metas.append(values)
+        elif tag == "a":
+            self.links.append(values)
+
+
+def _generated_client_index() -> str:
+    installer = (REPO_ROOT / "scripts/install-developer-tools.sh").read_text(
+        encoding="utf-8"
+    )
+    match = re.search(
+        r"cat > /usr/share/novnc/index\.html <<'HTML'\n(.*?)\nHTML\n",
+        installer,
+        re.S,
+    )
+    assert match is not None, "generated noVNC index.html heredoc not found"
+    return match.group(1)
+
+
+def _client_query(link: str) -> dict[str, list[str]]:
+    parts = urlsplit(link)
+    return parse_qs(parts.query, keep_blank_values=True)
+
+
+class TestBrowserClientHardening(unittest.TestCase):
+    """Structural contracts for the origin-root noVNC client page."""
+
+    def test_generated_client_page_is_responsive_and_auto_connects(self) -> None:
+        page = _generated_client_index()
+        parser = _ClientPageParser()
+        parser.feed(page)
+
+        viewports = [
+            meta["content"]
+            for meta in parser.metas
+            if meta.get("name") == "viewport"
+        ]
+        self.assertEqual(len(viewports), 1, viewports)
+        self.assertIn("width=device-width", viewports[0])
+        self.assertIn("initial-scale=1.0", viewports[0])
+        self.assertIn("viewport-fit=cover", viewports[0])
+
+        # Both the meta refresh and the visible fallback link must point at
+        # the relative vnc.html client (never an absolute origin), so the
+        # authenticated origin-root proxy keeps carrying every request.
+        refresh = [
+            meta["content"]
+            for meta in parser.metas
+            if meta.get("http-equiv", "").lower() == "refresh"
+        ]
+        self.assertEqual(len(refresh), 1, refresh)
+        match = re.search(r"url=(\S+)$", refresh[0])
+        self.assertIsNotNone(match, refresh[0])
+        refresh_href = match.group(1)
+
+        candidate_links = [
+            link.get("href", "")
+            for link in parser.links
+            if link.get("href", "").startswith("vnc.html")
+        ]
+        self.assertEqual(len(candidate_links), 1, parser.links)
+
+        for href in (refresh_href, candidate_links[0]):
+            self.assertFalse(
+                urlsplit(href).netloc,
+                f"client link must stay origin-root relative: {href}",
+            )
+            self.assertEqual(urlsplit(href).path, "vnc.html")
+            query = _client_query(href)
+            self.assertEqual(query.get("autoconnect"), ["1"])
+            self.assertEqual(query.get("resize"), ["scale"])
+            self.assertEqual(query.get("path"), ["websockify"])
+            self.assertEqual(query.get("reconnect"), ["1"])
+            self.assertEqual(query.get("reconnect_delay"), ["1000"])
+            self.assertEqual(query.get("show_dot"), ["1"])
+
+        # Client-side scaling must be the configured mode; remote resizing is
+        # explicitly out of scope for the fixed Xvfb display.
+        self.assertNotIn("resize=remote", page)
+        self.assertNotIn("resize=off", page)
+
+    def test_generated_client_page_has_readable_mobile_layout(self) -> None:
+        page = _generated_client_index()
+        self.assertIn("viewport-fit=cover", page)
+        self.assertIn("env(safe-area-inset-top)", page)
+        self.assertIn("env(safe-area-inset-bottom)", page)
+        self.assertIn("system-ui", page)
+        self.assertIn("clamp(", page)
+        # The wrapper must not hard-code a pixel width that would overflow a
+        # phone viewport.
+        self.assertNotIn("width: 1440px", page)
+        self.assertNotIn("width:1440px", page)
+
+    def test_vnc_stack_enables_text_clipboard_without_weakening_loopback(
+        self,
+    ) -> None:
+        stack = (REPO_ROOT / "scripts/browser-stack.sh").read_text(
+            encoding="utf-8"
+        )
+        start = stack.index('x11vnc -display "$DISPLAY_NUM"')
+        end = stack.index('pids+=("$!")', start)
+        invocation = stack[start:end]
+        self.assertIn("-seldir send,recv", invocation)
+        self.assertIn("-listen 127.0.0.1", invocation)
+        self.assertIn("-localhost", invocation)
+        for disabled in ("-noclipboard", "-nosetclipboard", "-viewonly"):
+            self.assertNotIn(disabled, invocation, disabled)
+        # Clipboard rides the existing loopback-only VNC port; no new listener
+        # or host binding is introduced for it.
+        self.assertEqual(invocation.count("-rfbport"), 1)
+        self.assertNotIn("0.0.0.0:", invocation)
+
+    def test_chromium_keeps_normal_window_for_picker_and_toolbar(self) -> None:
+        stack = (REPO_ROOT / "scripts/browser-stack.sh").read_text(
+            encoding="utf-8"
+        )
+        for forbidden in ("--kiosk", "--app=", "--start-fullscreen"):
+            self.assertNotIn(forbidden, stack, forbidden)
+        self.assertIn("--new-window", stack)
+        self.assertIn("$PICKER_URL", stack)
+
+    def test_docs_document_input_clipboard_scaling_mobile_and_limits(
+        self,
+    ) -> None:
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        configuration = (REPO_ROOT / "docs/configuration.md").read_text(
+            encoding="utf-8"
+        )
+        env_example = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
+        combined = "\n".join((readme, configuration, env_example))
+        for needle in (
+            "HOLYCLAUDER_BROWSER_RESOLUTION",
+            "resize=scale",
+            "text only",
+            "Clipboard",
+            "touch",
+            "fixed resolution",
+            "drag-and-drop",
+            "Files route",
+            "secure context",
+        ):
+            self.assertIn(needle, combined, needle)
+        self.assertIn("HOLYCLAUDER_BROWSER_RESOLUTION", env_example)
+        self.assertIn("never resized", env_example)
 
 
 if __name__ == "__main__":

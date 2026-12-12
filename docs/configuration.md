@@ -58,6 +58,40 @@ DevTools endpoint bind `127.0.0.1` inside the container and are never published.
 | `HOLYCLAUDER_BROWSER_NOVNC_PORT` | `6080` | Loopback-only websockify/noVNC port. Never publish it. |
 | `HOLYCLAUDER_BROWSER_CDP_PORT` | `9222` | Loopback-only Chromium DevTools (CDP) endpoint used by tests and tooling. Never publish it. |
 
+#### Input, clipboard, scaling, and mobile
+
+The surface root serves a small responsive wrapper page that auto-connects
+noVNC's `vnc.html` with these query parameters (they take precedence over any
+previously saved noVNC UI settings):
+
+- `autoconnect=1` joins the stream as soon as the page loads.
+- `resize=scale` scales the fixed Xvfb framebuffer to the client viewport so
+  Chromium's toolbar and page chrome are never cropped. This is client-side
+  scaling only: `HOLYCLAUDER_BROWSER_RESOLUTION` is not changed and the remote
+  display is never resized.
+- `reconnect=1` and `reconnect_delay=1000` rejoin after a dropped stream.
+- `show_dot=1` keeps the pointer visible when the remote cursor is hidden.
+- `path=websockify` uses the relative WebSocket path at the origin root so the
+  authenticated browser-surface proxy carries the VNC stream.
+
+Keyboard, mouse, and touch input are handled by noVNC. Touch devices get
+noVNC's mobile keyboard and gesture-to-mouse mapping; the wrapper adds
+`width=device-width` and safe-area padding so the client is usable on a phone
+viewport. Chromium runs as a normal window (no kiosk or app mode), so its
+picker, address bar, and toolbar remain available.
+
+Clipboard synchronization is text only and runs over the existing loopback-only
+VNC stream: x11vnc watches and sets the X `CLIPBOARD` selection in both
+directions (`-seldir send,recv`, enabled by default), and noVNC exposes it
+through the **Clipboard** panel. noVNC's automatic async-clipboard integration
+requires a secure context (HTTPS, or `localhost`/`127.0.0.1`); over plain HTTP
+at a LAN address, paste into the manual Clipboard panel instead. Binary
+clipboard data is not synchronized.
+
+Limitations: fixed virtual resolution (scaled, not resized), text-only
+clipboard, and no drag-and-drop file transfer. Move files with the **Files
+route** (`/files`) or the app's own upload UI.
+
 #### Profile persistence and downloads
 
 The Chromium profile is a host bind mount at

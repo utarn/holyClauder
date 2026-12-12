@@ -5,8 +5,11 @@
 # Runs the already-built image directly (no Compose port collisions) and
 # asserts the product boundary:
 #   - the authenticated browser surface is 401 unauthenticated and 200 with
-#     noVNC after Basic auth
+#     noVNC after Basic auth; the origin-root wrapper scales the fixed display
+#     and the noVNC client ships its clipboard/touch UI
 #   - noVNC's WebSocket handshake works through the router listener
+#   - keyboard and mouse input reach Chromium on Xvfb (xdotool), and text
+#     clipboard synchronizes both directions over the authenticated RFB stream
 #   - the loopback-only Chromium start page lists the fixture app at its native
 #     origin with no /preview prefix and is never published to the host
 #   - Xvfb + openbox + Chromium render on the virtual display (CDP + PNG
@@ -229,10 +232,35 @@ UNAUTH="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$BASE/" || true)"
 [ "$UNAUTH" = "401" ] || fail "unauthenticated browser surface returned ${UNAUTH}"
 BODY="$(curl -s --max-time 5 -u ":${PASSWORD}" "$BASE/" || true)"
 case "$BODY" in
-    *noVNC*|*novnc*|*vnc*) ;;
+    *noVNC*|*novnc*|*vnc*|*HolyClauder\ Remote\ Browser*) ;;
     *) fail "authenticated browser surface did not serve noVNC: ${BODY:0:120}" ;;
 esac
-printf '[browser-smoke] browser surface: unauth=401 auth=200 noVNC served at /\n'
+# The origin-root wrapper must be responsive and configure client-side scaling
+# plus the relative WebSocket path; all requests stay on the authenticated
+# surface origin.
+case "$BODY" in
+    *'name="viewport"'*) ;;
+    *) fail "browser surface wrapper has no viewport meta: ${BODY:0:200}" ;;
+esac
+for needle in \
+    'vnc.html?autoconnect=1' \
+    'resize=scale' \
+    'reconnect=1' \
+    'show_dot=1' \
+    'path=websockify'; do
+    case "$BODY" in
+        *"$needle"*) ;;
+        *) fail "browser surface wrapper missing '${needle}': ${BODY:0:200}" ;;
+    esac
+done
+VNC_HTML="$(curl -s --max-time 10 -u ":${PASSWORD}" "$BASE/vnc.html" || true)"
+for needle in 'noVNC_clipboard_text' 'noVNC_mobile_buttons' 'width=device-width'; do
+    case "$VNC_HTML" in
+        *"$needle"*) ;;
+        *) fail "noVNC client is missing '${needle}' (clipboard/touch UI): ${VNC_HTML:0:200}" ;;
+    esac
+done
+printf '[browser-smoke] browser surface: unauth=401 auth=200 responsive noVNC wrapper at / (scale, reconnect, clipboard/touch UI)\n'
 
 # --- Chromium start-page app picker (loopback-only) --------------------------
 # The fixture app runs as `dev` inside the container, so the picker inventory
@@ -434,6 +462,280 @@ XDOUT="$(exec_in "$ENABLED_NAME" bash -c \
     'DISPLAY=:99 xdotool search --name "Chromium" 2>/dev/null | head -n 1' || true)"
 [ -n "$XDOUT" ] || fail "xdotool could not find a Chromium window on the Xvfb display"
 printf '[browser-smoke] render: %s\n' "$CDP_OUT"
+
+# --- Keyboard, mouse, and text clipboard through the remote display ---------
+# Keyboard/mouse are exercised with xdotool on the Xvfb display (the same seam
+# x11vnc injects into), and the text clipboard is exercised end-to-end over the
+# authenticated /websockify RFB stream: ClientCutText into x11vnc becomes the X
+# CLIPBOARD selection consumed by Chromium, and a Chromium copy is sent back as
+# ServerCutText. Both directions are text-only.
+REMOTE_INPUT_OUT="$(
+    exec_in "$ENABLED_NAME" python3 - "http://127.0.0.1:${DEV_APP_PORT}/" \
+        "$BROWSER_CONTAINER_PORT" "$PASSWORD" "$$" <<'PY' 2>&1
+import asyncio
+import base64
+import json
+import os
+import struct
+import subprocess
+import sys
+import time
+
+import aiohttp
+
+FIXTURE, SURFACE_PORT, PASSWORD, RUN_ID = sys.argv[1:5]
+ENV = dict(os.environ, DISPLAY=os.environ.get("DISPLAY", ":99"))
+
+
+def xdotool(*args):
+    return subprocess.run(
+        ["xdotool", *args], capture_output=True, text=True, env=ENV, check=False
+    )
+
+
+def find_window():
+    for _ in range(40):
+        result = xdotool("search", "--name", "Chromium")
+        lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+        if lines:
+            return lines[0]
+        time.sleep(0.25)
+    raise SystemExit("xdotool could not find the Chromium window")
+
+
+class FrameReader:
+    def __init__(self, websocket):
+        self.ws = websocket
+        self.buf = b""
+
+    async def read(self, size, timeout=15):
+        while len(self.buf) < size:
+            message = await self.ws.receive(timeout=timeout)
+            if message.type == aiohttp.WSMsgType.BINARY:
+                self.buf += message.data
+            elif message.type in (
+                aiohttp.WSMsgType.CLOSE,
+                aiohttp.WSMsgType.CLOSED,
+                aiohttp.WSMsgType.ERROR,
+            ):
+                raise SystemExit(f"VNC websocket closed: {message.type}")
+        data, self.buf = self.buf[:size], self.buf[size:]
+        return data
+
+    async def find(self, token, timeout=25):
+        deadline = time.monotonic() + timeout
+        if token in self.buf:
+            return
+        while time.monotonic() < deadline:
+            remaining = max(0.1, deadline - time.monotonic())
+            message = await self.ws.receive(timeout=remaining)
+            if message.type == aiohttp.WSMsgType.BINARY:
+                self.buf += message.data
+                if token in self.buf:
+                    return
+                if len(self.buf) > 4 * 1024 * 1024:
+                    self.buf = self.buf[-1024 * 1024:]
+            elif message.type in (
+                aiohttp.WSMsgType.CLOSE,
+                aiohttp.WSMsgType.CLOSED,
+                aiohttp.WSMsgType.ERROR,
+            ):
+                raise SystemExit(f"VNC websocket closed: {message.type}")
+        raise SystemExit(f"remote clipboard text never arrived over VNC: {token!r}")
+
+
+async def vnc_handshake(websocket):
+    reader = FrameReader(websocket)
+    version = await reader.read(12)
+    if not version.startswith(b"RFB "):
+        raise SystemExit(f"unexpected VNC banner: {version!r}")
+    major, minor = int(version[4:7]), int(version[8:11])
+    if major != 3:
+        raise SystemExit(f"unsupported VNC version: {version!r}")
+    chosen_minor = 8 if minor >= 8 else 7 if minor >= 7 else 3
+    await websocket.send_bytes(b"RFB 003.00%d\n" % chosen_minor)
+    count = (await reader.read(1))[0]
+    if count == 0:
+        reason_length = struct.unpack(">I", await reader.read(4))[0]
+        reason = await reader.read(reason_length)
+        raise SystemExit(f"VNC security negotiation failed: {reason!r}")
+    types = set(await reader.read(count))
+    if 1 not in types:
+        raise SystemExit(f"VNC server offers no None security type: {sorted(types)}")
+    await websocket.send_bytes(b"\x01")
+    if chosen_minor >= 8:
+        result = struct.unpack(">I", await reader.read(4))[0]
+        if result != 0:
+            raise SystemExit(f"VNC security result failed: {result}")
+    await websocket.send_bytes(b"\x01")  # shared ClientInit
+    head = await reader.read(24)
+    width, height = struct.unpack(">HH", head[0:4])
+    name_length = struct.unpack(">I", head[20:24])[0]
+    if name_length:
+        await reader.read(name_length)
+    if width <= 0 or height <= 0:
+        raise SystemExit(f"invalid VNC framebuffer: {width}x{height}")
+    return reader, (width, height)
+
+
+async def send_clipboard(websocket, text):
+    payload = text.encode("utf-8")
+    await websocket.send_bytes(
+        b"\x06\x00\x00\x00" + struct.pack(">I", len(payload)) + payload
+    )
+
+
+async def main():
+    token = f"hc-{RUN_ID}"
+    async with aiohttp.ClientSession() as session:
+        async with session.get("http://127.0.0.1:9222/json/list") as response:
+            targets = await response.json()
+        pages = [target for target in targets if target.get("type") == "page"]
+        if not pages:
+            raise SystemExit("no CDP page target")
+        async with session.ws_connect(
+            pages[0]["webSocketDebuggerUrl"], max_msg_size=0
+        ) as cdp:
+            sequence = 0
+
+            async def call(method, params=None):
+                nonlocal sequence
+                sequence += 1
+                await cdp.send_json(
+                    {"id": sequence, "method": method, "params": params or {}}
+                )
+                while True:
+                    message = await cdp.receive_json(timeout=30)
+                    if message.get("id") == sequence:
+                        if "error" in message:
+                            raise RuntimeError(message["error"])
+                        return message.get("result", {})
+
+            async def evaluate(expression):
+                result = await call(
+                    "Runtime.evaluate",
+                    {"expression": expression, "returnByValue": True},
+                )
+                return result.get("result", {}).get("value")
+
+            await call("Page.enable")
+            await call("Runtime.enable")
+            await call("Page.navigate", {"url": FIXTURE})
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                href = await evaluate("location.href")
+                ready = await evaluate("document.readyState")
+                if (
+                    isinstance(href, str)
+                    and href.startswith(FIXTURE)
+                    and ready in ("interactive", "complete")
+                ):
+                    break
+                await asyncio.sleep(0.2)
+            else:
+                raise SystemExit("fixture page did not load")
+
+            setup = (
+                "(function () {"
+                "document.body.innerHTML = '<input id=\"hc-input\""
+                " autocomplete=\"off\""
+                " style=\"position:fixed;left:10px;top:10px;width:640px;height:44px;z-index:9999\">'"
+                " + '<div id=\"hc-click\" style=\"position:fixed;left:10px;top:80px\">clicks:0</div>';"
+                "window.__hcClicks = 0;"
+                "document.addEventListener('click', function () {"
+                " window.__hcClicks += 1;"
+                " document.getElementById('hc-click').textContent = 'clicks:' + window.__hcClicks;"
+                "});"
+                "var input = document.getElementById('hc-input');"
+                "input.value = ''; input.focus(); return true;"
+                "})();"
+            )
+            if not await evaluate(setup):
+                raise SystemExit("could not install the input fixture")
+
+            window = find_window()
+            xdotool("windowactivate", "--sync", window)
+            xdotool("windowfocus", "--sync", window)
+            typed = f"hc-type-{token}"
+            type_result = xdotool(
+                "type", "--clearmodifiers", "--delay", "60", typed
+            )
+            if type_result.returncode != 0:
+                raise SystemExit(f"xdotool type failed: {type_result.stderr}")
+            click_result = xdotool(
+                "mousemove", "--window", window, "700", "500", "click", "1"
+            )
+            if click_result.returncode != 0:
+                raise SystemExit(f"xdotool click failed: {click_result.stderr}")
+            await asyncio.sleep(0.6)
+            value = await evaluate("document.getElementById('hc-input').value")
+            clicks = await evaluate("window.__hcClicks")
+            if typed not in (value or ""):
+                raise SystemExit(f"keyboard input did not reach Chromium: {value!r}")
+            if not isinstance(clicks, (int, float)) or clicks < 1:
+                raise SystemExit(f"mouse click did not reach Chromium: {clicks!r}")
+            print("input-ok")
+
+            auth = base64.b64encode(f":{PASSWORD}".encode("utf-8")).decode("ascii")
+            async with session.ws_connect(
+                f"ws://127.0.0.1:{SURFACE_PORT}/websockify",
+                headers={"Authorization": f"Basic {auth}"},
+                max_msg_size=0,
+            ) as vnc:
+                reader, geometry = await vnc_handshake(vnc)
+                client_text = f"hc-clip-client-{token}"
+                await send_clipboard(vnc, client_text)
+                await asyncio.sleep(0.6)
+                await evaluate(
+                    "var i = document.getElementById('hc-input');"
+                    "i.value = ''; i.focus(); i.select(); true"
+                )
+                xdotool("windowactivate", "--sync", window)
+                paste = xdotool("key", "--clearmodifiers", "ctrl+v")
+                if paste.returncode != 0:
+                    raise SystemExit(f"xdotool paste failed: {paste.stderr}")
+                deadline = time.monotonic() + 10
+                pasted = ""
+                while time.monotonic() < deadline:
+                    pasted = (
+                        await evaluate("document.getElementById('hc-input').value")
+                        or ""
+                    )
+                    if client_text in pasted:
+                        break
+                    await asyncio.sleep(0.25)
+                if client_text not in pasted:
+                    raise SystemExit(
+                        "client-to-remote clipboard text was not pasted: "
+                        f"{pasted!r}"
+                    )
+
+                remote_text = f"hc-clip-remote-{token}"
+                await evaluate(
+                    "var i = document.getElementById('hc-input');"
+                    f"i.value = {json.dumps(remote_text)};"
+                    "i.focus(); i.select(); true"
+                )
+                xdotool("windowactivate", "--sync", window)
+                copy = xdotool("key", "--clearmodifiers", "ctrl+c")
+                if copy.returncode != 0:
+                    raise SystemExit(f"xdotool copy failed: {copy.stderr}")
+                await reader.find(remote_text.encode("utf-8"), timeout=25)
+                print(f"clipboard-ok geometry={geometry[0]}x{geometry[1]}")
+
+
+asyncio.run(main())
+PY
+)" || fail "remote input/clipboard check failed: ${REMOTE_INPUT_OUT}"
+case "$REMOTE_INPUT_OUT" in
+    *input-ok*) ;;
+    *) fail "keyboard/mouse input did not reach Chromium: ${REMOTE_INPUT_OUT}" ;;
+esac
+case "$REMOTE_INPUT_OUT" in
+    *clipboard-ok*) ;;
+    *) fail "text clipboard did not round-trip over VNC: ${REMOTE_INPUT_OUT}" ;;
+esac
+printf '[browser-smoke] input/clipboard: xdotool keyboard+mouse and RFB text clipboard both directions ok\n'
 
 # --- Downloads land in /workspace/.downloads and the Files route serves them -
 DOWNLOAD_NAME="hc-browser-download-$$.txt"

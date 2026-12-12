@@ -1588,7 +1588,7 @@ check_browser_surface() {
     # 7684. Assert the product boundary, not just that the port is bound:
     # HTTP Basic auth gates noVNC, and the authenticated WebSocket proxies VNC.
     local base="http://127.0.0.1:${RUNTIME_BROWSER_PORT}"
-    local unauth auth body deadline ws_out listeners
+    local unauth auth body deadline ws_out listeners vnc_html
 
     deadline=$((SECONDS + SMOKE_TIMEOUT))
     while :; do
@@ -1615,6 +1615,20 @@ check_browser_surface() {
         *) fail_check "browser.auth" "authenticated browser surface did not serve noVNC: ${body:0:200}" ;;
     esac
     pass_check "browser.auth" "browser surface: unauth=401 auth=200 (noVNC served)"
+
+    # The fixed Xvfb display must be client-scaled rather than resized, and the
+    # noVNC client must ship the text clipboard panel this product documents.
+    case "$body" in
+        *'resize=scale'*) ;;
+        *) fail_check "browser.scaling" "browser wrapper does not client-scale the fixed display (resize=scale missing): ${body:0:200}" ;;
+    esac
+    pass_check "browser.scaling" "fixed display is client-scaled (resize=scale)"
+    vnc_html="$(curl -s --max-time 10 -u ":${TTYD_PASSWORD}" "${base}/vnc.html" || true)"
+    case "$vnc_html" in
+        *noVNC_clipboard_text*) ;;
+        *) fail_check "browser.clipboard" "noVNC client is missing its text clipboard panel: ${vnc_html:0:200}" ;;
+    esac
+    pass_check "browser.clipboard" "noVNC text clipboard panel present"
 
     ws_out="$(
         gate_exec python3 - "$TTYD_PASSWORD" <<'PY' 2>&1
