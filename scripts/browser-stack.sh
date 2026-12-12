@@ -105,7 +105,7 @@ except FileNotFoundError:
 except (OSError, ValueError, json.JSONDecodeError) as error:
     # Never silently destroy an unreadable profile: move it aside so the user
     # can recover it, then seed a fresh Preferences file.
-    backup = f"{prefs_path}.corrupt-{int(time.time())}"
+    backup = f"{prefs_path}.corrupt-{os.getpid()}-{time.time_ns()}"
     try:
         os.replace(prefs_path, backup)
     except OSError:
@@ -131,24 +131,6 @@ if not isinstance(savefile, dict):
     savefile = {}
 savefile["default_directory"] = download_dir
 data["savefile"] = savefile
-
-# Avoid the dangerous-download interstitial for files fetched through the
-# remote browser (the user explicitly downloads them) and permit multi-file
-# downloads without a second prompt.
-safebrowsing = data.get("safebrowsing")
-if not isinstance(safebrowsing, dict):
-    safebrowsing = {}
-safebrowsing["enabled"] = False
-data["safebrowsing"] = safebrowsing
-profile = data.get("profile")
-if not isinstance(profile, dict):
-    profile = {}
-content_settings = profile.get("default_content_setting_values")
-if not isinstance(content_settings, dict):
-    content_settings = {}
-content_settings["automatic_downloads"] = 1
-profile["default_content_setting_values"] = content_settings
-data["profile"] = profile
 
 serialized = json.dumps(data, indent=2, sort_keys=True) + "\n"
 try:
@@ -258,8 +240,12 @@ log "Chromium started (profile=${PROFILE_DIR}, CDP=127.0.0.1:${CDP_PORT})"
 # downloads into the workspace path too. Some Chromium versions can reset
 # MAC-tracked preferences on launch; the runtime behavior keeps the contract.
 set_download_behavior_cdp() {
-    local _
-    for _ in $(seq 1 50); do
+    local attempt delay
+    # A cold Chromium start can take a while to expose the DevTools endpoint.
+    # Retry for roughly a minute with exponential backoff so the runtime
+    # enforcement still applies on slow hosts without hanging startup: the
+    # schedule below sleeps for about 63s in total across 55 attempts.
+    for attempt in $(seq 1 55); do
         if python3 -I - "$CDP_PORT" "$DOWNLOAD_DIR" <<'PY'
 import asyncio
 import sys
@@ -306,7 +292,16 @@ PY
             log "Chromium download behavior set to ${DOWNLOAD_DIR} via CDP"
             return 0
         fi
-        sleep 0.2
+        if [ "$attempt" -le 8 ]; then
+            delay=0.25
+        elif [ "$attempt" -le 20 ]; then
+            delay=0.5
+        elif [ "$attempt" -le 35 ]; then
+            delay=1
+        else
+            delay=2
+        fi
+        sleep "$delay"
     done
     log "WARNING: could not set Chromium download behavior via CDP; relying on the seeded Preferences"
     return 0

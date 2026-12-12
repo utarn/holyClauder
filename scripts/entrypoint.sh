@@ -33,8 +33,9 @@ CLI_CONFIG_DIR="$DEV_HOME/.config"
 BROWSER_PROFILE_DIR="$CLI_CONFIG_DIR/holyclauder/browser"
 # Browser downloads land in a workspace path (mounted from HOLYCLAUDER_WORKSPACE)
 # so the Files route can list and retrieve them. `.downloads` stays hidden from
-# project discovery, like `.uploads`.
-BROWSER_DOWNLOAD_DIR="$WORKSPACE_DIR/.downloads"
+# project discovery, like `.uploads`. HOLYCLAUDER_BROWSER_DOWNLOAD_DIR overrides
+# the path; it must match the value the browser stack uses.
+BROWSER_DOWNLOAD_DIR="${HOLYCLAUDER_BROWSER_DOWNLOAD_DIR:-$WORKSPACE_DIR/.downloads}"
 GH_CONFIG_DIR="$CLI_CONFIG_DIR/gh"
 GLAB_CONFIG_DIR="$CLI_CONFIG_DIR/glab-cli"
 BRIGHTDATA_CONFIG_DIR="$CLI_CONFIG_DIR/brightdata-cli"

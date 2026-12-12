@@ -539,7 +539,9 @@ class TestBrowserImageContract(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn(
-            'BROWSER_DOWNLOAD_DIR="$WORKSPACE_DIR/.downloads"', entrypoint
+            'BROWSER_DOWNLOAD_DIR="${HOLYCLAUDER_BROWSER_DOWNLOAD_DIR:-'
+            '$WORKSPACE_DIR/.downloads}"',
+            entrypoint,
         )
         self.assertIn('prepare_dir "$BROWSER_PROFILE_DIR"', entrypoint)
         self.assertIn('chmod 0700 "$BROWSER_PROFILE_DIR"', entrypoint)
@@ -549,6 +551,45 @@ class TestBrowserImageContract(unittest.TestCase):
         self.assertNotIn(
             'chown -R "$PUID:$PGID" "$BROWSER_PROFILE_DIR"', entrypoint
         )
+
+    def test_entrypoint_honors_browser_download_dir_override(self) -> None:
+        # Execute the real assignment so the override and workspace default stay
+        # in sync with the value browser-stack.sh consumes.
+        entrypoint = (REPO_ROOT / "scripts/entrypoint.sh").read_text(
+            encoding="utf-8"
+        )
+        match = re.search(r"^BROWSER_DOWNLOAD_DIR=.*$", entrypoint, re.MULTILINE)
+        self.assertIsNotNone(match, "BROWSER_DOWNLOAD_DIR assignment not found")
+        assignment = match.group(0)
+        script = (
+            "WORKSPACE_DIR=/workspace\n"
+            f"{assignment}\n"
+            'printf %s "$BROWSER_DOWNLOAD_DIR"\n'
+        )
+        base_env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+
+        default = subprocess.run(
+            ["bash", "-c", script],
+            capture_output=True,
+            text=True,
+            env=base_env,
+            check=False,
+        )
+        self.assertEqual(default.returncode, 0, default.stderr)
+        self.assertEqual(default.stdout, "/workspace/.downloads")
+
+        override = subprocess.run(
+            ["bash", "-c", script],
+            capture_output=True,
+            text=True,
+            env={
+                **base_env,
+                "HOLYCLAUDER_BROWSER_DOWNLOAD_DIR": "/custom/downloads",
+            },
+            check=False,
+        )
+        self.assertEqual(override.returncode, 0, override.stderr)
+        self.assertEqual(override.stdout, "/custom/downloads")
 
     def test_browser_stack_seeds_chromium_download_preferences(self) -> None:
         stack = (REPO_ROOT / "scripts/browser-stack.sh").read_text(
@@ -562,13 +603,16 @@ class TestBrowserImageContract(unittest.TestCase):
             '"prompt_for_download"',
             '"directory_upgrade"',
             '"savefile"',
-            '"automatic_downloads"',
             "os.replace(tmp_path, prefs_path)",
             "XDG_DOWNLOAD_DIR",
             "Browser.setDownloadBehavior",
             '"downloadPath": download_dir',
         ):
             self.assertIn(needle, stack, needle)
+        # Downloads are redirected without weakening Safe Browsing or granting
+        # blanket automatic downloads.
+        self.assertNotIn('safebrowsing["enabled"] = False', stack)
+        self.assertNotIn("automatic_downloads", stack)
         # Preferences are seeded before Chromium starts, and the merge is
         # non-destructive (loads existing JSON rather than truncating it).
         self.assertLess(
@@ -597,7 +641,13 @@ class TestBrowserImageContract(unittest.TestCase):
             profile.mkdir()
             preferences = profile / "Preferences"
             preferences.write_text(
-                json.dumps({"unrelated": True, "download": {"other": 1}}),
+                json.dumps(
+                    {
+                        "unrelated": True,
+                        "download": {"other": 1},
+                        "safebrowsing": {"enabled": True},
+                    }
+                ),
                 encoding="utf-8",
             )
 
@@ -629,12 +679,12 @@ class TestBrowserImageContract(unittest.TestCase):
             self.assertEqual(
                 data["savefile"]["default_directory"], "/workspace/.downloads"
             )
-            self.assertIs(data["safebrowsing"]["enabled"], False)
-            self.assertEqual(
-                data["profile"]["default_content_setting_values"][
-                    "automatic_downloads"
-                ],
-                1,
+            self.assertIs(data["safebrowsing"]["enabled"], True)
+            self.assertNotIn(
+                "automatic_downloads",
+                (data.get("profile") or {}).get(
+                    "default_content_setting_values", {}
+                ),
             )
             self.assertEqual(preferences.stat().st_mode & 0o777, 0o600)
 
@@ -645,6 +695,50 @@ class TestBrowserImageContract(unittest.TestCase):
             self.assertEqual(second.returncode, 0, second.stderr)
             self.assertEqual(preferences.read_text(encoding="utf-8"), first_text)
             self.assertEqual(preferences.stat().st_mtime_ns, first_mtime)
+
+    def test_browser_stack_corrupt_preferences_backups_are_unique(self) -> None:
+        # Repeated corruption in the same wall-clock second must not clobber an
+        # earlier recovery copy.
+        stack = (REPO_ROOT / "scripts/browser-stack.sh").read_text(
+            encoding="utf-8"
+        )
+        match = re.search(
+            r"<<'PY'(?: \|\| log [^\n]*)?\n(.*?)\nPY\n", stack, re.S
+        )
+        self.assertIsNotNone(match, "Preferences seeding heredoc not found")
+        snippet = match.group(1)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = Path(tmp) / "Default"
+            profile.mkdir()
+            preferences = profile / "Preferences"
+
+            def seed() -> subprocess.CompletedProcess[str]:
+                return subprocess.run(
+                    [
+                        sys.executable,
+                        "-I",
+                        "-c",
+                        snippet,
+                        str(preferences),
+                        "/workspace/.downloads",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+
+            for _ in range(2):
+                preferences.write_text("{not valid json", encoding="utf-8")
+                result = seed()
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+            backups = sorted(profile.glob("Preferences.corrupt-*"))
+            self.assertEqual(len(backups), 2, backups)
+            for backup in backups:
+                self.assertEqual(
+                    backup.read_text(encoding="utf-8"), "{not valid json"
+                )
 
     def test_image_bakes_no_profile_or_workspace_state(self) -> None:
         dockerignore = (REPO_ROOT / ".dockerignore").read_text(encoding="utf-8")
