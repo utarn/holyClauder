@@ -56,10 +56,14 @@ Changing the preview selector does not re-point the Agent frame.
 
 Multiple per-project sessions can coexist, and they all share the single
 bind-mounted Claude config/token in `~/.claude` (`CLAUDE_CONFIG_DIR`). That
-sharing means concurrent `claude` processes can race while updating the shared
-credential state, which is why the concurrent-auth race must be verified
-(issue #33). Reconnect through the matching `/claude/?arg=...` URL rather than
-opening several sessions against one directory.
+sharing means concurrent `claude` processes can update the shared state at the
+same time. `tests/claude_concurrent_sessions_smoke.sh` starts two project
+sessions concurrently, reloads both terminal pages concurrently, and verifies
+that both sessions authenticate, that `settings.json` and any `claude-cli`
+OAuth token file stay unchanged, and that `.claude.json` stays valid JSON with
+its identity keys intact (issue #33). Reconnect through the matching
+`/claude/?arg=...` URL rather than opening several sessions against one
+directory.
 
 ## Prompted token flow
 
@@ -194,9 +198,10 @@ published.
 
 Switching between the token in `settings.json` and an account login is a
 deliberate credential change. Make the change while no `claude` session is
-active, or restart the sessions afterward, because every project session shares
-the same config/token directory and concurrent updates can race (verified in
-issue #33).
+active, or restart the sessions afterward: every project session shares the
+same config/token directory, and the concurrent-start/reload smoke test in
+issue #33 covers shared-state startup but not a credential-type switch made
+underneath running sessions.
 
 ## Concurrent-session note
 
@@ -204,8 +209,16 @@ HolyClauder runs a single `ttyd` service for `/claude`, but it can host several
 tmux sessions: the default `claude` session at `/workspace` plus a deterministic
 `claude-<hash>` session for each valid `?arg=/workspace/<dir>` project URL.
 Those sessions coexist, and because they share the single bind-mounted Claude
-config/token in `~/.claude`, concurrent `claude` processes may race while
-updating the shared credential state; that race is verified in issue #33.
+config/token in `~/.claude`, concurrent `claude` processes update that shared
+state. The issue #33 smoke test verifies the release gate: two project sessions
+started concurrently (and reloaded concurrently) both authenticate, leave
+`settings.json` and any `claude-cli` OAuth token file unchanged, and leave
+`.claude.json` valid with its `userID`/`machineID` identity keys intact. The
+live store used for that run authenticates with the `ANTHROPIC_AUTH_TOKEN`
+rendered into `settings.json` (reported by `claude auth status --json` as
+`authMethod: oauth_token`) and contains no `claude-cli` OAuth refresh-token
+file, so the upstream OAuth refresh-token rotation race itself is not exercised
+by that store.
 
 Reconnect through the matching `/claude/?arg=...` URL, or attach from a shell.
 Use the existing session if the browser terminal is unavailable:
@@ -232,6 +245,28 @@ and entrypoint tests: they assert the config directory `0700`, `settings.json`
 `0600`, token substitution, preserve-on-rerun, `--reset-key`, non-interactive
 failure, and plugin seeding. The session smoke suite additionally verifies that
 `/claude` authenticates, starts the tmux session, and survives reconnects.
+
+The concurrent-session auth gate is
+`tests/claude_concurrent_sessions_smoke.sh`. It starts the image in a uniquely
+named throwaway Compose project, copies the live credential directory into a
+temporary `0700` mount (the source directory is read, never written), starts two
+in-container dev servers and both project agent sessions at the same time,
+reloads both terminal pages, and compares the shared credential state before and
+after. Prerequisites: an already-built image (default `holyclauder:local`), a
+live `./data/claude` (override with `HOLYCLAUDER_LIVE_CLAUDE_DIR`), Docker
+Compose v2 with `!reset` support, and host `jq`, `sha256sum`, and `taskset`
+(curl and Playwright run inside the image):
+
+```bash
+HOLYCLAUDER_IMAGE=holyclauder:local \
+  taskset -c 0-3 tests/claude_concurrent_sessions_smoke.sh
+```
+
+Passing output ends with `[concurrent-session] PASS: ...` and records both tmux
+session names and CWDs, both TUI renders, both `claude auth status --json`
+results, and the before/after digest, mode, and JSON validity of the shared
+state. The test removes its containers, networks, volumes, and temporary
+credential copy.
 
 A real account login cannot be automated without an account and a browser, so it
 is not claimed by the automated tests.

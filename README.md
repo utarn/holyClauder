@@ -282,7 +282,10 @@ directory maps to a deterministic
 `claude-<hash>` tmux session (the first 12 hex digits of the resolved
 directory's SHA-256), while `/workspace` maps to `claude`; reconnecting to the
 same URL resumes the same conversation. Sessions live only in the existing
-terminal state (no new persistent state).
+terminal state (no new persistent state). Two projects can run at the same
+time; `tests/claude_concurrent_sessions_smoke.sh` starts two project sessions
+concurrently and verifies that both authenticate without changing the shared
+token or `settings.json`.
 
 Studio uses the same per-project sessions. Opening `/studio?port=<port>` looks
 the port up through the filtered Running Apps inventory and renders the Agent
@@ -815,9 +818,12 @@ builds pull it instead of compiling tmux.
 - **Prefer an account login?** Run `claude auth login` in `/shell`. It prints an
   authorization URL for an OAuth-style browser flow; open it on your laptop or
   phone. No callback port needs to be published.
-- **Do not start a second `claude`.** Use the existing tmux session:
-  `docker exec -it -u dev -e HOME=/home/dev holyclauder tmux attach -t claude`.
-  Concurrent `claude` processes can race while updating the shared config state.
+- **Do not attach a second client to the same project session.** Each project
+  directory has one deterministic tmux session; reconnect instead:
+  `docker exec -it -u dev -e HOME=/home/dev holyclauder tmux attach -t claude`
+  (or `claude-<hash>`). Concurrent per-project sessions are supported and are
+  verified by `tests/claude_concurrent_sessions_smoke.sh`; see
+  [docs/claude-auth.md](docs/claude-auth.md#concurrent-session-note).
 - **Still signed out?** Check file ownership and modes as described in
   [docs/claude-auth.md](docs/claude-auth.md), and run
   `claude auth status --json` in `/shell` for the local readiness probe.
