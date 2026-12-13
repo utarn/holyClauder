@@ -17,7 +17,7 @@ second agent. The token is per user and never baked into the image.
 | Path | Process | Notes |
 | --- | --- | --- |
 | `/` | Terminal router -> **Dashboard** | Authenticated landing page (setup checklist, Running Apps, Projects, navigation). Unauthenticated requests get HTTP 401. |
-| `/claude` | `ttyd-mobile` -> `tmux new -A -s claude claude` | Directly bookmarkable Claude Code TUI in a persistent tmux session. |
+| `/claude` | `ttyd-mobile` -> `holyclauder-claude` -> `tmux new -A -s <session> claude` | Directly bookmarkable Claude Code TUI in a persistent tmux session. With no argument it attaches the single `claude` session at `/workspace`; `?arg=/workspace/<dir>` starts or resumes a deterministic per-project `claude-<hash>` session in that directory. |
 | `/studio` | Terminal router -> **Studio** | Split-screen pairing `/claude` beside a live **Preview route** viewport. |
 | `/files` | Terminal router -> **Files route** | Workspace-contained file browser, plain-text/`.env` editor, and Smart ZIP export. |
 | `/shell` | `ttyd-mobile` -> `bash -l` in `/workspace` | Directly bookmarkable general-purpose login shell. |
@@ -31,10 +31,20 @@ published on loopback only (`127.0.0.1:${HOLYCLAUDER_TERMINAL_PORT:-7681}`).
 Basic auth is only base64-encoded, not encrypted. Keep the port on loopback or
 put TLS / reverse-proxy authentication in front before widening the binding.
 
-The tmux session is named `claude`. `tmux new -A` attaches to the existing
-session, so closing the browser tab and reconnecting to `/claude` resumes the
-same conversation. Only one tmux session is started deliberately: concurrent
-`claude` processes can race while updating the shared config state.
+Without an argument (or with `?arg=/workspace`), `/claude` attaches the single
+`claude` tmux session at `/workspace`. With `?arg=/workspace/<dir>` the
+`holyclauder-claude` launcher starts or attaches a deterministic `claude-<hash>`
+session (the first 12 hex digits of the resolved directory's SHA-256) whose
+working directory is that project. `tmux new -A` attaches to an existing
+session, so closing the browser tab and reconnecting to the same URL resumes the
+same conversation.
+
+Multiple per-project sessions can coexist, and they all share the single
+bind-mounted Claude config/token in `~/.claude` (`CLAUDE_CONFIG_DIR`). That
+sharing means concurrent `claude` processes can race while updating the shared
+credential state, which is why the concurrent-auth race must be verified
+(issue #33). Reconnect through the matching `/claude/?arg=...` URL rather than
+opening several sessions against one directory.
 
 ## Prompted token flow
 
@@ -168,17 +178,29 @@ are written into the persisted config directory. No callback port needs to be
 published.
 
 Switching between the token in `settings.json` and an account login is a
-deliberate credential change. Do not keep two `claude` sessions competing for
-the same config directory.
+deliberate credential change. Make the change while no `claude` session is
+active, or restart the sessions afterward, because every project session shares
+the same config/token directory and concurrent updates can race (verified in
+issue #33).
 
 ## Concurrent-session note
 
-HolyClauder starts one tmux session (`claude`) from one `ttyd` service. Do not
-run a second `claude` process in the same config directory. Use the existing
-session if the browser terminal is unavailable:
+HolyClauder runs a single `ttyd` service for `/claude`, but it can host several
+tmux sessions: the default `claude` session at `/workspace` plus a deterministic
+`claude-<hash>` session for each valid `?arg=/workspace/<dir>` project URL.
+Those sessions coexist, and because they share the single bind-mounted Claude
+config/token in `~/.claude`, concurrent `claude` processes may race while
+updating the shared credential state; that race is verified in issue #33.
+
+Reconnect through the matching `/claude/?arg=...` URL, or attach from a shell.
+Use the existing session if the browser terminal is unavailable:
 
 ```bash
+# default workspace session
 docker exec -it -u dev -e HOME=/home/dev holyclauder tmux attach -t claude
+
+# a project session; the name is the first 12 hex digits of sha256(resolved dir)
+docker exec -it -u dev -e HOME=/home/dev holyclauder tmux attach -t 'claude-<hash>'
 ```
 
 ## Policy

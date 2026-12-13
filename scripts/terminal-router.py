@@ -14,7 +14,7 @@
 #     /api/projects       -> Workspace project status & checkpoint metadata
 #     /api/checkpoints/*  -> Git-backed Time Machine checkpoint endpoints
 #     /shell[/...]        -> 127.0.0.1:7682  ttyd -b /shell bash -l
-#     /claude[/...]          -> 127.0.0.1:7683  ttyd -b /claude  tmux new -A -s claude claude
+#     /claude[/...]          -> 127.0.0.1:7683  ttyd -b /claude  holyclauder-claude (per-project tmux sessions)
 #     /database[/...]     -> pgadmin:80       pgAdmin 4 (server mode, SCRIPT_NAME)
 #     /preview/<port>/... -> Streaming HTTP/WS preview proxy (in-container & sibling)
 #

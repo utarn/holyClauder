@@ -1,9 +1,18 @@
 #!/command/with-contenv sh
 # shellcheck shell=sh
-# HolyClauder Claude Code endpoint: ttyd-mobile 1.7.9 serving the claude TUI inside a
-# tmux session named "claude". `tmux new -A` attaches to the existing session so
+# HolyClauder Claude Code endpoint: ttyd-mobile 1.7.9 serving the claude TUI inside
+# a persistent tmux session. `tmux new -A` attaches to the existing session so
 # browser reconnects resume the same conversation. The public router exposes
 # this at /claude on port 7681; this instance only listens on loopback.
+#
+# -a (--url-arg) lets the browser append `?arg=<dir>`; ttyd appends that value
+# to the launcher's argv. /usr/local/bin/holyclauder-claude validates the first
+# argument (absolute, existing, resolved under /workspace) and falls back to
+# /workspace with a notice, then starts `claude` in the matching deterministic
+# tmux session. Without an argument the behavior is the original single
+# "claude" session at /workspace. Authentication (-c), loopback binding (-i),
+# writable (-W), cross-origin rejection (-O), and the client cap (-m) are
+# unchanged.
 set -eu
 
 if [ -z "${TTYD_PASSWORD:-}" ]; then
@@ -32,19 +41,24 @@ export DISABLE_UPDATES=1
 export FORCE_HYPERLINK=1
 cd /workspace || exit 1
 
-# A single tmux session avoids the upstream concurrent-token race: only one
-# claude process owns ~/.claude/claude-cli/claude-oauth-token.
-# Always start claude with --dangerously-skip-permissions so tool permission
-# requests are auto-approved inside this container (the /claude session is the
-# user's sandboxed coding environment).
+# Per-project sessions (one per valid ?arg= directory) share the single Claude
+# config/token under ~/.claude, so concurrent claude processes can race while
+# updating that shared state. The launcher keeps each project on its own
+# deterministic tmux session; the cross-session auth race is verified separately
+# (#33). Always start claude with --dangerously-skip-permissions so tool
+# permission requests are auto-approved inside this container (the /claude
+# session is the user's sandboxed coding environment). The launcher chooses the
+# session name and working directory; it ignores any URL argument beyond the
+# first.
 exec /command/s6-setuidgid dev /usr/local/bin/ttyd \
   -p 7683 \
   -i 127.0.0.1 \
   -W \
   -O \
   -m 4 \
+  -a \
   -w /workspace \
   -d 1 \
   -c ":${TTYD_PASSWORD}" \
   -b /claude \
-  tmux new -A -s claude claude --dangerously-skip-permissions
+  /usr/local/bin/holyclauder-claude

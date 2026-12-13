@@ -1,0 +1,102 @@
+#!/bin/sh
+# shellcheck shell=sh
+# ==============================================================================
+# HolyClauder — per-project Claude Code launcher
+#
+# Installed at /usr/local/bin/holyclauder-claude and used as the ttyd command
+# for the /claude endpoint (ttyd-mobile 1.7.9, started with -a/--url-arg).
+#
+# ttyd appends the client's URL arguments after this command, so `$1` is the
+# value of `?arg=...` from the browser URL. Only the first argument is used:
+#
+#   /claude/                      -> tmux session "claude" at /workspace
+#   /claude/?arg=/workspace/proj  -> tmux session "claude-<hash>" at
+#                                    /workspace/proj
+#
+# The argument must be absolute, exist, be a directory, and resolve (via
+# realpath, so `..` and symlinks are canonicalized first) to /workspace or a
+# descendant. Anything else is ignored with a notice on stderr and the launcher
+# falls back to the workspace root, so a bad or hostile URL can never escape
+# /workspace.
+#
+# Session names are deterministic: /workspace uses "claude"; every other
+# directory uses "claude-" plus the first 12 hex digits of the resolved
+# directory's SHA-256. Reconnecting to the same URL therefore resumes the same
+# conversation, and different projects get different sessions.
+#
+# HOLYCLAUDER_WORKSPACE_ROOT overrides the containment root (default
+# /workspace). It exists for isolated tests; the container never sets it.
+#
+# HOLYCLAUDER_CLAUDE_SELF_TEST=1 prints the resolved directory and session
+# instead of exec'ing tmux. The image build uses it to validate the launcher
+# without starting tmux or Claude.
+# ==============================================================================
+set -eu
+
+log() {
+  printf '[holyclauder-claude] %s\n' "$*" >&2
+}
+
+workspace_root="${HOLYCLAUDER_WORKSPACE_ROOT:-/workspace}"
+case "$workspace_root" in
+  /*) ;;
+  *)
+    log "ignoring non-absolute HOLYCLAUDER_WORKSPACE_ROOT '${workspace_root}'; using /workspace"
+    workspace_root=/workspace
+    ;;
+esac
+# -m canonicalizes without requiring the root to exist yet (it is created by
+# the image / bind mount; a missing root still resolves to a usable fallback).
+workspace_root="$(realpath -m -- "$workspace_root")"
+
+fall_back() {
+  # $1: human-readable reason. Always returns to the workspace root.
+  log "$1; falling back to ${workspace_root}"
+  dir="$workspace_root"
+}
+
+arg="${1:-}"
+if [ -z "$arg" ] || [ "$arg" = "/workspace" ]; then
+  # No argument, or the workspace root itself: keep the historical behavior,
+  # a single "claude" session at /workspace.
+  dir=/workspace
+else
+  dir="$workspace_root"
+  case "$arg" in
+    /*)
+      if resolved="$(realpath -e -- "$arg" 2>/dev/null)"; then
+        case "$resolved" in
+          "$workspace_root"|"$workspace_root"/*)
+            if [ -d "$resolved" ]; then
+              dir="$resolved"
+            else
+              fall_back "path '${resolved}' is not a directory"
+            fi
+            ;;
+          *)
+            fall_back "path '${resolved}' is outside ${workspace_root}"
+            ;;
+        esac
+      else
+        fall_back "path '${arg}' does not exist"
+      fi
+      ;;
+    *)
+      fall_back "ignoring non-absolute path '${arg}'"
+      ;;
+  esac
+fi
+
+if [ "$dir" = "/workspace" ]; then
+  session=claude
+else
+  hash="$(printf '%s' "$dir" | sha256sum | cut -c1-12)"
+  session="claude-${hash}"
+fi
+
+if [ "${HOLYCLAUDER_CLAUDE_SELF_TEST:-}" = "1" ]; then
+  printf 'dir=%s\nsession=%s\n' "$dir" "$session"
+  exit 0
+fi
+
+exec tmux new -A -s "$session" -c "$dir" claude --dangerously-skip-permissions

@@ -216,13 +216,36 @@ between them with a shared persisted `EN / ไทย / 中文` language selector
 | Route | Purpose |
 | --- | --- |
 | `/` | **Dashboard** — tri-lingual (`EN / ไทย / 中文`) landing page with a live five-probe first-run setup checklist (`claude` auth, companion PostgreSQL, `gh` auth, Git identity, Docker socket), detected Running Apps with Preview/Studio/Remote browser/Direct actions plus an **Open remote browser** action, and Workspace **Projects** with one-click **Checkpoint** Save/Undo/Redo/Timeline controls and Smart ZIP export. |
-| `/claude` | Claude Code CLI (`claude`) TUI in a persistent tmux session, with drag-and-drop, clipboard paste, and mobile `📎 Upload` plus `⌨`, language, and theme controls in the top bar. |
+| `/claude` | Claude Code CLI (`claude`) TUI in a persistent tmux session, with drag-and-drop, clipboard paste, and mobile `📎 Upload` plus `⌨`, language, and theme controls in the top bar. Append `?arg=/workspace/<project>` to start or resume a per-project session in that directory (see below). |
 | `/studio` | **Studio** — resizable desktop split-screen (`>= 900px`) pairing `/claude` beside a live **Preview route** viewport (app/port selector, Refresh, `?port=` deep-link, path bar, Reload, Desktop/Mobile `390×844` toggle, Open Preview, Open Direct, and **Open remote browser**); switches to a two-tab Agent/Preview view below `900px` while keeping both iframes mounted. |
 | `/files` | **Files route** — workspace-contained (`/workspace`) file browser with upload/download, folder creation, confirmed rename/delete, plain-text editor (<= 1 MiB) with masked `.env` editing (`0600` creation and automatic `.gitignore` check/fix), and streamed Smart Project ZIP export (<= 250 MiB, excluding `node_modules`, `.git`, caches, `.uploads`, and `.env*` by default; opt-in `?include_env=1`). |
 | `/shell` | Login shell (`bash -l` in `/workspace`) with `claudey`/`ccc` (start Claude with permissions bypassed), `checkpoint`, and `undo` aliases plus drag-and-drop, clipboard paste, and mobile uploads. |
 | `/preview/<port>/` | **Preview route** — streaming HTTP and WebSocket proxy over single port `7681` for detected in-container dev servers (IPv4 and IPv6-only `[::1]`) and sibling Docker Compose web containers. Strips router Basic Auth while preserving app `Bearer`/custom headers, streams SSE/SSR, negotiates WebSocket subprotocols (such as `vite-hmr`), and provides a direct `http://127.0.0.1:<port>` escape hatch. |
 | `/database` | **Database route** — proxies the internal pgAdmin 4 service (opens in a new tab from the Mission Control Strip; no host port published). |
 | Browser surface (`127.0.0.1:${HOLYCLAUDER_BROWSER_PORT:-27683}` → container `${HOLYCLAUDER_BROWSER_CONTAINER_PORT:-7684}`) | **Remote browser** — dedicated authenticated noVNC listener (not a path on `7681`), proxied at the origin root with the same Basic auth. The **App picker** start page and interface address bar load apps at native origins; VNC `5900`, noVNC `6080`, picker `7685`, and CDP `9222` stay loopback-only. |
+
+### Per-project Claude sessions
+
+`/claude` without an argument is unchanged: it attaches the single `claude`
+session at `/workspace`. To work in a project directory, append
+`?arg=/workspace/<project>` (for example
+`http://127.0.0.1:7681/claude/?arg=/workspace/my-app`). The Claude ttyd runs
+the `holyclauder-claude` launcher with ttyd URL arguments enabled, so the
+browser passes the directory to the launcher as its first argument.
+
+The launcher accepts only the first argument, requires an absolute path that
+exists and is a directory, resolves it with `realpath`, and requires the result
+to be `/workspace` or a descendant. Traversal (`..`), symlinks that resolve
+outside `/workspace`, nonexistent paths, regular files, and non-absolute values
+are rejected with a notice on stderr and fall back to `/workspace`, so a URL
+cannot escape the workspace. The `arg=` value is not percent-decoded: a path
+containing spaces (percent-encoded as `%20`) arrives literally, fails the
+directory check, and falls back safely to `/workspace`, so use project
+directory names without spaces. A project directory maps to a deterministic
+`claude-<hash>` tmux session (the first 12 hex digits of the resolved
+directory's SHA-256), while `/workspace` maps to `claude`; reconnecting to the
+same URL resumes the same conversation. Sessions live only in the existing
+terminal state (no new persistent state).
 
 The **Remote browser** has its own authenticated surface on
 `http://127.0.0.1:${HOLYCLAUDER_BROWSER_PORT:-27683}/` (same Basic auth). It

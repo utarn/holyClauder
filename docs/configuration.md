@@ -325,12 +325,29 @@ behind the same HTTP Basic authentication (`TTYD_PASSWORD`, empty username):
 | Route | Role |
 | --- | --- |
 | `/` | **Dashboard** — tri-lingual (`EN / ไทย / 中文`) first-run setup checklist (`GET /api/status`, 5 s TTL cache, `?refresh=1`), live Running Apps detector (`GET /api/apps`, 2 s TTL cache), and Workspace **Projects** (`GET /api/projects`) with one-click **Checkpoint** Save/Undo/Redo/Timeline controls and Smart ZIP export. |
-| `/claude` | Persistent tmux Claude Code CLI session (`ttyd-mobile` on `127.0.0.1:7683`) with `POST /claude/upload` drag-and-drop, clipboard paste, and mobile upload to `/workspace/.uploads/`. |
+| `/claude` | Persistent tmux Claude Code CLI session (`ttyd-mobile` on `127.0.0.1:7683`) with `POST /claude/upload` drag-and-drop, clipboard paste, and mobile upload to `/workspace/.uploads/`. Without an argument it attaches the `claude` session at `/workspace`; `?arg=/workspace/<project>` starts or resumes a deterministic `claude-<hash>` session in that directory. |
 | `/studio` | **Studio** — resizable desktop split-screen (`>= 900px`) pairing `/claude` beside a live **Preview route** viewport (`?port=` deep-link, path bar, Desktop/Mobile `390×844` toggle, Open Preview, Open Direct); two-tab switcher on narrow screens (`< 900px`). |
 | `/files` | **Files route** — workspace-contained (`/workspace`) file browser, plain-text editor (<= 1 MiB) with masked `.env` editing (`0600` creation, `.gitignore` check/fix), upload/download, and streamed Smart Project ZIP export (<= 250 MiB, `.env*` excluded by default, opt-in `?include_env=1`). |
 | `/shell` | Login shell (`ttyd-mobile` on `127.0.0.1:7682`) with `claudey`, `checkpoint`, and `undo` aliases and `POST /shell/upload`. |
 | `/preview/<port>/` | **Preview route** — streaming HTTP and WebSocket proxy for detected in-container dev servers and sibling Compose web containers (strips router Basic Auth while preserving app `Bearer`/custom headers, negotiates WS subprotocols like `vite-hmr`, bounded `Referer` + `hg_preview_port` cookie fallback, plus direct `http://127.0.0.1:<port>` escape hatch). |
 | `/database` | **Database route** — proxies pgAdmin 4 on `pgadmin:80` with `SCRIPT_NAME=/database` and `X-Script-Name: /database` (pgAdmin HTML left unmodified per ADR-0001). |
+
+#### Per-project Claude sessions
+
+The Claude ttyd enables ttyd-mobile URL arguments (`-a`), so `/claude/?arg=<dir>`
+passes `<dir>` to `/usr/local/bin/holyclauder-claude`, the launcher that replaces
+the previous inline `tmux new` command. The launcher reads only the first
+argument, requires it to be absolute, existing, and a directory, resolves it with
+`realpath`, and requires the result to be `/workspace` or a descendant.
+Traversal, symlink escapes, nonexistent paths, regular files, and non-absolute
+values are rejected with a notice and fall back to `/workspace`. The `arg=` value
+is not percent-decoded, so a path containing spaces (percent-encoded as `%20`)
+arrives literally, fails the directory check, and falls back safely; use project
+directory names without spaces. Session names are deterministic: `claude` for
+`/workspace`, otherwise `claude-<hash>` (the first 12 hex digits of the resolved
+directory's SHA-256). `/claude` without arguments is unchanged. The shell ttyd
+does not enable URL arguments, and authentication, loopback binding,
+cross-origin rejection, and the client cap are unchanged.
 
 The **browser surface** is the one router-owned route that does not live under
 `/` on port 7681. It has its own authenticated listener so noVNC is proxied at

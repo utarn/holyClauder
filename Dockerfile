@@ -534,6 +534,7 @@ COPY config/sshd.conf /etc/ssh/sshd_config.d/holyclauder.conf
 COPY scripts/terminal-router.py /usr/local/bin/terminal-router.py
 COPY scripts/terminal_router_html.py /usr/local/bin/terminal_router_html.py
 COPY scripts/hc-checkpoint /usr/local/bin/hc-checkpoint
+COPY scripts/holyclauder-claude /usr/local/bin/holyclauder-claude
 COPY scripts/browser-stack.sh /usr/local/bin/holyclauder-browser-stack
 COPY scripts/holyclauder_router/ /usr/local/bin/holyclauder_router/
 COPY scripts/entrypoint.sh /usr/local/bin/entrypoint.sh
@@ -546,6 +547,7 @@ RUN chmod 0755 /etc/s6-overlay/s6-rc.d/terminal-shell/run \
       /etc/s6-overlay/s6-rc.d/sshd/run \
       /usr/local/bin/terminal-router.py \
       /usr/local/bin/hc-checkpoint \
+      /usr/local/bin/holyclauder-claude \
       /usr/local/bin/holyclauder-browser-stack \
       /usr/local/bin/entrypoint.sh \
     && chmod 0644 /etc/ssh/sshd_config.d/holyclauder.conf \
@@ -555,6 +557,13 @@ RUN chmod 0755 /etc/s6-overlay/s6-rc.d/terminal-shell/run \
     && runuser -u dev -- env HOME=/home/dev python3 -B -c 'import sys; sys.path.insert(0, "/usr/local/bin"); import holyclauder_router, holyclauder_router.security, holyclauder_router.checkpoints, holyclauder_router.apps, holyclauder_router.preview, holyclauder_router.studio, holyclauder_router.browser, holyclauder_router.browser_picker' \
     && runuser -u dev -- env HOME=/home/dev /usr/local/bin/hc-checkpoint --help >/dev/null \
     && runuser -u dev -- env HOME=/home/dev bash -n /usr/local/bin/holyclauder-browser-stack \
+    && test -x /usr/local/bin/holyclauder-claude \
+    && /bin/sh -n /usr/local/bin/holyclauder-claude \
+    && [ "$(runuser -u dev -- env HOME=/home/dev HOLYCLAUDER_CLAUDE_SELF_TEST=1 /usr/local/bin/holyclauder-claude)" = "$(printf 'dir=/workspace\nsession=claude')" ] \
+    && [ "$(runuser -u dev -- env HOME=/home/dev HOLYCLAUDER_CLAUDE_SELF_TEST=1 /usr/local/bin/holyclauder-claude /tmp | grep -c '^dir=/workspace$')" = "1" ] \
+    && mkdir -p /workspace/.holyclauder-launcher-check \
+    && [ "$(runuser -u dev -- env HOME=/home/dev HOLYCLAUDER_CLAUDE_SELF_TEST=1 /usr/local/bin/holyclauder-claude /workspace/.holyclauder-launcher-check | grep -Ec '^(dir=/workspace/\.holyclauder-launcher-check|session=claude-[0-9a-f]{12})$')" = "2" ] \
+    && rmdir /workspace/.holyclauder-launcher-check \
     && touch /etc/s6-overlay/user-bundles.d/user/contents.d/terminal-shell \
              /etc/s6-overlay/user-bundles.d/user/contents.d/terminal-claude \
              /etc/s6-overlay/user-bundles.d/user/contents.d/terminal-browser \
