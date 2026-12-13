@@ -28,10 +28,10 @@ STUDIO_DEFAULT_AGENT_DIR = "/workspace"
 # ttyd-mobile 1.7.9 passes the raw ``arg=`` value to the launcher without
 # percent-decoding (``protocol.c`` uses ``strdup(&buf[4])``), so the agent
 # directory is embedded verbatim. Only segments that survive the query
-# unchanged and never terminate it are safe; anything else (spaces, ``%``,
-# ``&``, ``#``, ``?``, quotes, non-ASCII, control characters) makes the
-# renderer keep the default ``/claude/`` instead of producing a URL the
-# launcher would reject.
+# unchanged and never terminate it are safe; unsafe characters (for example
+# spaces and URL/HTML structural characters such as ``%``, ``&``, ``#``, ``?``,
+# quotes, and non-ASCII) make the renderer keep the default ``/claude/``
+# instead of producing a URL the launcher would reject.
 _SAFE_AGENT_SEGMENT = re.compile(r"^[A-Za-z0-9._~@+-]+$")
 
 
@@ -882,11 +882,12 @@ def agent_iframe_src(agent_cwd: str | None) -> str:
 
     ``None`` and the workspace root keep the default ``/claude/`` (the
     ``claude`` tmux session at ``/workspace``). Any other absolute directory
-    becomes ``/claude/?arg=<container path>`` with the path embedded raw
-    because the shipped ttyd does not URL-decode URL arguments. A path whose
-    segments contain characters that would break the query or be altered by
-    the browser (``&``, ``#``, ``?``, spaces, ``%``, quotes, non-ASCII, ...)
-    safely falls back to ``/claude/``; the launcher also validates containment
+    under ``/workspace/`` becomes ``/claude/?arg=<container path>`` with the
+    path embedded raw because the shipped ttyd does not URL-decode URL
+    arguments. Paths outside ``/workspace`` (for example ``/etc/passwd``) and
+    paths whose segments contain unsafe characters (for example spaces or
+    URL/HTML structural characters such as ``&``, ``#``, ``?``, and ``%``)
+    safely fall back to ``/claude/``; the launcher also validates containment
     and existence at runtime.
     """
     if not isinstance(agent_cwd, str) or not agent_cwd:
@@ -894,7 +895,10 @@ def agent_iframe_src(agent_cwd: str | None) -> str:
     path = agent_cwd.rstrip("/") or "/"
     if path == STUDIO_DEFAULT_AGENT_DIR:
         return "/claude/"
-    if not path.startswith("/"):
+    # Defense in depth: the renderer only ever points the agent at the
+    # workspace or a descendant, even though the launcher independently
+    # enforces the same containment check.
+    if not path.startswith(STUDIO_DEFAULT_AGENT_DIR + "/"):
         return "/claude/"
     segments = path[1:].split("/")
     if any(

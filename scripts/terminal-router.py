@@ -30,6 +30,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import signal
 import sys
 from typing import Any, Callable, Optional
@@ -249,17 +250,19 @@ def _get_apps_service(app: object) -> AppsService:
     )
 
 
+# ASCII decimal digits only: ``[0-9]`` rejects ``+``, ``_``, signs,
+# surrounding whitespace, and non-ASCII/fullwidth digits that ``int()`` would
+# otherwise accept.
+_STUDIO_PORT_DIGITS = re.compile(r"[0-9]{1,5}")
+
+
 def _parse_studio_port(raw_port: object) -> int | None:
-    """Parse a Studio ``?port=`` value strictly (integer 1..65535)."""
+    """Parse a Studio ``?port=`` value strictly (ASCII digits, 1..65535)."""
     if not isinstance(raw_port, str):
         return None
-    value = raw_port.strip()
-    if not value:
+    if _STUDIO_PORT_DIGITS.fullmatch(raw_port) is None:
         return None
-    try:
-        port = int(value, 10)
-    except (TypeError, ValueError):
-        return None
+    port = int(raw_port, 10)
     if not (1 <= port <= 65535):
         return None
     return port

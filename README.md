@@ -267,10 +267,18 @@ exists and is a directory, resolves it with `realpath`, and requires the result
 to be `/workspace` or a descendant. Traversal (`..`), symlinks that resolve
 outside `/workspace`, nonexistent paths, regular files, and non-absolute values
 are rejected with a notice on stderr and fall back to `/workspace`, so a URL
-cannot escape the workspace. The `arg=` value is not percent-decoded: a path
-containing spaces (percent-encoded as `%20`) arrives literally, fails the
-directory check, and falls back safely to `/workspace`, so use project
-directory names without spaces. A project directory maps to a deterministic
+cannot escape the workspace. The `arg=` value is deliberately embedded raw
+rather than percent-encoded: the shipped ttyd passes the query value through
+without URL-decoding, so encoded forms such as `%20`, `%26`, and `%2B` would
+reach the launcher literally, fail its directory check, and fall back safely to
+`/workspace`; a literal `+` must also stay literal because `%2B` is not
+decoded. (The router's aiohttp/yarl proxy does normalize `%2F` back to `/`
+before forwarding to ttyd, but that is incidental and not relied on.) Raw is
+therefore the robust choice, so use project directory names without spaces or
+other unsafe characters. ttyd copies the URL argument into a 256-byte buffer
+(`protocol.c`), leaving roughly 251 bytes for the value; a longer path does not
+reach the launcher intact and falls back safely to `/workspace`. A project
+directory maps to a deterministic
 `claude-<hash>` tmux session (the first 12 hex digits of the resolved
 directory's SHA-256), while `/workspace` maps to `claude`; reconnecting to the
 same URL resumes the same conversation. Sessions live only in the existing
@@ -279,10 +287,10 @@ terminal state (no new persistent state).
 Studio uses the same per-project sessions. Opening `/studio?port=<port>` looks
 the port up through the filtered Running Apps inventory and renders the Agent
 iframe as `/claude/?arg=<container path>` for the selected workspace app, so
-Claude Code starts in that app's Compose directory. The path is embedded raw,
-not percent-encoded, because the shipped ttyd-mobile 1.7.9 does not URL-decode
-`arg=` values; percent-encoding would make the launcher's `realpath` check fail.
-If the directory contains characters the query cannot carry safely (spaces,
+Claude Code starts in that app's Compose directory. The path is embedded raw
+for the same reason: ttyd does not decode `arg=`, and encoded forms such as
+`%20`, `%26`, and `%2B` are preserved and fail. If the directory contains
+unsafe characters (for example spaces or URL/HTML structural characters such as
 `%`, `&`, `#`, `?`, quotes, or non-ASCII), or when the port is absent, invalid,
 reserved, unknown, or filtered, Studio keeps the default `/claude/` session at
 `/workspace`. The Agent directory is resolved once when the page is rendered

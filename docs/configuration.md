@@ -359,10 +359,17 @@ the previous inline `tmux new` command. The launcher reads only the first
 argument, requires it to be absolute, existing, and a directory, resolves it with
 `realpath`, and requires the result to be `/workspace` or a descendant.
 Traversal, symlink escapes, nonexistent paths, regular files, and non-absolute
-values are rejected with a notice and fall back to `/workspace`. The `arg=` value
-is not percent-decoded, so a path containing spaces (percent-encoded as `%20`)
-arrives literally, fails the directory check, and falls back safely; use project
-directory names without spaces. Session names are deterministic: `claude` for
+values are rejected with a notice and fall back to `/workspace`. The `arg=`
+value is deliberately embedded raw rather than percent-encoded: ttyd passes it
+through without URL-decoding, so encoded forms such as `%20`, `%26`, and `%2B`
+would arrive literally, fail the directory check, and fall back safely; a
+literal `+` must also stay literal because `%2B` is not decoded. (The router's
+aiohttp/yarl proxy does normalize `%2F` back to `/` before ttyd, but that is
+incidental and not relied on.) Use project directory names without spaces or
+other unsafe characters. ttyd copies the URL argument into a 256-byte buffer
+(`protocol.c`), leaving roughly 251 bytes for the value; a longer path does not
+reach the launcher intact and falls back safely to `/workspace`. Session names
+are deterministic: `claude` for
 `/workspace`, otherwise `claude-<hash>` (the first 12 hex digits of the resolved
 directory's SHA-256). `/claude` without arguments is unchanged. The shell ttyd
 does not enable URL arguments, and authentication, loopback binding,
@@ -371,12 +378,13 @@ cross-origin rejection, and the client cap are unchanged.
 Studio resolves its Agent directory the same way. A `/studio?port=<port>` request
 parses the port strictly, ignores invalid and reserved ports, looks the app up
 through the filtered Running Apps inventory, and renders the Agent iframe as
-`/claude/?arg=<agent_cwd>` for the detected app. The path is embedded raw (not
-percent-encoded) because the shipped ttyd does not decode URL arguments;
-percent-encoding would make the launcher's `realpath` check fail. Directories
-whose names contain characters the query cannot carry safely (spaces, `%`, `&`,
-`#`, `?`, quotes, or non-ASCII) fall back to the default `/claude/` session, as
-do absent, malformed, reserved, unknown, filtered, and failed-lookup ports. The
+`/claude/?arg=<agent_cwd>` for the detected app. The path is embedded raw for
+the same reason: ttyd does not decode URL arguments, and encoded forms such as
+`%20`, `%26`, and `%2B` are preserved and fail. Directories whose names contain
+unsafe characters (for example spaces or URL/HTML structural characters such as
+`%`, `&`, `#`, `?`, quotes, or non-ASCII) fall back to the default `/claude/`
+session, as do absent, malformed, reserved, unknown, filtered, and failed-lookup
+ports. The
 Agent directory is fixed when the page is rendered; changing the preview
 selector does not re-point it.
 

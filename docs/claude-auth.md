@@ -43,12 +43,16 @@ Studio uses the same sessions without a manual `arg`. Opening
 `/studio?port=<port>` resolves the port through the filtered Running Apps
 inventory and fixes the Agent iframe to that app's Compose directory for the
 page load, so the initially loaded `/claude` URL is what starts the per-project
-session. The directory is embedded raw because the shipped ttyd does not decode
-URL arguments (percent-encoding would fail the launcher's `realpath` check).
-Absent, malformed, reserved, unknown, and filtered ports, failed lookups, and
-directories with query-breaking or browser-encoded characters (spaces, `%`,
-`&`, `#`, `?`, quotes, non-ASCII) keep the default `claude` session at
-`/workspace`. Changing the preview selector does not re-point the Agent frame.
+session. The directory is embedded raw rather than percent-encoded because ttyd
+does not decode URL arguments: encoded forms such as `%20`, `%26`, and `%2B`
+are preserved and fail the launcher's directory check, and a literal `+` must
+stay literal because `%2B` is not decoded. (The router's aiohttp/yarl proxy does
+normalize `%2F` back to `/` before ttyd, but that is incidental and not relied
+on.) Raw is therefore the robust choice. Absent, malformed, reserved, unknown,
+and filtered ports, failed lookups, and directories with unsafe characters (for
+example spaces or URL/HTML structural characters such as `%`, `&`, `#`, `?`,
+quotes, and non-ASCII) keep the default `claude` session at `/workspace`.
+Changing the preview selector does not re-point the Agent frame.
 
 Multiple per-project sessions can coexist, and they all share the single
 bind-mounted Claude config/token in `~/.claude` (`CLAUDE_CONFIG_DIR`). That

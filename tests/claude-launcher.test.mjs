@@ -291,11 +291,15 @@ test('a symlinked project that stays inside the workspace is allowed', () => {
 test('the Studio-generated raw ?arg= URL resolves to the selected project', () => {
   const sandbox = makeSandbox();
   try {
+    // The renderer only accepts container paths under /workspace; map the
+    // resulting URL onto the sandbox host workspace before invoking the
+    // launcher (which sees the sandbox workspace as its root).
+    const containerPath = '/workspace/proj';
     const code = [
       'import json, sys',
       'sys.path.insert(0, "scripts")',
       'from holyclauder_router.studio import render_studio_html',
-      `json.dump({"html": render_studio_html(agent_cwd=${JSON.stringify(sandbox.project)})}, sys.stdout)`,
+      `json.dump({"html": render_studio_html(agent_cwd=${JSON.stringify(containerPath)})}, sys.stdout)`,
     ].join('\n');
     const rendered = spawnSync('python3', ['-I', '-c', code], {
       cwd: repoRoot,
@@ -308,20 +312,26 @@ test('the Studio-generated raw ?arg= URL resolves to the selected project', () =
     );
     assert.ok(match, 'agent iframe must render an explicit src');
     const src = match[1];
-    // Raw, not percent-encoded: ttyd-mobile 1.7.9 does not decode URL args.
-    assert.equal(src, `/claude/?arg=${sandbox.project}`);
+    // Raw, not percent-encoded: ttyd-mobile 1.7.9 passes the arg through
+    // without decoding, so encoded forms would reach the launcher literally.
+    assert.equal(src, `/claude/?arg=${containerPath}`);
     assert.ok(!src.includes('%2F'));
 
     // Feed the launcher exactly what ttyd passes: strdup of the raw arg value.
-    const arg = src.slice(src.indexOf('?arg=') + 5);
+    const arg = src
+      .slice(src.indexOf('?arg=') + 5)
+      .replace(/^\/workspace/, sandbox.workspace);
     const res = runLauncher(sandbox, [arg], {
       workspaceRoot: sandbox.workspace,
     });
     assert.equal(res.status, 0, res.stderr);
     assertArgv(sandbox, expectedArgv(realpathSync(sandbox.project)), res.stderr);
 
-    // ...whereas percent-encoding the same path would fail the launcher's
-    // realpath check and fall back to the workspace root.
+    // ...whereas handing the launcher a percent-encoded value (as ttyd does,
+    // without decoding) fails the realpath check and falls back to the
+    // workspace root. In production the router's yarl proxy normalizes %2F
+    // back to / on this route, which is why the renderer emits the path raw
+    // instead of relying on encoding.
     const encoded = encodeURIComponent(sandbox.project);
     const encodedRes = runLauncher(sandbox, [encoded], {
       workspaceRoot: sandbox.workspace,

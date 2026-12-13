@@ -178,7 +178,9 @@ class TestStudioRenderingAndRouting(unittest.TestCase):
             _agent_frame_src(html), "/claude/?arg=/workspace/vite-demo"
         )
         # ttyd-mobile 1.7.9 does not percent-decode URL arguments, so the path
-        # is embedded raw; percent-encoding it would break the launcher.
+        # is embedded raw. Encoded forms such as %20/%26/%2B reach the launcher
+        # literally and fail; the router's yarl proxy normalizes %2F before
+        # ttyd, but raw is still the robust choice.
         self.assertNotIn("%2F", html)
 
         nested = render_studio_html(
@@ -243,6 +245,33 @@ class TestStudioRenderingAndRouting(unittest.TestCase):
         injection = '/workspace/x"><script>alert(1)</script>'
         self.assertEqual(agent_iframe_src(injection), "/claude/")
         self.assertNotIn("<script>alert(1)</script>", render_studio_html(agent_cwd=injection))
+
+    def test_studio_agent_frame_requires_workspace_containment(self) -> None:
+        # Defense in depth: only /workspace and its descendants may reach the
+        # iframe, even though the launcher also enforces containment. Paths
+        # that merely share the prefix (``/workspacefoo``) are not descendants.
+        for value in (
+            "/etc/passwd",
+            "/tmp/x",
+            "/workspacefoo",
+            "/workspacefoo/proj",
+            "/workspace-other/proj",
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(agent_iframe_src(value), "/claude/")
+                self.assertEqual(
+                    _agent_frame_src(render_studio_html(agent_cwd=value)),
+                    "/claude/",
+                )
+
+        self.assertEqual(
+            agent_iframe_src("/workspace/proj"),
+            "/claude/?arg=/workspace/proj",
+        )
+        self.assertEqual(
+            _agent_frame_src(render_studio_html(agent_cwd="/workspace/proj")),
+            "/claude/?arg=/workspace/proj",
+        )
 
     def test_studio_i18n_keys_complete_in_en_th_and_zh(self) -> None:
         html = render_studio_html()
@@ -471,6 +500,82 @@ def _detected(port: int, agent_cwd: str) -> DetectedApp:
         project=f"app-{port}",
         agent_cwd=agent_cwd,
     )
+
+
+@unittest.skipUnless(HAS_AIOHTTP, "aiohttp not installed in this Python interpreter")
+class TestStudioPortParsing(unittest.TestCase):
+    def test_parse_studio_port_accepts_only_ascii_decimal_digits(self) -> None:
+        router_mod = _load_router_module(
+            "terminal_router_studio_port_test", "studio-secret"
+        )
+        parse = router_mod._parse_studio_port
+
+        valid = {"1": 1, "80": 80, "3000": 3000, "65535": 65535, "00080": 80}
+        for raw, expected in valid.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(parse(raw), expected)
+
+        invalid = (
+            "",
+            " ",
+            " 5000",
+            "5000 ",
+            "\t5000",
+            "5000\n",
+            "+5000",
+            "-5000",
+            "1_000",
+            "5_000",
+            "1,000",
+            "５０００",  # fullwidth digits
+            "٥٠٠٠",  # Arabic-Indic digits
+            "5000abc",
+            "abc",
+            "1.5",
+            "0",
+            "65536",
+            "99999",
+            "100000",
+            None,
+            5000,
+            5000.0,
+            b"5000",
+        )
+        for raw in invalid:
+            with self.subTest(raw=raw):
+                self.assertIsNone(parse(raw))
+
+    def test_router_proxy_normalization_justifies_raw_arg(self) -> None:
+        # Documents why the renderer leaves ``arg=`` raw: the aiohttp/yarl
+        # proxy normalizes ``%2F`` to ``/`` on the way to ttyd, while other
+        # encoded forms (``%20``/``%26``/``%2B``) survive untouched and fail
+        # the launcher's directory check because ttyd does not decode them.
+        try:
+            from yarl import URL
+        except ImportError:  # pragma: no cover - yarl ships with aiohttp
+            self.skipTest("yarl not installed")
+
+        def upstream_query(raw_path: str) -> str:
+            destination = resolve_proxy_route(
+                raw_path,
+                shell_backend="http://shell",
+                claude_backend="http://claude",
+                pgadmin_backend="http://pgadmin",
+            )
+            assert destination is not None, raw_path
+            backend, target = destination
+            return URL(backend + target).raw_query_string
+
+        self.assertEqual(
+            upstream_query("/claude/?arg=/workspace%2Fproj"),
+            "arg=/workspace/proj",
+        )
+        for encoded in ("%20", "%26", "%2B"):
+            with self.subTest(encoded=encoded):
+                self.assertEqual(
+                    upstream_query(f"/claude/?arg=/workspace{encoded}proj"),
+                    f"arg=/workspace{encoded}proj",
+                )
 
 
 @unittest.skipUnless(HAS_AIOHTTP, "aiohttp not installed in this Python interpreter")
