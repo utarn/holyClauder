@@ -247,6 +247,7 @@ from .status import (
     probe_postgres,
 )
 from .studio import (
+    STUDIO_DEFAULT_AGENT_DIR,
     STUDIO_DEFAULT_SPLIT_RATIO,
     STUDIO_MAX_SPLIT_RATIO,
     STUDIO_MIN_SPLIT_RATIO,
@@ -255,6 +256,7 @@ from .studio import (
     STUDIO_MOBILE_FRAME_WIDTH_PX,
     STUDIO_PAGE_MARKER,
     STUDIO_SPLIT_STORAGE_KEY,
+    agent_iframe_src,
     render_studio_html,
 )
 from .security import (
@@ -392,6 +394,7 @@ __all__ = [
     "STATUS_CACHE_TTL_SECONDS",
     "STREAM_REQUEST_CHUNK_SIZE",
     "STUDIO_DEFAULT_SPLIT_RATIO",
+    "STUDIO_DEFAULT_AGENT_DIR",
     "STUDIO_MAX_SPLIT_RATIO",
     "STUDIO_MIN_SPLIT_RATIO",
     "STUDIO_MOBILE_BREAKPOINT_PX",
@@ -421,6 +424,7 @@ __all__ = [
     "ZIP_EXCLUDED_NAMES",
     "ZIP_EXCLUDED_SUFFIXES",
     "add_env_to_gitignore",
+    "agent_iframe_src",
     "build_content_disposition_attachment",
     "build_preview_request_headers",
     "build_preview_response_headers",

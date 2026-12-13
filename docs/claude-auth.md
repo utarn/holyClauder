@@ -18,7 +18,7 @@ second agent. The token is per user and never baked into the image.
 | --- | --- | --- |
 | `/` | Terminal router -> **Dashboard** | Authenticated landing page (setup checklist, Running Apps, Projects, navigation). Unauthenticated requests get HTTP 401. |
 | `/claude` | `ttyd-mobile` -> `holyclauder-claude` -> `tmux new -A -s <session> claude` | Directly bookmarkable Claude Code TUI in a persistent tmux session. With no argument it attaches the single `claude` session at `/workspace`; `?arg=/workspace/<dir>` starts or resumes a deterministic per-project `claude-<hash>` session in that directory. |
-| `/studio` | Terminal router -> **Studio** | Split-screen pairing `/claude` beside a live **Preview route** viewport. |
+| `/studio` | Terminal router -> **Studio** | Split-screen pairing `/claude` beside a live **Preview route** viewport; opening `?port=<workspace app>` starts the Agent pane in that app's Compose directory. |
 | `/files` | Terminal router -> **Files route** | Workspace-contained file browser, plain-text/`.env` editor, and Smart ZIP export. |
 | `/shell` | `ttyd-mobile` -> `bash -l` in `/workspace` | Directly bookmarkable general-purpose login shell. |
 | `/preview/<port>/` | Terminal router -> **Preview route** | Streaming HTTP/WebSocket proxy for detected in-container and sibling web apps. |
@@ -38,6 +38,21 @@ session (the first 12 hex digits of the resolved directory's SHA-256) whose
 working directory is that project. `tmux new -A` attaches to an existing
 session, so closing the browser tab and reconnecting to the same URL resumes the
 same conversation.
+
+Studio uses the same sessions without a manual `arg`. Opening
+`/studio?port=<port>` resolves the port through the filtered Running Apps
+inventory and fixes the Agent iframe to that app's Compose directory for the
+page load, so the initially loaded `/claude` URL is what starts the per-project
+session. The directory is embedded raw rather than percent-encoded because ttyd
+does not decode URL arguments: encoded forms such as `%20`, `%26`, and `%2B`
+are preserved and fail the launcher's directory check, and a literal `+` must
+stay literal because `%2B` is not decoded. (The router's aiohttp/yarl proxy does
+normalize `%2F` back to `/` before ttyd, but that is incidental and not relied
+on.) Raw is therefore the robust choice. Absent, malformed, reserved, unknown,
+and filtered ports, failed lookups, and directories with unsafe characters (for
+example spaces or URL/HTML structural characters such as `%`, `&`, `#`, `?`,
+quotes, and non-ASCII) keep the default `claude` session at `/workspace`.
+Changing the preview selector does not re-point the Agent frame.
 
 Multiple per-project sessions can coexist, and they all share the single
 bind-mounted Claude config/token in `~/.claude` (`CLAUDE_CONFIG_DIR`). That

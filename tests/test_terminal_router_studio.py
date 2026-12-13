@@ -28,6 +28,7 @@ from holyclauder_router.routing import (  # noqa: E402
     resolve_proxy_route,
 )
 from holyclauder_router.studio import (  # noqa: E402
+    STUDIO_DEFAULT_AGENT_DIR,
     STUDIO_DEFAULT_SPLIT_RATIO,
     STUDIO_MAX_SPLIT_RATIO,
     STUDIO_MIN_SPLIT_RATIO,
@@ -36,6 +37,7 @@ from holyclauder_router.studio import (  # noqa: E402
     STUDIO_MOBILE_FRAME_WIDTH_PX,
     STUDIO_PAGE_MARKER,
     STUDIO_SPLIT_STORAGE_KEY,
+    agent_iframe_src,
     render_studio_html,
 )
 import terminal_router_html  # noqa: E402
@@ -59,6 +61,14 @@ def _extract_i18n_keys(html: str) -> set[str]:
         r'data-i18n(?:-(?:title|aria-label|placeholder|page-title))?="([^"]+)"'
     )
     return set(pattern.findall(html))
+
+
+def _agent_frame_src(html: str) -> str:
+    match = re.search(
+        r'id="hc-studio-claude-frame"[^>]*\bsrc="([^"]*)"', html
+    )
+    assert match is not None, "agent iframe must render an explicit src"
+    return match.group(1)
 
 
 def _load_router_module(name: str, password: str):
@@ -161,6 +171,107 @@ class TestStudioRenderingAndRouting(unittest.TestCase):
         self.assertIn('data-i18n="browser.disabled"', disabled)
         self.assertNotIn('data-hc-action="open-browser"', disabled)
         self.assertNotIn(f'href="{surface}"', disabled)
+
+    def test_studio_agent_frame_uses_raw_selected_app_directory(self) -> None:
+        html = render_studio_html(agent_cwd="/workspace/vite-demo")
+        self.assertEqual(
+            _agent_frame_src(html), "/claude/?arg=/workspace/vite-demo"
+        )
+        # ttyd-mobile 1.7.9 does not percent-decode URL arguments, so the path
+        # is embedded raw. Encoded forms such as %20/%26/%2B reach the launcher
+        # literally and fail; the router's yarl proxy normalizes %2F before
+        # ttyd, but raw is still the robust choice.
+        self.assertNotIn("%2F", html)
+
+        nested = render_studio_html(
+            agent_cwd="/workspace/group/npm-app@1.2+dev_x~y"
+        )
+        self.assertEqual(
+            _agent_frame_src(nested),
+            "/claude/?arg=/workspace/group/npm-app@1.2+dev_x~y",
+        )
+        # One iframe src, fixed for the page load: the client never re-points it.
+        self.assertEqual(
+            html.count('id="hc-studio-claude-frame"'), 1
+        )
+        self.assertNotIn('hc-studio-claude-frame").src', html)
+        self.assertNotIn("claudeFrame.src", html)
+
+    def test_studio_agent_frame_defaults_for_workspace_none_and_unsafe_paths(
+        self,
+    ) -> None:
+        for value in (
+            None,
+            "",
+            STUDIO_DEFAULT_AGENT_DIR,
+            "/workspace/",
+            "/",
+            "relative/path",
+            "C:\\workspace\\proj",
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(agent_iframe_src(value), "/claude/")
+                self.assertEqual(
+                    _agent_frame_src(render_studio_html(agent_cwd=value)),
+                    "/claude/",
+                )
+
+        self.assertEqual(
+            agent_iframe_src("/workspace/proj/"),
+            "/claude/?arg=/workspace/proj",
+        )
+
+        unsafe = [
+            "/workspace/my project",  # browser turns the space into %20
+            "/workspace/100%",  # percent escapes travel literally
+            "/workspace/a&b",  # splits the ttyd query fragment
+            "/workspace/a#b",  # fragment delimiter
+            "/workspace/a?b",  # would start a second query
+            "/workspace/a<b>",
+            '/workspace/a"b',
+            "/workspace/a'b",
+            "/workspace/a\\b",
+            "/workspace/a\nb",
+            "/workspace/../etc",
+            "/workspace/a/../../etc",
+            "/workspace//double",
+            "/workspace/โปรเจกต์",
+        ]
+        for value in unsafe:
+            with self.subTest(value=value):
+                self.assertEqual(agent_iframe_src(value), "/claude/")
+
+        # Attribute-breakout / XSS attempts never reach the iframe src.
+        injection = '/workspace/x"><script>alert(1)</script>'
+        self.assertEqual(agent_iframe_src(injection), "/claude/")
+        self.assertNotIn("<script>alert(1)</script>", render_studio_html(agent_cwd=injection))
+
+    def test_studio_agent_frame_requires_workspace_containment(self) -> None:
+        # Defense in depth: only /workspace and its descendants may reach the
+        # iframe, even though the launcher also enforces containment. Paths
+        # that merely share the prefix (``/workspacefoo``) are not descendants.
+        for value in (
+            "/etc/passwd",
+            "/tmp/x",
+            "/workspacefoo",
+            "/workspacefoo/proj",
+            "/workspace-other/proj",
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(agent_iframe_src(value), "/claude/")
+                self.assertEqual(
+                    _agent_frame_src(render_studio_html(agent_cwd=value)),
+                    "/claude/",
+                )
+
+        self.assertEqual(
+            agent_iframe_src("/workspace/proj"),
+            "/claude/?arg=/workspace/proj",
+        )
+        self.assertEqual(
+            _agent_frame_src(render_studio_html(agent_cwd="/workspace/proj")),
+            "/claude/?arg=/workspace/proj",
+        )
 
     def test_studio_i18n_keys_complete_in_en_th_and_zh(self) -> None:
         html = render_studio_html()
@@ -269,6 +380,7 @@ class TestStudioHttpIntegration(unittest.TestCase):
                     direct_url=f"http://127.0.0.1:{app_port}",
                     project="vite-demo",
                     process="vite",
+                    agent_cwd="/workspace/vite-demo",
                 )
                 apps_service = AppsService(
                     container_detector=lambda: [detected],
@@ -311,6 +423,15 @@ class TestStudioHttpIntegration(unittest.TestCase):
                             self.assertIn('id="hc-studio-splitter"', body)
                             self.assertIn('id="hc-studio-open-direct"', body)
                             self.assertIn('id="hc-studio-tab-preview"', body)
+                            if path.endswith(f"port={app_port}"):
+                                # The selected app's Compose directory reaches
+                                # the agent iframe, raw (ttyd does not decode).
+                                self.assertIn(
+                                    'src="/claude/?arg=/workspace/vite-demo"',
+                                    body,
+                                )
+                            else:
+                                self.assertIn('src="/claude/"', body)
 
                     # 3. Authenticated HEAD /studio returns 200 with empty body
                     async with client.head(f"{base_url}/studio", headers=auth) as resp:
@@ -349,6 +470,197 @@ class TestStudioHttpIntegration(unittest.TestCase):
             finally:
                 for runner in reversed(runners):
                     await runner.cleanup()
+
+        asyncio.run(scenario())
+
+
+class _StubAppsService:
+    """Minimal lookup surface for Studio router fallback tests."""
+
+    def __init__(self, apps_by_port=None, *, error: Exception | None = None):
+        self._apps_by_port = apps_by_port or {}
+        self._error = error
+
+    async def find_app_by_port(self, port, *, refresh=False):  # noqa: ANN001
+        if self._error is not None:
+            raise self._error
+        return self._apps_by_port.get(port)
+
+
+def _detected(port: int, agent_cwd: str) -> DetectedApp:
+    return DetectedApp(
+        port=port,
+        source="docker",
+        label=f"app-{port}",
+        family="ipv4",
+        target_host="127.0.0.1",
+        preview_url=f"/preview/{port}/",
+        studio_url=f"/studio?port={port}",
+        direct_url=f"http://127.0.0.1:{port}",
+        project=f"app-{port}",
+        agent_cwd=agent_cwd,
+    )
+
+
+@unittest.skipUnless(HAS_AIOHTTP, "aiohttp not installed in this Python interpreter")
+class TestStudioPortParsing(unittest.TestCase):
+    def test_parse_studio_port_accepts_only_ascii_decimal_digits(self) -> None:
+        router_mod = _load_router_module(
+            "terminal_router_studio_port_test", "studio-secret"
+        )
+        parse = router_mod._parse_studio_port
+
+        valid = {"1": 1, "80": 80, "3000": 3000, "65535": 65535, "00080": 80}
+        for raw, expected in valid.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(parse(raw), expected)
+
+        invalid = (
+            "",
+            " ",
+            " 5000",
+            "5000 ",
+            "\t5000",
+            "5000\n",
+            "+5000",
+            "-5000",
+            "1_000",
+            "5_000",
+            "1,000",
+            "５０００",  # fullwidth digits
+            "٥٠٠٠",  # Arabic-Indic digits
+            "5000abc",
+            "abc",
+            "1.5",
+            "0",
+            "65536",
+            "99999",
+            "100000",
+            None,
+            5000,
+            5000.0,
+            b"5000",
+        )
+        for raw in invalid:
+            with self.subTest(raw=raw):
+                self.assertIsNone(parse(raw))
+
+    def test_router_proxy_normalization_justifies_raw_arg(self) -> None:
+        # Documents why the renderer leaves ``arg=`` raw: the aiohttp/yarl
+        # proxy normalizes ``%2F`` to ``/`` on the way to ttyd, while other
+        # encoded forms (``%20``/``%26``/``%2B``) survive untouched and fail
+        # the launcher's directory check because ttyd does not decode them.
+        try:
+            from yarl import URL
+        except ImportError:  # pragma: no cover - yarl ships with aiohttp
+            self.skipTest("yarl not installed")
+
+        def upstream_query(raw_path: str) -> str:
+            destination = resolve_proxy_route(
+                raw_path,
+                shell_backend="http://shell",
+                claude_backend="http://claude",
+                pgadmin_backend="http://pgadmin",
+            )
+            assert destination is not None, raw_path
+            backend, target = destination
+            return URL(backend + target).raw_query_string
+
+        self.assertEqual(
+            upstream_query("/claude/?arg=/workspace%2Fproj"),
+            "arg=/workspace/proj",
+        )
+        for encoded in ("%20", "%26", "%2B"):
+            with self.subTest(encoded=encoded):
+                self.assertEqual(
+                    upstream_query(f"/claude/?arg=/workspace{encoded}proj"),
+                    f"arg=/workspace{encoded}proj",
+                )
+
+
+@unittest.skipUnless(HAS_AIOHTTP, "aiohttp not installed in this Python interpreter")
+class TestStudioAgentDirectoryLookup(unittest.TestCase):
+    def test_selected_app_directory_reaches_iframe_and_fallbacks_default(self) -> None:
+        async def scenario() -> None:
+            router_mod = _load_router_module(
+                "terminal_router_studio_agent_test", "studio-secret"
+            )
+
+            apps_service = _StubAppsService(
+                {
+                    5000: _detected(5000, "/workspace/proj"),
+                    6000: _detected(6000, "/workspace/unsafe proj"),
+                    7000: _detected(7000, "/workspace"),
+                    7681: _detected(7681, "/workspace/reserved"),
+                }
+            )
+            cfg = RouterConfig(password="studio-secret")
+            auth = {"Authorization": _basic_header("studio-secret")}
+
+            async def start(app: web.Application) -> tuple[str, web.AppRunner]:
+                runner = web.AppRunner(app)
+                await runner.setup()
+                site = web.TCPSite(runner, "127.0.0.1", 0)
+                await site.start()
+                port = site._server.sockets[0].getsockname()[1]  # type: ignore[union-attr]
+                return f"http://127.0.0.1:{port}", runner
+
+            runner_failure = None
+            runner = None
+            try:
+                base_url, runner = await start(
+                    router_mod.create_app(
+                        config=cfg, apps_service=apps_service
+                    )
+                )
+                async with ClientSession() as client:
+                    async def body_for(path: str) -> str:
+                        async with client.get(
+                            f"{base_url}{path}", headers=auth
+                        ) as resp:
+                            self.assertEqual(resp.status, 200, path)
+                            return await resp.text()
+
+                    self.assertIn(
+                        'src="/claude/?arg=/workspace/proj"',
+                        await body_for("/studio?port=5000"),
+                    )
+                    for path in (
+                        "/studio",
+                        "/studio/",
+                        "/studio?port=9999",  # unknown
+                        "/studio?port=6000",  # unsafe dir -> renderer default
+                        "/studio?port=7000",  # workspace root -> default
+                        "/studio?port=7681",  # reserved port -> default
+                        "/studio?port=0",
+                        "/studio?port=-1",
+                        "/studio?port=65536",
+                        "/studio?port=notaport",
+                        "/studio?port=1.5",
+                    ):
+                        with self.subTest(path=path):
+                            self.assertIn(
+                                'src="/claude/"', await body_for(path)
+                            )
+
+                failure_base, runner_failure = await start(
+                    router_mod.create_app(
+                        config=cfg,
+                        apps_service=_StubAppsService(
+                            error=RuntimeError("docker detection failed")
+                        ),
+                    )
+                )
+                async with ClientSession() as client:
+                    async with client.get(
+                        f"{failure_base}/studio?port=5000", headers=auth
+                    ) as resp:
+                        self.assertEqual(resp.status, 200)
+                        self.assertIn('src="/claude/"', await resp.text())
+            finally:
+                for runner in (runner, runner_failure):
+                    if runner is not None:
+                        await runner.cleanup()
 
         asyncio.run(scenario())
 

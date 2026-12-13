@@ -30,6 +30,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import signal
 import sys
 from typing import Any, Callable, Optional
@@ -247,6 +248,45 @@ def _get_apps_service(app: object) -> AppsService:
         router_port=effective_cfg.listen_port,
         reserved_ports=effective_cfg.reserved_app_ports,
     )
+
+
+# ASCII decimal digits only: ``[0-9]`` rejects ``+``, ``_``, signs,
+# surrounding whitespace, and non-ASCII/fullwidth digits that ``int()`` would
+# otherwise accept.
+_STUDIO_PORT_DIGITS = re.compile(r"[0-9]{1,5}")
+
+
+def _parse_studio_port(raw_port: object) -> int | None:
+    """Parse a Studio ``?port=`` value strictly (ASCII digits, 1..65535)."""
+    if not isinstance(raw_port, str):
+        return None
+    if _STUDIO_PORT_DIGITS.fullmatch(raw_port) is None:
+        return None
+    port = int(raw_port, 10)
+    if not (1 <= port <= 65535):
+        return None
+    return port
+
+
+async def _studio_agent_cwd(
+    app: object, request: web.Request, reserved_ports: frozenset[int]
+) -> str | None:
+    """Resolve the Studio agent directory for the requested app port.
+
+    Absent, malformed, reserved, unknown, filtered, or failed lookups return
+    ``None`` so the renderer keeps the default ``/claude/`` workspace session.
+    The detection service's filtered inventory already excludes non-workspace
+    apps and reserved ports; the explicit checks here are defense in depth.
+    """
+    port = _parse_studio_port(request.query.get("port"))
+    if port is None or port in reserved_ports:
+        return None
+    try:
+        target = await _get_apps_service(app).find_app_by_port(port)
+    except Exception:  # noqa: BLE001 - a detection failure must not break Studio
+        LOGGER.warning("studio app lookup for port %s failed", port)
+        return None
+    return getattr(target, "agent_cwd", None) if target is not None else None
 
 
 def _get_preview_service(app: object) -> PreviewService:
@@ -530,14 +570,17 @@ async def handle(request: web.Request) -> web.StreamResponse:
         if method == "GET":
             cfg = app.get("config") if hasattr(app, "get") else None
             effective_cfg = cfg if cfg is not None else CONFIG
+            reserved_ports = _reserved_ports_for(effective_cfg)
+            agent_cwd = await _studio_agent_cwd(app, request, reserved_ports)
             return web.Response(
                 status=200,
                 text=render_studio_html(
-                    reserved_ports=_reserved_ports_for(effective_cfg),
+                    reserved_ports=reserved_ports,
                     browser_url=build_browser_surface_url(
                         request, effective_cfg
                     ),
                     browser_enabled=effective_cfg.browser_enabled,
+                    agent_cwd=agent_cwd,
                 ),
                 content_type="text/html",
                 charset="utf-8",

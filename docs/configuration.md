@@ -345,7 +345,7 @@ behind the same HTTP Basic authentication (`TTYD_PASSWORD`, empty username):
 | --- | --- |
 | `/` | **Dashboard** — tri-lingual (`EN / ไทย / 中文`) first-run setup checklist (`GET /api/status`, 5 s TTL cache, `?refresh=1`), live Running Apps detector (`GET /api/apps`, 2 s TTL cache), and Workspace **Projects** (`GET /api/projects`) with one-click **Checkpoint** Save/Undo/Redo/Timeline controls and Smart ZIP export. |
 | `/claude` | Persistent tmux Claude Code CLI session (`ttyd-mobile` on `127.0.0.1:7683`) with `POST /claude/upload` drag-and-drop, clipboard paste, and mobile upload to `/workspace/.uploads/`. Without an argument it attaches the `claude` session at `/workspace`; `?arg=/workspace/<project>` starts or resumes a deterministic `claude-<hash>` session in that directory. |
-| `/studio` | **Studio** — resizable desktop split-screen (`>= 900px`) pairing `/claude` beside a live **Preview route** viewport (`?port=` deep-link, path bar, Desktop/Mobile `390×844` toggle, Open Preview, Open Direct); two-tab switcher on narrow screens (`< 900px`). |
+| `/studio` | **Studio** — resizable desktop split-screen (`>= 900px`) pairing `/claude` beside a live **Preview route** viewport (`?port=` deep-link, path bar, Desktop/Mobile `390×844` toggle, Open Preview, Open Direct); two-tab switcher on narrow screens (`< 900px`). Opening `?port=<workspace app>` starts the Agent pane in that app's Compose project directory; absent, invalid, reserved, unknown, and filtered ports keep the default `claude` session at `/workspace`, and the Agent directory is fixed for the page load. |
 | `/files` | **Files route** — workspace-contained (`/workspace`) file browser, plain-text editor (<= 1 MiB) with masked `.env` editing (`0600` creation, `.gitignore` check/fix), upload/download, and streamed Smart Project ZIP export (<= 250 MiB, `.env*` excluded by default, opt-in `?include_env=1`). |
 | `/shell` | Login shell (`ttyd-mobile` on `127.0.0.1:7682`) with `claudey`, `checkpoint`, and `undo` aliases and `POST /shell/upload`. |
 | `/preview/<port>/` | **Preview route** — streaming HTTP and WebSocket proxy for detected in-container dev servers and sibling Compose web containers (strips router Basic Auth while preserving app `Bearer`/custom headers, negotiates WS subprotocols like `vite-hmr`, bounded `Referer` + `hg_preview_port` cookie fallback, plus direct `http://127.0.0.1:<port>` escape hatch). |
@@ -359,14 +359,34 @@ the previous inline `tmux new` command. The launcher reads only the first
 argument, requires it to be absolute, existing, and a directory, resolves it with
 `realpath`, and requires the result to be `/workspace` or a descendant.
 Traversal, symlink escapes, nonexistent paths, regular files, and non-absolute
-values are rejected with a notice and fall back to `/workspace`. The `arg=` value
-is not percent-decoded, so a path containing spaces (percent-encoded as `%20`)
-arrives literally, fails the directory check, and falls back safely; use project
-directory names without spaces. Session names are deterministic: `claude` for
+values are rejected with a notice and fall back to `/workspace`. The `arg=`
+value is deliberately embedded raw rather than percent-encoded: ttyd passes it
+through without URL-decoding, so encoded forms such as `%20`, `%26`, and `%2B`
+would arrive literally, fail the directory check, and fall back safely; a
+literal `+` must also stay literal because `%2B` is not decoded. (The router's
+aiohttp/yarl proxy does normalize `%2F` back to `/` before ttyd, but that is
+incidental and not relied on.) Use project directory names without spaces or
+other unsafe characters. ttyd copies the URL argument into a 256-byte buffer
+(`protocol.c`), leaving roughly 251 bytes for the value; a longer path does not
+reach the launcher intact and falls back safely to `/workspace`. Session names
+are deterministic: `claude` for
 `/workspace`, otherwise `claude-<hash>` (the first 12 hex digits of the resolved
 directory's SHA-256). `/claude` without arguments is unchanged. The shell ttyd
 does not enable URL arguments, and authentication, loopback binding,
 cross-origin rejection, and the client cap are unchanged.
+
+Studio resolves its Agent directory the same way. A `/studio?port=<port>` request
+parses the port strictly, ignores invalid and reserved ports, looks the app up
+through the filtered Running Apps inventory, and renders the Agent iframe as
+`/claude/?arg=<agent_cwd>` for the detected app. The path is embedded raw for
+the same reason: ttyd does not decode URL arguments, and encoded forms such as
+`%20`, `%26`, and `%2B` are preserved and fail. Directories whose names contain
+unsafe characters (for example spaces or URL/HTML structural characters such as
+`%`, `&`, `#`, `?`, quotes, or non-ASCII) fall back to the default `/claude/`
+session, as do absent, malformed, reserved, unknown, filtered, and failed-lookup
+ports. The
+Agent directory is fixed when the page is rendered; changing the preview
+selector does not re-point it.
 
 The **browser surface** is the one router-owned route that does not live under
 `/` on port 7681. It has its own authenticated listener so noVNC is proxied at

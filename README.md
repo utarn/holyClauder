@@ -217,7 +217,7 @@ between them with a shared persisted `EN / ไทย / 中文` language selector
 | --- | --- |
 | `/` | **Dashboard** — tri-lingual (`EN / ไทย / 中文`) landing page with a live five-probe first-run setup checklist (`claude` auth, companion PostgreSQL, `gh` auth, Git identity, Docker socket), detected Running Apps with Preview/Studio/Remote browser/Direct actions plus an **Open remote browser** action, and Workspace **Projects** with one-click **Checkpoint** Save/Undo/Redo/Timeline controls and Smart ZIP export. |
 | `/claude` | Claude Code CLI (`claude`) TUI in a persistent tmux session, with drag-and-drop, clipboard paste, and mobile `📎 Upload` plus `⌨`, language, and theme controls in the top bar. Append `?arg=/workspace/<project>` to start or resume a per-project session in that directory (see below). |
-| `/studio` | **Studio** — resizable desktop split-screen (`>= 900px`) pairing `/claude` beside a live **Preview route** viewport (app/port selector, Refresh, `?port=` deep-link, path bar, Reload, Desktop/Mobile `390×844` toggle, Open Preview, Open Direct, and **Open remote browser**); switches to a two-tab Agent/Preview view below `900px` while keeping both iframes mounted. |
+| `/studio` | **Studio** — resizable desktop split-screen (`>= 900px`) pairing `/claude` beside a live **Preview route** viewport (app/port selector, Refresh, `?port=` deep-link, path bar, Reload, Desktop/Mobile `390×844` toggle, Open Preview, Open Direct, and **Open remote browser**); switches to a two-tab Agent/Preview view below `900px` while keeping both iframes mounted. Opening `?port=<workspace app>` starts the Agent pane in that app's Compose project directory (a per-project `claude-<hash>` session); absent, invalid, reserved, unknown, and filtered ports keep the default `claude` session at `/workspace`. The Agent directory is fixed when the page renders and does not change with the preview selector. |
 | `/files` | **Files route** — workspace-contained (`/workspace`) file browser with upload/download, folder creation, confirmed rename/delete, plain-text editor (<= 1 MiB) with masked `.env` editing (`0600` creation and automatic `.gitignore` check/fix), and streamed Smart Project ZIP export (<= 250 MiB, excluding `node_modules`, `.git`, caches, `.uploads`, and `.env*` by default; opt-in `?include_env=1`). |
 | `/shell` | Login shell (`bash -l` in `/workspace`) with `claudey`/`ccc` (start Claude with permissions bypassed), `checkpoint`, and `undo` aliases plus drag-and-drop, clipboard paste, and mobile uploads. |
 | `/preview/<port>/` | **Preview route** — streaming HTTP and WebSocket proxy over single port `7681` for detected in-container dev servers (IPv4 and IPv6-only `[::1]`) and sibling Docker Compose web containers. Strips router Basic Auth while preserving app `Bearer`/custom headers, streams SSE/SSR, negotiates WebSocket subprotocols (such as `vite-hmr`), and provides a direct `http://127.0.0.1:<port>` escape hatch. |
@@ -267,14 +267,35 @@ exists and is a directory, resolves it with `realpath`, and requires the result
 to be `/workspace` or a descendant. Traversal (`..`), symlinks that resolve
 outside `/workspace`, nonexistent paths, regular files, and non-absolute values
 are rejected with a notice on stderr and fall back to `/workspace`, so a URL
-cannot escape the workspace. The `arg=` value is not percent-decoded: a path
-containing spaces (percent-encoded as `%20`) arrives literally, fails the
-directory check, and falls back safely to `/workspace`, so use project
-directory names without spaces. A project directory maps to a deterministic
+cannot escape the workspace. The `arg=` value is deliberately embedded raw
+rather than percent-encoded: the shipped ttyd passes the query value through
+without URL-decoding, so encoded forms such as `%20`, `%26`, and `%2B` would
+reach the launcher literally, fail its directory check, and fall back safely to
+`/workspace`; a literal `+` must also stay literal because `%2B` is not
+decoded. (The router's aiohttp/yarl proxy does normalize `%2F` back to `/`
+before forwarding to ttyd, but that is incidental and not relied on.) Raw is
+therefore the robust choice, so use project directory names without spaces or
+other unsafe characters. ttyd copies the URL argument into a 256-byte buffer
+(`protocol.c`), leaving roughly 251 bytes for the value; a longer path does not
+reach the launcher intact and falls back safely to `/workspace`. A project
+directory maps to a deterministic
 `claude-<hash>` tmux session (the first 12 hex digits of the resolved
 directory's SHA-256), while `/workspace` maps to `claude`; reconnecting to the
 same URL resumes the same conversation. Sessions live only in the existing
 terminal state (no new persistent state).
+
+Studio uses the same per-project sessions. Opening `/studio?port=<port>` looks
+the port up through the filtered Running Apps inventory and renders the Agent
+iframe as `/claude/?arg=<container path>` for the selected workspace app, so
+Claude Code starts in that app's Compose directory. The path is embedded raw
+for the same reason: ttyd does not decode `arg=`, and encoded forms such as
+`%20`, `%26`, and `%2B` are preserved and fail. If the directory contains
+unsafe characters (for example spaces or URL/HTML structural characters such as
+`%`, `&`, `#`, `?`, quotes, or non-ASCII), or when the port is absent, invalid,
+reserved, unknown, or filtered, Studio keeps the default `/claude/` session at
+`/workspace`. The Agent directory is resolved once when the page is rendered
+and is never re-pointed by the preview selector; reload the page in the app's
+Studio URL to switch.
 
 The **Remote browser** has its own authenticated surface on
 `http://127.0.0.1:${HOLYCLAUDER_BROWSER_PORT:-27683}/` (same Basic auth). It
