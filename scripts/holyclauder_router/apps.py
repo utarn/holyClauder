@@ -172,18 +172,35 @@ _PYTHON_BIN_RE = re.compile(r"^python(?:\d+(?:\.\d+)*)?$")
 # Apps uses them to decide whether a sibling Compose project is reachable via
 # the ``/workspace`` bind mount.
 COMPOSE_WORKING_DIR_LABEL = "com.docker.compose.project.working_dir"
-COMPOSE_CONFIG_FILES_LABEL = "com.docker.compose.config_files"
+# Docker Compose stamps the project-wide label (pkg/api/labels.go
+# ``ConfigFilesLabel``) when it loads a project. Older Compose versions used
+# the un-namespaced ``com.docker.compose.config_files``; accept it too.
+COMPOSE_CONFIG_FILES_LABEL = "com.docker.compose.project.config_files"
+COMPOSE_CONFIG_FILES_LABELS = (
+    COMPOSE_CONFIG_FILES_LABEL,
+    "com.docker.compose.config_files",
+)
 
 
-def _collapse_path_parts(parts: Iterable[str]) -> list[str]:
-    """Collapse ``.``, ``..``, and duplicate separators in path segments."""
+def _collapse_path_parts(
+    parts: Iterable[str], *, preserve_leading_parent: bool = False
+) -> list[str]:
+    """Collapse ``.``, ``..``, and duplicate separators in path segments.
+
+    An absolute path can never escape its root, so leading ``..`` segments
+    are dropped. A relative path has no root to clamp to; with
+    *preserve_leading_parent* those leading ``..`` segments are kept so
+    normalization stays lossless.
+    """
     collapsed: list[str] = []
     for part in parts:
         if part in ("", "."):
             continue
         if part == "..":
-            if collapsed:
+            if collapsed and collapsed[-1] != "..":
                 collapsed.pop()
+            elif preserve_leading_parent:
+                collapsed.append("..")
             continue
         collapsed.append(part)
     return collapsed
@@ -201,7 +218,11 @@ def normalize_posix_path(path: str | None) -> str | None:
     if not text:
         return None
     absolute = text.startswith("/")
-    joined = "/".join(_collapse_path_parts(text.split("/")))
+    joined = "/".join(
+        _collapse_path_parts(
+            text.split("/"), preserve_leading_parent=not absolute
+        )
+    )
     if absolute:
         return "/" + joined
     return joined or None
@@ -334,8 +355,10 @@ def compose_project_dir_from_labels(
     """Read the Compose project directory from container labels.
 
     Prefers ``com.docker.compose.project.working_dir``; when that is absent,
-    falls back to the directory of the first ``com.docker.compose.config_files``
-    entry. Returns ``None`` when neither yields a directory.
+    falls back to the directory of the first
+    ``com.docker.compose.project.config_files`` entry (also accepting the
+    legacy ``com.docker.compose.config_files``). Returns ``None`` when neither
+    yields a directory.
     """
     if not isinstance(labels, Mapping):
         return None
@@ -344,8 +367,13 @@ def compose_project_dir_from_labels(
     if isinstance(working_dir, str) and working_dir.strip():
         return working_dir.strip()
 
-    config_files = labels.get(COMPOSE_CONFIG_FILES_LABEL)
-    if not isinstance(config_files, str) or not config_files.strip():
+    config_files: Any = None
+    for label in COMPOSE_CONFIG_FILES_LABELS:
+        value = labels.get(label)
+        if isinstance(value, str) and value.strip():
+            config_files = value
+            break
+    if config_files is None:
         return None
     first = config_files.split(",", 1)[0].strip()
     if not first:
@@ -1260,30 +1288,50 @@ async def _inspect_workspace_host_source(
     candidates: Iterable[str],
     *,
     workspace_root: str = DEFAULT_WORKSPACE_ROOT,
+    budget: float | None = None,
 ) -> str | None:
     """Inspect our own container and return the host source of the workspace mount.
 
     Tries each ``resolve_self_container`` candidate via
     ``GET /containers/<candidate>/json``. Any failure (404, timeout, transport
     error) degrades to ``None`` instead of breaking sibling detection.
+
+    *budget* bounds the whole candidate loop, not each request, so a hung
+    daemon cannot multiply the per-request timeout by the candidate count.
     """
-    for candidate in candidates:
-        if not candidate:
-            continue
-        url = f"http://localhost/containers/{quote(candidate, safe='')}/json"
-        try:
-            async with session.get(url) as resp:
-                if resp.status != 200:
-                    continue
-                payload = await resp.json(content_type=None)
-        except (aiohttp.ClientError, OSError, asyncio.TimeoutError, TimeoutError, ValueError):
-            continue
-        source = _extract_workspace_mount_source(
-            payload, workspace_root=workspace_root
-        )
-        if source is not None:
-            return source
-    return None
+
+    async def _inspect() -> str | None:
+        for candidate in candidates:
+            if not candidate:
+                continue
+            url = f"http://localhost/containers/{quote(candidate, safe='')}/json"
+            try:
+                async with session.get(url) as resp:
+                    if resp.status != 200:
+                        continue
+                    payload = await resp.json(content_type=None)
+            except (
+                aiohttp.ClientError,
+                OSError,
+                asyncio.TimeoutError,
+                TimeoutError,
+                ValueError,
+            ):
+                continue
+            source = _extract_workspace_mount_source(
+                payload, workspace_root=workspace_root
+            )
+            if source is not None:
+                return source
+        return None
+
+    if budget is None:
+        return await _inspect()
+    try:
+        async with asyncio.timeout(budget):
+            return await _inspect()
+    except (asyncio.TimeoutError, TimeoutError):
+        return None
 
 
 async def detect_sibling_apps(
@@ -1365,6 +1413,7 @@ async def detect_sibling_apps(
                     session,
                     identity.candidates,
                     workspace_root=workspace_root,
+                    budget=timeout,
                 )
             async with session.get("http://localhost/containers/json") as resp:
                 if resp.status != 200:

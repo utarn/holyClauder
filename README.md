@@ -230,7 +230,8 @@ Running Apps lists only apps HolyClauder can actually reach. In-container dev
 servers remain exactly as before. A sibling Docker Compose container is included
 only when its recorded
 `com.docker.compose.project.working_dir` label (falling back to the directory
-of the first `com.docker.compose.config_files` entry) maps inside the
+of the first `com.docker.compose.project.config_files` entry; the legacy
+`com.docker.compose.config_files` is also accepted) maps inside the
 `/workspace` bind mount. The detector normalizes the recorded path (`.`, `..`,
 and duplicate separators collapse; POSIX paths compare case-sensitively, Windows
 drive paths case-insensitively with `\` unified to `/`), strips the host source,
@@ -247,7 +248,10 @@ sibling portion is empty. The filter runs once at detection, so the **Dashboard*
 app picker always agree. This is a workspace-only limitation by design: keep
 shared Compose projects under the workspace mount, or set
 `HOLYCLAUDER_WORKSPACE_HOST_PATH` when a host symlink or remote daemon makes the
-recorded Compose path differ from the mount source.
+recorded Compose path differ from the mount source. UNC host paths
+(`\\server\share\...`) are not recognized as absolute paths and are treated as
+unmatched, so a Compose project recorded on a UNC share stays hidden unless
+`HOLYCLAUDER_WORKSPACE_HOST_PATH` is set to a form the mapper can compare.
 
 ### Per-project Claude sessions
 

@@ -23,6 +23,8 @@ from holyclauder_router.apps import (  # noqa: E402
     APPS_CACHE_TTL_SECONDS,
     AppsService,
     DetectedApp,
+    _extract_workspace_mount_source,
+    _inspect_workspace_host_source,
     compose_project_dir_from_labels,
     detect_in_container_apps,
     detect_sibling_apps,
@@ -387,7 +389,7 @@ class TestSiblingDockerDetector(unittest.TestCase):
                 "State": "running",
                 "Labels": {
                     "com.docker.compose.project": "dashboard",
-                    "com.docker.compose.config_files": "/workspace/dashboard/compose.yaml",
+                    "com.docker.compose.project.config_files": "/workspace/dashboard/compose.yaml",
                 },
                 "NetworkSettings": {
                     "Networks": {
@@ -577,6 +579,13 @@ class TestWorkspacePathMapping(unittest.TestCase):
         self.assertEqual(normalize_posix_path("/workspace/"), "/workspace")
         self.assertEqual(normalize_posix_path("/workspace/sub/.."), "/workspace")
         self.assertEqual(normalize_posix_path("//workspace//app"), "/workspace/app")
+        # Absolute paths clamp at the root; relative paths preserve leading
+        # ``..`` segments so normalization is not lossy.
+        self.assertEqual(normalize_posix_path("/../etc"), "/etc")
+        self.assertEqual(normalize_posix_path("../app"), "../app")
+        self.assertEqual(normalize_posix_path("../app/../lib"), "../lib")
+        self.assertEqual(normalize_posix_path("a/../../b"), "../b")
+        self.assertEqual(normalize_posix_path(".."), "..")
         self.assertIsNone(normalize_posix_path(""))
         self.assertIsNone(normalize_posix_path(None))
 
@@ -599,6 +608,28 @@ class TestWorkspacePathMapping(unittest.TestCase):
             ),
             "/workspace/app",
         )
+        # Real Docker Compose project label, used when working_dir is absent.
+        self.assertEqual(
+            compose_project_dir_from_labels(
+                {
+                    "com.docker.compose.project.config_files": (
+                        "/home/me/ws/app/compose.yaml,/home/me/ws/app/dev.yaml"
+                    )
+                }
+            ),
+            "/home/me/ws/app",
+        )
+        # The project-wide label wins over the legacy un-namespaced one.
+        self.assertEqual(
+            compose_project_dir_from_labels(
+                {
+                    "com.docker.compose.project.config_files": "/real/app/compose.yaml",
+                    "com.docker.compose.config_files": "/legacy/app/compose.yaml",
+                }
+            ),
+            "/real/app",
+        )
+        # Legacy label remains accepted for older Compose versions.
         self.assertEqual(
             compose_project_dir_from_labels(
                 {
@@ -682,6 +713,127 @@ class TestWorkspacePathMapping(unittest.TestCase):
         self.assertTrue(
             is_workspace_container_path("/srv/ws/app", workspace_root="/srv/ws")
         )
+
+
+class _FakeInspectResponse:
+    def __init__(self, session: "_FakeInspectSession") -> None:
+        self._session = session
+
+    async def __aenter__(self) -> "_FakeInspectResponse":
+        if self._session.delay:
+            await asyncio.sleep(self._session.delay)
+        return self
+
+    async def __aexit__(self, *_exc: object) -> bool:
+        return False
+
+    @property
+    def status(self) -> int:
+        return self._session.status
+
+    async def json(self, *, content_type: str | None = None) -> object:
+        return self._session.payload
+
+
+class _FakeInspectSession:
+    def __init__(
+        self,
+        *,
+        status: int = 200,
+        payload: object = None,
+        delay: float = 0.0,
+    ) -> None:
+        self.status = status
+        self.payload = payload
+        self.delay = delay
+        self.requests = 0
+
+    def get(self, _url: str) -> _FakeInspectResponse:
+        self.requests += 1
+        return _FakeInspectResponse(self)
+
+
+class TestWorkspaceMountInspection(unittest.TestCase):
+    def test_extract_workspace_mount_selects_the_normalized_workspace_mount(
+        self,
+    ) -> None:
+        payload = {
+            "Mounts": [
+                {"Source": "/host/data", "Destination": "/data"},
+                {"Source": "/host/ws", "Destination": "/workspace/"},
+            ]
+        }
+        self.assertEqual(_extract_workspace_mount_source(payload), "/host/ws")
+        # A mount nested under /workspace does not match the root, and the
+        # exact root is selected regardless of mount order.
+        nested = {
+            "Mounts": [
+                {"Source": "/host/nested", "Destination": "/workspace/sub"},
+                {"Source": "/host/root", "Destination": "/workspace"},
+            ]
+        }
+        self.assertEqual(_extract_workspace_mount_source(nested), "/host/root")
+        self.assertIsNone(_extract_workspace_mount_source({"Mounts": []}))
+        self.assertIsNone(
+            _extract_workspace_mount_source(
+                {
+                    "Mounts": [
+                        {"Source": "/host/sub", "Destination": "/workspace/sub"}
+                    ]
+                }
+            )
+        )
+        self.assertEqual(
+            _extract_workspace_mount_source(
+                {
+                    "Mounts": [
+                        {"Source": "/srv/ws", "Destination": "/srv/ws/"}
+                    ]
+                },
+                workspace_root="/srv/ws",
+            ),
+            "/srv/ws",
+        )
+
+    @unittest.skipUnless(HAS_AIOHTTP, "aiohttp not installed")
+    def test_inspect_failure_degrades_to_none(self) -> None:
+        session = _FakeInspectSession(status=500)
+        result = asyncio.run(
+            _inspect_workspace_host_source(session, ("first", "second"))
+        )
+        self.assertIsNone(result)
+        self.assertEqual(session.requests, 2)
+
+    @unittest.skipUnless(HAS_AIOHTTP, "aiohttp not installed")
+    def test_inspect_stops_after_the_first_successful_payload(self) -> None:
+        session = _FakeInspectSession(
+            payload={
+                "Mounts": [
+                    {"Source": "/host/ws", "Destination": "/workspace"}
+                ]
+            }
+        )
+        result = asyncio.run(
+            _inspect_workspace_host_source(session, ("first", "second"))
+        )
+        self.assertEqual(result, "/host/ws")
+        self.assertEqual(session.requests, 1)
+
+    @unittest.skipUnless(HAS_AIOHTTP, "aiohttp not installed")
+    def test_inspect_budget_bounds_the_whole_candidate_loop(self) -> None:
+        async def scenario() -> tuple[str | None, float, _FakeInspectSession]:
+            session = _FakeInspectSession(delay=5.0)
+            loop = asyncio.get_running_loop()
+            started = loop.time()
+            result = await _inspect_workspace_host_source(
+                session, ("first", "second", "third"), budget=0.05
+            )
+            return result, loop.time() - started, session
+
+        result, elapsed, session = asyncio.run(scenario())
+        self.assertIsNone(result)
+        self.assertLess(elapsed, 1.0)
+        self.assertEqual(session.requests, 1)
 
 
 class TestWorkspaceScopedSiblingDetection(unittest.TestCase):
@@ -920,6 +1072,19 @@ class TestWorkspaceScopedSiblingDetection(unittest.TestCase):
                     self.assertEqual(status_override, "ok")
                     self.assertEqual([app.port for app in apps_override], [9101])
                     self.assertEqual(inspect_hits, [])
+
+                    # An empty override is treated as unset, so self-inspection
+                    # still runs and still resolves the workspace source.
+                    inspect_hits.clear()
+                    apps_empty, status_empty = await detect_sibling_apps(
+                        env={
+                            "DOCKER_HOST": f"unix://{sock_path}",
+                            "HOLYCLAUDER_WORKSPACE_HOST_PATH": "",
+                        }
+                    )
+                    self.assertEqual(status_empty, "ok")
+                    self.assertEqual([app.port for app in apps_empty], [9101])
+                    self.assertTrue(inspect_hits)
                 finally:
                     await runner.cleanup()
 

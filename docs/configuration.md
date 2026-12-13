@@ -152,7 +152,8 @@ directory is hidden from **Dashboard** project discovery like `.uploads`.
 selector, **Preview route**, and **Remote browser** app picker share one
 detection result: in-container dev servers plus sibling Docker Compose web
 containers whose `com.docker.compose.project.working_dir` (falling back to the
-directory of the first `com.docker.compose.config_files` entry) maps inside the
+directory of the first `com.docker.compose.project.config_files` entry; the
+legacy `com.docker.compose.config_files` is also accepted) maps inside the
 `/workspace` bind mount. The recorded directory is normalized (`.`/`..` and
 duplicate separators collapse; POSIX paths compare case-sensitively, Windows
 drive paths case-insensitively with `\` unified to `/`), the host source is
@@ -160,7 +161,10 @@ stripped, and the remainder is re-prefixed with `/workspace`. A container whose
 path does not map, or that has no Compose labels, is hidden rather than guessed,
 so it is not previewable and does not appear in any surface. In-container apps
 are unaffected, and a missing Docker socket or a failed self-inspection leaves
-them listed with the sibling portion empty.
+them listed with the sibling portion empty. UNC host paths
+(`\\server\share\...`) are not recognized as absolute: they are treated as
+unmatched, so a Compose project recorded on a UNC share is hidden unless
+`HOLYCLAUDER_WORKSPACE_HOST_PATH` is set to a form the mapper can compare.
 
 On Linux, the host credential roots (`data/gh`, `data/glab`, `data/bdata`) are
 set to `chmod 700`; `data/claude` is also kept private. On Windows,
