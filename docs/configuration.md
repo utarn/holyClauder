@@ -34,7 +34,7 @@ relative to it.
 | `HOLYCLAUDER_PUBLISHED_PORTS` | `3000,5173,5174,5175,4321,4322,4323,4173,4174,4175,8000,8001,8002` | Comma- or whitespace-separated list of published application ports. The thirteen dev-server ports are published by default, and an unset value (or one absent from `.env`) resolves to the same list. Change it only when you alter the Compose mappings (for example `13000:3000`) so the managed `/etc/claude-code/CLAUDE.md` rules use that preference order. Set it to an explicitly empty value (`HOLYCLAUDER_PUBLISHED_PORTS=`) to write no rule and remove a HolyClauder-managed one. |
 | `HOLYCLAUDER_UPLOAD_TTL_DAYS` | `7` | Retention period (in days) for browser-uploaded files stored in `/workspace/.uploads/` via `/claude`, `/shell`, or the **Files route** (`/files`). Expired files are lazily pruned on upload requests. Set to `0` to disable automatic pruning. |
 | `HOLYCLAUDER_IMAGE` | `registry2.zarimpun.com/ddmt/holyclauder:1.1.0` | Image tag Compose runs. Override to pin another published tag or an image built elsewhere. The setup scripts write this tag for a new `.env` and update an existing `.env` to it when it differs. |
-| `HOLYCLAUDER_CONTAINER_NAME` | `holyclauder` | Container name. Override when running a second instance beside the normal stack. |
+| `HOLYCLAUDER_CONTAINER_NAME` | `holyclauder` | Container name. Override when running a second instance beside the normal stack. Compose also passes this value into the container environment so the **Preview route** and **Running Apps** detector identify their own container: the mountinfo/cgroup container ID is preferred, then this name, the hostname, and the default name. |
 
 ### Remote browser
 

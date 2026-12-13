@@ -207,6 +207,13 @@ services:
       - PUID=${PUID:-1000}
       - PGID=${PGID:-1000}
 
+      # Effective container name, passed into the container environment so the
+      # Preview route and Running Apps detector can identify their own
+      # container. Renamed/parallel stacks set HOLYCLAUDER_CONTAINER_NAME; the
+      # router prefers the mountinfo/cgroup container ID and falls back to this
+      # name (then hostname, then the default) when ID detection is unavailable.
+      - HOLYCLAUDER_CONTAINER_NAME=${HOLYCLAUDER_CONTAINER_NAME:-holyclauder}
+
       # Node.js runtime options (optional), e.g. --max-old-space-size=4096.
       - NODE_OPTIONS=${NODE_OPTIONS:-}
 

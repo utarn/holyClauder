@@ -35,7 +35,6 @@ import ipaddress
 import logging
 import os
 import re
-import socket
 import stat
 import time
 from typing import Any
@@ -91,6 +90,7 @@ from .proxy import (
 )
 from .routing import PREVIEW_PREFIX, is_router_owned_path
 from .security import verify_basic_auth
+from .self_id import resolve_self_container
 from .status import DEFAULT_DOCKER_SOCKET
 
 LOGGER = logging.getLogger("terminal-router")
@@ -252,8 +252,6 @@ _DEFAULT_PORTS = {"http": 80, "https": 443}
 _LOCAL_REDIRECT_HOSTS = frozenset(
     {"localhost", "127.0.0.1", "::1", "0.0.0.0", "host.docker.internal"}
 )
-_CONTAINER_ID_RE = re.compile(r"/containers/([0-9a-f]{64})/")
-_CGROUP_CID_RE = re.compile(r"(?:docker[-/]|containerd[-/])([0-9a-f]{64})(?:\.scope)?")
 _PORT_DIGITS_RE = re.compile(r"^[1-9][0-9]{0,4}$")
 
 
@@ -977,26 +975,6 @@ def _is_preview_network_name(
     )
 
 
-def _detect_self_container_id(
-    mountinfo_path: str = "/proc/self/mountinfo",
-    cgroup_path: str = "/proc/self/cgroup",
-) -> str | None:
-    """Best-effort detection of our own 64-hex Docker container ID on Linux."""
-    for path, pattern in (
-        (mountinfo_path, _CONTAINER_ID_RE),
-        (cgroup_path, _CGROUP_CID_RE),
-    ):
-        try:
-            with open(path, encoding="utf-8", errors="replace") as handle:
-                text = handle.read()
-        except OSError:
-            continue
-        match = pattern.search(text)
-        if match:
-            return match.group(1)
-    return None
-
-
 def _resolve_docker_socket_path(
     env: Mapping[str, str] | None, default_socket: str
 ) -> tuple[str | None, str | None]:
@@ -1118,7 +1096,9 @@ class PreviewService:
         self._host_gateway_host = host_gateway_host
         self._host_gateway_timeout = host_gateway_timeout
         self._docker_timeout = docker_timeout
-        self._self_container_id = self_container_id
+        self._self_identity = resolve_self_container(
+            env=env, container_id=self_container_id
+        )
         self._self_networks_override = self_networks_override
         self._tcp_probe = tcp_probe or _default_tcp_probe
         self._clock = clock
@@ -1189,19 +1169,7 @@ class PreviewService:
         return ClientSession(connector=connector, timeout=timeout)
 
     def _self_inspect_candidates(self) -> list[str]:
-        source_env = os.environ if self._env is None else self._env
-        candidates: list[str] = []
-        cid = self._self_container_id or _detect_self_container_id()
-        for item in (
-            cid,
-            (source_env.get("HOLYCLAUDER_CONTAINER_NAME") or "").strip(),
-            (source_env.get("HOSTNAME") or "").strip(),
-            socket.gethostname().strip(),
-            "holyclauder",
-        ):
-            if item and item not in candidates:
-                candidates.append(item)
-        return candidates
+        return list(self._self_identity.candidates)
 
     async def _discover_self_networks(self, *, refresh: bool = False) -> dict[str, str]:
         """Return ``{network_name: network_id}`` for the ``holyclauder`` container."""
@@ -1255,8 +1223,7 @@ class PreviewService:
     def _extract_self_networks_from_list(self, containers: Any) -> dict[str, str]:
         if not isinstance(containers, list):
             return {}
-        source_env = os.environ if self._env is None else self._env
-        target_name = (source_env.get("HOLYCLAUDER_CONTAINER_NAME") or "holyclauder").strip().lower()
+        target_name = self._self_identity.container_name.strip().lower()
         best: dict[str, str] = {}
         for container in containers:
             if not isinstance(container, Mapping):
