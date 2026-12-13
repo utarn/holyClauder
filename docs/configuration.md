@@ -386,7 +386,10 @@ unsafe characters (for example spaces or URL/HTML structural characters such as
 session, as do absent, malformed, reserved, unknown, filtered, and failed-lookup
 ports. The
 Agent directory is fixed when the page is rendered; changing the preview
-selector does not re-point it.
+selector does not re-point it. Two project sessions can run concurrently;
+`tests/claude_concurrent_sessions_smoke.sh` exercises concurrent starts and
+reloads against the shared credential state (see
+[claude-auth.md](claude-auth.md#concurrent-session-note)).
 
 The **browser surface** is the one router-owned route that does not live under
 `/` on port 7681. It has its own authenticated listener so noVNC is proxied at
