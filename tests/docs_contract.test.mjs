@@ -15,6 +15,7 @@ const configuration = read('docs/configuration.md');
 const authDoc = read('docs/claude-auth.md');
 const context = read('CONTEXT.md');
 const notice = read('NOTICE');
+const remoteBrowserAdr = read('docs/adr/0004-remote-browser.md');
 const version = read('VERSION').trim();
 const docs = `${readme}\n${configuration}`;
 
@@ -365,6 +366,11 @@ test('docs use canonical glossary terminology and avoid forbidden synonyms', () 
     /files route/i,
     /published port/i,
     /checkpoint/i,
+    /remote browser/i,
+    /browser surface/i,
+    /browser profile/i,
+    /browser downloads/i,
+    /app picker/i,
   ];
   const missingCanonical = canonicalTerms.filter((pattern) => !pattern.test(docs));
   assert.deepEqual(missingCanonical, [], `docs missing canonical terms: ${missingCanonical.join(', ')}`);
@@ -388,6 +394,10 @@ test('docs use canonical glossary terminology and avoid forbidden synonyms', () 
     /\brepo folder\b/i,
     /\bbackup archive\b/i,
     /\bsnapshot store\b/i,
+    /\bheadless browser\b/i,
+    /\bpreview browser\b/i,
+    /\bbrowser cache\b/i,
+    /\bcookies volume\b/i,
   ];
   const combinedText = `${readme}\n${configuration}\n${envExample}`;
   const foundAvoid = avoidTerms.filter((pattern) => pattern.test(combinedText));
@@ -409,7 +419,7 @@ test('the user-facing docs contain no legacy agent or cloud-credential claims', 
   assert.deepEqual(found, [], `docs contain legacy claims: ${found.join(', ')}`);
 });
 
-test('the docs and VERSION agree on 1.0.0 and the published image tags', () => {
+test('the docs and VERSION agree on the version and the published image tags', () => {
   assert.match(version, /^\d+\.\d+\.\d+$/, 'VERSION must be a bare X.Y.Z version');
   assert.match(
     readme,
@@ -464,8 +474,39 @@ test('CONTEXT.md is the single glossary with HolyGravity vocabulary', () => {
     'Plugin catalog',
     'Plugin seed',
     'Managed rules',
+    'Remote browser',
+    'Browser surface',
+    'App picker',
+    'Browser profile',
+    'Browser downloads',
   ]) {
     assert.ok(context.includes(term), `CONTEXT.md is missing ${term}`);
+  }
+});
+
+test('the remote-browser ADR records the exposure, profile, and privacy decisions', () => {
+  assert.match(remoteBrowserAdr, /^# Remote browser:/m);
+  assert.match(remoteBrowserAdr, /\*\*Status\*\*: accepted/);
+  for (const token of [
+    'native origin',
+    '7684',
+    '27683',
+    '5900',
+    '6080',
+    '9222',
+    '127.0.0.1',
+    'browser surface',
+    '0700',
+    '/workspace/.downloads',
+    'text only',
+    'TLS',
+    'HOLYCLAUDER_BROWSER_ENABLED=0',
+    'single-user',
+  ]) {
+    assert.ok(
+      remoteBrowserAdr.includes(token),
+      `ADR-0004 is missing ${token}`,
+    );
   }
 });
 

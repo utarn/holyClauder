@@ -341,7 +341,8 @@ dry_run() {
     printf '  6. tests/compose_contract_smoke.sh\n'
     printf '  7. tests/browser_smoke.sh\n'
     printf 'image checks: claude version+sha256, 29-plugin inventory, 13 LSP servers,\n'
-    printf '  managed rules, residue, secrets, pinned Python suite, real-image registry\n'
+    printf '  managed rules, residue, secrets, browser binaries/noVNC/s6 service,\n'
+    printf '  pinned Python suite, real-image registry\n'
     printf 'extra checks: image metadata, auth, route matrix, security, seeding, persistence, lifecycle, budgets\n'
     printf 'no Docker commands were run\n'
 }
@@ -771,6 +772,15 @@ tc_capture() {
 # runtime state exists.
 image_exec() {
     run_capped docker run --rm --network none -u dev -e HOME=/home/dev \
+        --entrypoint bash "$IMAGE_TAG" -lc "$1"
+}
+
+# Probe /root as root. Running the dev user against /root is vacuous: /root is
+# mode 0700, so `test ! -e /root/...` succeeds because stat fails, not because
+# the path is absent. Anything asserting the absence of baked root state must
+# exec as uid 0 so a present path is actually observable.
+image_exec_root() {
+    run_capped docker run --rm --network none -u 0 -e HOME=/root \
         --entrypoint bash "$IMAGE_TAG" -lc "$1"
 }
 
@@ -1262,18 +1272,16 @@ EOS
 }
 
 check_residue() {
-    local summary
+    local summary root_summary
     summary="$(image_exec "$(cat <<'EOS'
 set -e
 test ! -e /agy
 test ! -e /home/dev/.gemini
-test ! -e /root/.gemini
 test ! -e /home/dev/.config/gcloud
-test ! -e /root/.config/gcloud
 test ! -e /usr/local/bin/seed-agy
 test ! -e /usr/local/bin/seed-claude
 test -z "$(find /usr/local/bin /usr/local/share/holyclauder /etc /workspace -maxdepth 3 \( -name 'seed-agy*' -o -name 'seed-claude*' \) -print -quit 2>/dev/null)"
-test -z "$(find /home/dev /root -name application_default_credentials.json -print -quit 2>/dev/null)"
+test -z "$(find /home/dev -name application_default_credentials.json -print -quit 2>/dev/null)"
 ! env | grep -Eq '^(CLAUDE_ADC_AUTH|GOOGLE_APPLICATION_CREDENTIALS)='
 ! grep -R -I -q -E 'CLAUDE_ADC_AUTH|GOOGLE_APPLICATION_CREDENTIALS|HOLYCLAUDER_AGENT_DIR' \
     /usr/local/bin/entrypoint.sh /usr/local/bin/terminal-router.py /usr/local/bin/holyclauder_router 2>/dev/null
@@ -1282,19 +1290,29 @@ test -z "$(find /home/dev /root -name application_default_credentials.json -prin
 echo "no /agy, ~/.gemini, seed-agy/seed-claude seeders, or ADC/Gemini auth residue"
 EOS
 )")" || fail_check "residue" "Antigravity/Gemini/ADC residue found in the image"
-    pass_check "residue" "$summary"
+    # /root is unreadable to the dev user, so its residue assertions must run as
+    # root; otherwise they pass because stat is denied rather than because the
+    # paths are absent.
+    root_summary="$(image_exec_root "$(cat <<'EOS'
+set -e
+test ! -e /root/.gemini
+test ! -e /root/.config/gcloud
+test -z "$(find /root -name application_default_credentials.json -print -quit 2>/dev/null)"
+echo "no ~/.gemini, ~/.config/gcloud, or ADC residue under /root"
+EOS
+)")" || fail_check "residue" "Antigravity/Gemini/ADC residue found under /root in the image"
+    pass_check "residue" "$(printf '%s\n%s' "$summary" "$root_summary")"
 }
 
 check_secrets() {
-    local summary
+    local summary root_summary
     summary="$(image_exec "$(cat <<'EOS'
 set -e
 for path in \
     /home/dev/.claude /home/dev/.claude.json /home/dev/.env /workspace/.env \
     /home/dev/.netrc /home/dev/.git-credentials /home/dev/.aws /home/dev/.docker \
     /home/dev/.config/gh /home/dev/.config/glab-cli /home/dev/.config/brightdata-cli \
-    /home/dev/.npm /home/dev/.cache /home/dev/.local/state \
-    /root/.claude /root/.claude.json; do
+    /home/dev/.npm /home/dev/.cache /home/dev/.local/state; do
     test ! -e "$path"
 done
 test -z "$(find /home/dev /workspace -maxdepth 5 \
@@ -1356,7 +1374,24 @@ PY
 echo "no token, credential, .env, settings file, transcript, or user state in the image"
 EOS
 )")" || fail_check "secrets" "secret or user state found in the image"
-    pass_check "secrets" "$summary"
+    root_summary="$(image_exec_root "$(cat <<'EOS'
+set -e
+for path in \
+    /root/.claude /root/.claude.json /root/.env /root/.netrc \
+    /root/.git-credentials /root/.aws /root/.docker /root/.config \
+    /root/.cache /root/.npm /root/.local/state /root/.gemini; do
+    test ! -e "$path" || { echo "baked root state: $path"; exit 1; }
+done
+test -z "$(find /root -maxdepth 5 \
+    \( -name 'settings.json' -o -name '.env' -o -name '*.env' -o -name '*.jsonl' \
+       -o -name 'credentials.json' -o -name 'hosts.yml' -o -name 'auth.json' \
+       -o -name 'application_default_credentials.json' -o -name 'Cookies' \
+       -o -name 'Login Data' -o -name 'Local State' \) -print -quit 2>/dev/null)" \
+    || { echo "baked credential/cookie state under /root"; exit 1; }
+echo "no user, credential, browser-cookie, or .env state under /root"
+EOS
+)")" || fail_check "secrets" "secret or user state found under /root in the image"
+    pass_check "secrets" "$(printf '%s\n%s' "$summary" "$root_summary")"
 }
 
 run_lsp_smoke() {
@@ -1588,7 +1623,7 @@ check_browser_surface() {
     # 7684. Assert the product boundary, not just that the port is bound:
     # HTTP Basic auth gates noVNC, and the authenticated WebSocket proxies VNC.
     local base="http://127.0.0.1:${RUNTIME_BROWSER_PORT}"
-    local unauth auth body deadline ws_out listeners vnc_html
+    local unauth auth body deadline ws_out listeners vnc_html loopback_port
 
     deadline=$((SECONDS + SMOKE_TIMEOUT))
     while :; do
@@ -1684,6 +1719,27 @@ PY
         fail_check "browser.cdp" "CDP 9222 is bound beyond loopback: ${listeners}"
     fi
     pass_check "browser.cdp" "9222 loopback-only"
+
+    # x11vnc (5900) and websockify/noVNC (6080) must bind loopback only too.
+    # Mirror the CDP assertion above: require 127.0.0.1 and reject 0.0.0.0/[::].
+    for loopback_port in 5900 6080; do
+        deadline=$((SECONDS + SMOKE_TIMEOUT))
+        while :; do
+            listeners="$(gate_exec bash -lc 'ss -ltn 2>/dev/null' | tr -d '\r' || true)"
+            printf '%s\n' "$listeners" \
+                | grep -Eq "127\\.0\\.0\\.1:${loopback_port}[[:space:]]" && break
+            [ "$SECONDS" -lt "$deadline" ] \
+                || fail_check "browser.loopback" \
+                    "${loopback_port} is not listening on 127.0.0.1: ${listeners}"
+            sleep 2
+        done
+        if printf '%s\n' "$listeners" \
+            | grep -Eq "(0\\.0\\.0\\.0|\\[::\\]):${loopback_port}[[:space:]]"; then
+            fail_check "browser.loopback" \
+                "${loopback_port} is bound beyond loopback: ${listeners}"
+        fi
+        pass_check "browser.loopback.${loopback_port}" "${loopback_port} loopback-only"
+    done
 }
 
 check_browser_profile_and_downloads() {
@@ -1738,6 +1794,77 @@ PY
         || fail_check "browser.downloads" "/workspace/.downloads is missing from the workspace mount"
     pass_check "browser.downloads" \
         "profile 0700 owned by ${PUID}:${PGID}; Chromium downloads default to /workspace/.downloads"
+}
+
+check_browser_image_contract() {
+    local summary root_summary expected_version label_version
+    expected_version="$(tr -d '[:space:]' < "$REPO_ROOT/VERSION")"
+    [ -n "$expected_version" ] \
+        || fail_check "browser.image.version" "cannot read $REPO_ROOT/VERSION"
+    label_version="$(docker image inspect -f \
+        '{{if .Config.Labels}}{{index .Config.Labels "org.opencontainers.image.version"}}{{end}}' \
+        "$IMAGE_TAG" 2>/dev/null || true)"
+    check_exact "browser.image.version" "$expected_version" "$label_version"
+    # The remote browser is shipped in the image itself: assert the runtime
+    # binaries/packages, the bundled noVNC client, the s6 longrun that starts
+    # the stack as `dev`, and that no profile/cookie state is baked in.
+    summary="$(image_exec "$(cat <<'EOS'
+set -e
+for cmd in Xvfb x11vnc websockify openbox xdotool chromium xdpyinfo xwininfo xauth; do
+    command -v "$cmd" >/dev/null 2>&1 \
+        || { echo "missing browser binary: $cmd"; exit 1; }
+done
+for path in /usr/share/novnc/vnc.html /usr/share/novnc/index.html; do
+    test -f "$path" || { echo "missing noVNC file: $path"; exit 1; }
+done
+grep -Fq 'vnc.html?autoconnect=1' /usr/share/novnc/index.html \
+    || { echo "noVNC index is not the auto-connecting client stub"; exit 1; }
+test "$(cat /etc/s6-overlay/s6-rc.d/terminal-browser/type)" = "longrun" \
+    || { echo "terminal-browser is not a longrun service"; exit 1; }
+run_script=/etc/s6-overlay/s6-rc.d/terminal-browser/run
+test -f "$run_script" || { echo "missing terminal-browser run script"; exit 1; }
+test -x "$run_script" || { echo "terminal-browser run script is not executable"; exit 1; }
+grep -Fq '/command/s6-setuidgid dev' "$run_script" \
+    || { echo "terminal-browser does not run as dev"; exit 1; }
+grep -Fq '/usr/local/bin/holyclauder-browser-stack' "$run_script" \
+    || { echo "terminal-browser does not exec the browser stack"; exit 1; }
+test -x /usr/local/bin/holyclauder-browser-stack \
+    || { echo "missing browser stack supervisor"; exit 1; }
+test -f /etc/s6-overlay/user-bundles.d/user/contents.d/terminal-browser \
+    || { echo "terminal-browser is not bundled into the user bundle"; exit 1; }
+for path in \
+    /home/dev/.config/holyclauder/browser \
+    /home/dev/.config/chromium \
+    /home/dev/.cache/chromium; do
+    test ! -e "$path" || { echo "baked browser profile state: $path"; exit 1; }
+done
+test -z "$(find /home/dev/.config -maxdepth 2 \
+    \( -name 'Cookies' -o -name 'Login Data' -o -name 'Local State' \) \
+    -print -quit 2>/dev/null)" \
+    || { echo "baked cookie/login state found"; exit 1; }
+echo "browser binaries + noVNC + s6 terminal-browser present; no baked profile state"
+EOS
+)")" || fail_check "browser.image" "browser image contract failed: ${summary}"
+    # /root is mode 0700, so the dev-user probe above cannot see it. Re-run the
+    # baked-state assertions as root; otherwise `test ! -e /root/...` passes
+    # simply because the stat is denied.
+    root_summary="$(image_exec_root "$(cat <<'EOS'
+set -e
+for path in \
+    /root/.config \
+    /root/.cache \
+    /root/.config/chromium \
+    /root/.config/holyclauder/browser; do
+    test ! -e "$path" || { echo "baked root browser state: $path"; exit 1; }
+done
+test -z "$(find /root -maxdepth 5 \
+    \( -name 'Cookies' -o -name 'Login Data' -o -name 'Local State' \) \
+    -print -quit 2>/dev/null)" \
+    || { echo "baked root cookie/login state found"; exit 1; }
+echo "no baked browser profile or cookie state under /root"
+EOS
+)")" || fail_check "browser.image" "browser image contract failed under /root: ${root_summary}"
+    pass_check "browser.image" "$(printf '%s\n%s' "$summary" "$root_summary")"
 }
 
 check_health() {
@@ -1803,7 +1930,7 @@ check_toolchains() {
     check_contains "toolchain.redis-cli" "redis-cli" "$(tc_capture 'redis-cli --version')"
     check_nonempty "toolchain.sqlite3" "$(tc_capture 'sqlite3 --version')"
     check_contains "toolchain.mysql" "Distrib" "$(tc_capture 'mysql --version')"
-    check_contains "toolchain.chromium" "Chromium 156.0.8078.129" \
+    check_contains "toolchain.chromium" "Chromium 156.0.8078.149" \
         "$(tc_capture 'chromium --version')"
     check_contains "toolchain.playwright" "1.65.2" "$(tc_capture 'playwright --version')"
 
@@ -2468,6 +2595,7 @@ run_image_checks() {
     check_managed_rules
     check_residue
     check_secrets
+    check_browser_image_contract
     check_python_suite
     check_registry_runtime
     run_lsp_smoke

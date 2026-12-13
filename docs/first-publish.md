@@ -7,17 +7,17 @@ published on 2026-12-11 by the GitHub Actions workflow on the self-hosted
 digest. The earlier local pre-publish drill is retained below as history, and
 the pre-`1.0.0` baseline publication is kept at the end.
 
-## Current contract (`VERSION` `1.0.0`)
+## Current contract (`VERSION` `1.1.0`)
 
 | Field | Value |
 | --- | --- |
-| Application version | `1.0.0` (from [VERSION](../VERSION)) |
-| Default image | `registry2.zarimpun.com/ddmt/holyclauder:1.0.0` |
-| Published tags | `1.0.0`, `v1.0.0`, `latest`, `sha-<12-char commit>` |
+| Application version | `1.1.0` (from [VERSION](../VERSION)) |
+| Default image | `registry2.zarimpun.com/ddmt/holyclauder:1.1.0` |
+| Published tags | `1.1.0`, `v1.1.0`, `latest`, `sha-<12-char commit>` |
 | Platform | `linux/amd64` only; no arm64 build or multi-platform manifest |
 | Release gate budget | 20 GiB (raised explicitly in #15) |
 | Measured LSP runtime set | 19,528,146,063 bytes (18.19 GiB) uncompressed |
-| Verification suites | six black-box suites plus image/OS/size, security stance, auth, port isolation, healthcheck, toolchain versions, persistence, and lifecycle |
+| Verification suites | seven black-box suites plus image/OS/size, security stance, auth, port isolation, healthcheck, toolchain versions, persistence, and lifecycle |
 
 The publish workflow builds a local `linux/amd64` image and pushes it; it does
 not run the full release gate. Run the gate against the pulled artifact when you
@@ -78,7 +78,7 @@ version or re-run the release:
 
    ```bash
    taskset -c 0-3 bash tests/published_image_smoke.sh \
-     registry2.zarimpun.com/ddmt/holyclauder:1.0.0
+     registry2.zarimpun.com/ddmt/holyclauder:1.1.0
    ```
 
 ## Publish workflow
@@ -112,7 +112,7 @@ docker pull \
   registry2.zarimpun.com/ddmt/holyclauder@sha256:<digest>
 ```
 
-Expected results for a `1.0.0` artifact:
+Expected results for a `1.1.0` artifact:
 
 - Registry pull reports `linux/amd64`.
 - The pulled digest equals the registry manifest digest resolved with

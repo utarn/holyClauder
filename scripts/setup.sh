@@ -395,7 +395,7 @@ fi
 
 version="$(tr -d '[:space:]' <VERSION)"
 [ -n "$version" ] || die "VERSION is empty"
-image="$IMAGE_REPO:1.0.0"
+image="$IMAGE_REPO:1.1.0"
 
 # True when the exact image reference already exists locally. Used when the
 # registry pull fails (offline host or registry outage): an image that was

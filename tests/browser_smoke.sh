@@ -679,14 +679,41 @@ def xdotool(*args):
     )
 
 
+def window_size(window):
+    result = xdotool("getwindowgeometry", "--shell", window)
+    values = dict(
+        line.split("=", 1)
+        for line in result.stdout.splitlines()
+        if "=" in line
+    )
+
+    def dimension(key):
+        raw = values.get(key, "0")
+        return int(raw) if raw.isdigit() else 0
+
+    return dimension("WIDTH"), dimension("HEIGHT")
+
+
 def find_window():
+    # Chromium creates small hidden helper windows whose names also contain
+    # "Chromium" (for example "Chromium clipboard"). Pick the largest visible
+    # window: that is the real browser window and the one the display's user
+    # sees. Focusing a hidden helper fails and leaves keyboard input lost.
     for _ in range(40):
         result = xdotool("search", "--name", "Chromium")
-        lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
-        if lines:
-            return lines[0]
+        windows = [
+            line.strip() for line in result.stdout.splitlines() if line.strip()
+        ]
+        visible = []
+        for window in windows:
+            width, height = window_size(window)
+            if width >= 100 and height >= 100:
+                visible.append((width * height, window))
+        if visible:
+            visible.sort(reverse=True)
+            return visible[0][1]
         time.sleep(0.25)
-    raise SystemExit("xdotool could not find the Chromium window")
+    raise SystemExit("xdotool could not find a visible Chromium window")
 
 
 class FrameReader:
@@ -761,6 +788,16 @@ async def vnc_handshake(websocket):
         await reader.read(name_length)
     if width <= 0 or height <= 0:
         raise SystemExit(f"invalid VNC framebuffer: {width}x{height}")
+    # Initialize the viewer the way noVNC does: choose the 32bpp true-color
+    # pixel format and the raw encoding, then request an update. x11vnc only
+    # processes the viewer's ClientCutText after this initialization.
+    await websocket.send_bytes(
+        struct.pack(">B3xBBBBHHHBBB3x", 0, 32, 24, 0, 1, 255, 255, 255, 16, 8, 0)
+    )
+    await websocket.send_bytes(struct.pack(">BBHi", 2, 0, 1, 0))  # SetEncodings: Raw
+    await websocket.send_bytes(
+        struct.pack(">BBHHHH", 3, 0, 0, 0, width, height)
+    )
     return reader, (width, height)
 
 
@@ -840,8 +877,20 @@ async def main():
                 raise SystemExit("could not install the input fixture")
 
             window = find_window()
-            xdotool("windowactivate", "--sync", window)
-            xdotool("windowfocus", "--sync", window)
+            activate = xdotool("windowactivate", "--sync", window)
+            focus = xdotool("windowfocus", "--sync", window)
+            if activate.returncode != 0 or focus.returncode != 0:
+                raise SystemExit(
+                    "could not focus the visible Chromium window: "
+                    f"{activate.stderr}{focus.stderr}"
+                )
+            # Regaining X focus can move Chromium's internal focus, so put the
+            # page input back under the keyboard before typing.
+            await evaluate(
+                "var i = document.getElementById('hc-input');"
+                "i.value = ''; i.focus(); true"
+            )
+            await asyncio.sleep(0.2)
             typed = f"hc-type-{token}"
             type_result = xdotool(
                 "type", "--clearmodifiers", "--delay", "60", typed
@@ -869,40 +918,96 @@ async def main():
                 max_msg_size=0,
             ) as vnc:
                 reader, geometry = await vnc_handshake(vnc)
+                # Drain the initial framebuffer update. If the viewer leaves
+                # the screen data unread, websockify can block on the pending
+                # frames and never forward the viewer's ClientCutText to
+                # x11vnc, so the clipboard text never reaches the X selection.
+                drain_deadline = time.monotonic() + 1.5
+                while time.monotonic() < drain_deadline:
+                    try:
+                        message = await vnc.receive(
+                            timeout=max(0.05, drain_deadline - time.monotonic())
+                        )
+                    except asyncio.TimeoutError:
+                        break
+                    if message.type == aiohttp.WSMsgType.BINARY:
+                        continue
+                    if message.type in (
+                        aiohttp.WSMsgType.CLOSE,
+                        aiohttp.WSMsgType.CLOSED,
+                        aiohttp.WSMsgType.ERROR,
+                    ):
+                        raise SystemExit(
+                            f"VNC websocket closed while draining: {message.type}"
+                        )
+                reader.buf = b""
                 client_text = f"hc-clip-client-{token}"
-                await send_clipboard(vnc, client_text)
-                await asyncio.sleep(0.6)
-                await evaluate(
-                    "var i = document.getElementById('hc-input');"
-                    "i.value = ''; i.focus(); i.select(); true"
-                )
-                xdotool("windowactivate", "--sync", window)
-                paste = xdotool("key", "--clearmodifiers", "ctrl+v")
-                if paste.returncode != 0:
-                    raise SystemExit(f"xdotool paste failed: {paste.stderr}")
-                deadline = time.monotonic() + 10
+                # The proxy can stay blocked on screen data for a moment even
+                # after the initial drain, so retry the real ClientCutText +
+                # paste rather than assuming the first attempt reaches x11vnc.
                 pasted = ""
-                while time.monotonic() < deadline:
-                    pasted = (
-                        await evaluate("document.getElementById('hc-input').value")
-                        or ""
+                for attempt in range(6):
+                    await send_clipboard(vnc, client_text)
+                    drain_end = time.monotonic() + 0.5
+                    while time.monotonic() < drain_end:
+                        try:
+                            message = await vnc.receive(
+                                timeout=max(0.05, drain_end - time.monotonic())
+                            )
+                        except asyncio.TimeoutError:
+                            break
+                        if message.type in (
+                            aiohttp.WSMsgType.CLOSE,
+                            aiohttp.WSMsgType.CLOSED,
+                            aiohttp.WSMsgType.ERROR,
+                        ):
+                            raise SystemExit(
+                                "VNC websocket closed while sending the clipboard"
+                            )
+                    # Focus the X window first; regaining focus can move
+                    # Chromium's internal focus, so put the page input back
+                    # under the keyboard only after the window is active.
+                    xdotool("windowactivate", "--sync", window)
+                    xdotool("windowfocus", "--sync", window)
+                    await evaluate(
+                        "var i = document.getElementById('hc-input');"
+                        "i.value = ''; i.focus(); i.select(); true"
                     )
+                    await asyncio.sleep(0.2)
+                    paste = xdotool("key", "--clearmodifiers", "ctrl+v")
+                    if paste.returncode != 0:
+                        raise SystemExit(f"xdotool paste failed: {paste.stderr}")
+                    deadline = time.monotonic() + 1.5
+                    while time.monotonic() < deadline:
+                        pasted = (
+                            await evaluate(
+                                "document.getElementById('hc-input').value"
+                            )
+                            or ""
+                        )
+                        if client_text in pasted:
+                            break
+                        await asyncio.sleep(0.2)
                     if client_text in pasted:
                         break
-                    await asyncio.sleep(0.25)
+                    await asyncio.sleep(0.5)
                 if client_text not in pasted:
                     raise SystemExit(
-                        "client-to-remote clipboard text was not pasted: "
-                        f"{pasted!r}"
+                        "client-to-remote clipboard text was not pasted after "
+                        f"retries (attempt {attempt + 1}): {pasted!r}"
                     )
 
                 remote_text = f"hc-clip-remote-{token}"
+                # Same ordering as the paste path: activate the X window, then
+                # focus and select the input it hosts.
+                xdotool("windowactivate", "--sync", window)
+                xdotool("windowfocus", "--sync", window)
                 await evaluate(
                     "var i = document.getElementById('hc-input');"
                     f"i.value = {json.dumps(remote_text)};"
                     "i.focus(); i.select(); true"
                 )
-                xdotool("windowactivate", "--sync", window)
+                await asyncio.sleep(0.2)
                 copy = xdotool("key", "--clearmodifiers", "ctrl+c")
                 if copy.returncode != 0:
                     raise SystemExit(f"xdotool copy failed: {copy.stderr}")
