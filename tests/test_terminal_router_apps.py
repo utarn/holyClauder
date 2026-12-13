@@ -23,8 +23,13 @@ from holyclauder_router.apps import (  # noqa: E402
     APPS_CACHE_TTL_SECONDS,
     AppsService,
     DetectedApp,
+    compose_project_dir_from_labels,
     detect_in_container_apps,
     detect_sibling_apps,
+    is_workspace_container_path,
+    map_compose_dir_to_workspace,
+    normalize_posix_path,
+    normalize_windows_path,
     parse_docker_containers_json,
     parse_proc_net_tcp,
 )
@@ -213,6 +218,8 @@ class TestInContainerDetector(unittest.TestCase):
             self.assertEqual(vite.direct_url, "http://127.0.0.1:5173")
             self.assertEqual(vite.browser_url, "http://localhost:5173/")
             self.assertEqual(vite.browser_source, "container")
+            self.assertEqual(vite.agent_cwd, "/workspace/todo-web")
+            self.assertNotIn("agent_cwd", vite.to_public_dict())
             self.assertEqual(
                 vite.to_public_dict()["browser_url"], "http://localhost:5173/"
             )
@@ -244,6 +251,7 @@ class TestInContainerDetector(unittest.TestCase):
             self.assertEqual(nextjs.project, "shop")
             self.assertEqual(nextjs.process, "next")
             self.assertEqual(nextjs.label, "shop (next)")
+            self.assertEqual(nextjs.agent_cwd, "/workspace/shop")
 
             # 3001: IPv6 wildcard [::] in hidden .uploads dir -> project is None, process http.server
             py_srv = by_port[3001]
@@ -253,6 +261,8 @@ class TestInContainerDetector(unittest.TestCase):
             self.assertIsNone(py_srv.project)
             self.assertEqual(py_srv.process, "http.server")
             self.assertEqual(py_srv.label, "http.server")
+            # No known project -> the agent still gets the workspace root.
+            self.assertEqual(py_srv.agent_cwd, "/workspace")
 
     def test_parse_proc_net_tcp_handles_malformed_lines_cleanly(self) -> None:
         garbage = "\n".join(
@@ -353,6 +363,7 @@ class TestSiblingDockerDetector(unittest.TestCase):
                 "Labels": {
                     "com.docker.compose.project": "shop",
                     "com.docker.compose.service": "web",
+                    "com.docker.compose.project.working_dir": "/workspace/shop",
                 },
                 "NetworkSettings": {
                     "Networks": {
@@ -368,7 +379,26 @@ class TestSiblingDockerDetector(unittest.TestCase):
                     {"IP": "127.0.0.1", "PrivatePort": 9229, "PublicPort": 9229, "Type": "tcp"},  # debug port
                 ],
             },
-            # Included: sibling IPv6-only loopback web app without compose labels
+            # Included: IPv6-only loopback Compose app, config_files fallback
+            {
+                "Id": "2222aaaa3333bbbb4444dddd",
+                "Names": ["/dashboard-web-1"],
+                "Image": "nginx:1.27-alpine",
+                "State": "running",
+                "Labels": {
+                    "com.docker.compose.project": "dashboard",
+                    "com.docker.compose.config_files": "/workspace/dashboard/compose.yaml",
+                },
+                "NetworkSettings": {
+                    "Networks": {
+                        "bridge": {"IPAddress": "172.17.0.9"},
+                    }
+                },
+                "Ports": [
+                    {"IP": "::1", "PrivatePort": 80, "PublicPort": 9080, "Type": "tcp"},
+                ],
+            },
+            # Hidden: plain docker run container with no Compose labels
             {
                 "Id": "1111aaaa2222bbbb3333cccc",
                 "Names": ["/my-dashboard"],
@@ -377,11 +407,11 @@ class TestSiblingDockerDetector(unittest.TestCase):
                 "Labels": {},
                 "NetworkSettings": {
                     "Networks": {
-                        "bridge": {"IPAddress": "172.17.0.9"},
+                        "bridge": {"IPAddress": "172.17.0.10"},
                     }
                 },
                 "Ports": [
-                    {"IP": "::1", "PrivatePort": 80, "PublicPort": 9080, "Type": "tcp"},
+                    {"IP": "::1", "PrivatePort": 80, "PublicPort": 9081, "Type": "tcp"},
                 ],
             },
         ]
@@ -392,6 +422,9 @@ class TestSiblingDockerDetector(unittest.TestCase):
             self_container_name="holyclauder",
         )
         self.assertEqual(len(apps), 2)
+        self.assertEqual(sorted(a.port for a in apps), [9000, 9080])
+        # The plain docker run container is hidden, never guessed.
+        self.assertNotIn(9081, {a.port for a in apps})
 
         by_port = {a.port: a for a in apps}
         web_app = by_port[9000]
@@ -406,6 +439,8 @@ class TestSiblingDockerDetector(unittest.TestCase):
         self.assertEqual(web_app.preview_url, "/preview/9000/")
         self.assertEqual(web_app.studio_url, "/studio?port=9000")
         self.assertEqual(web_app.direct_url, "http://127.0.0.1:9000")
+        self.assertEqual(web_app.agent_cwd, "/workspace/shop")
+        self.assertNotIn("agent_cwd", web_app.to_public_dict())
         # The sibling shares the `holyclauder-preview` bridge, so Chromium
         # inside HolyClauder reaches it by Compose service DNS at the private
         # port, not by the host-side published port.
@@ -421,8 +456,10 @@ class TestSiblingDockerDetector(unittest.TestCase):
         dash_app = by_port[9080]
         self.assertEqual(dash_app.source, "docker")
         self.assertEqual(dash_app.family, "ipv6")
-        self.assertEqual(dash_app.label, "my-dashboard")
+        self.assertEqual(dash_app.label, "dashboard")
         self.assertEqual(dash_app.direct_url, "http://[::1]:9080")
+        # config_files fallback maps /workspace/dashboard/compose.yaml to /workspace/dashboard.
+        self.assertEqual(dash_app.agent_cwd, "/workspace/dashboard")
         # Not on a shared HolyClauder network -> reach the published port via
         # the Docker host gateway.
         self.assertEqual(
@@ -476,6 +513,7 @@ class TestSiblingDockerDetector(unittest.TestCase):
                                 "Labels": {
                                     "com.docker.compose.project": "demo",
                                     "com.docker.compose.service": "frontend",
+                                    "com.docker.compose.project.working_dir": "/workspace/demo",
                                 },
                                 "Ports": [
                                     {
@@ -523,6 +561,365 @@ class TestSiblingDockerDetector(unittest.TestCase):
                             self.assertEqual(status_perm, "permission_denied")
                         finally:
                             os.chmod(sock_path, stat.S_IRUSR | stat.S_IWUSR)
+                finally:
+                    await runner.cleanup()
+
+        asyncio.run(scenario())
+
+
+class TestWorkspacePathMapping(unittest.TestCase):
+    def test_posix_normalization_collapses_dot_dotdot_and_duplicate_separators(
+        self,
+    ) -> None:
+        self.assertEqual(
+            normalize_posix_path("/workspace/./app//src/../lib"), "/workspace/app/lib"
+        )
+        self.assertEqual(normalize_posix_path("/workspace/"), "/workspace")
+        self.assertEqual(normalize_posix_path("/workspace/sub/.."), "/workspace")
+        self.assertEqual(normalize_posix_path("//workspace//app"), "/workspace/app")
+        self.assertIsNone(normalize_posix_path(""))
+        self.assertIsNone(normalize_posix_path(None))
+
+    def test_windows_normalization_uses_forward_slashes_and_drive_letter(self) -> None:
+        self.assertEqual(
+            normalize_windows_path("c:\\Users\\Me\\proj\\..\\app\\\\src"),
+            "C:/Users/Me/app/src",
+        )
+        self.assertEqual(normalize_windows_path("D:/"), "D:/")
+        self.assertIsNone(normalize_windows_path("/home/me/app"))
+        self.assertIsNone(normalize_windows_path("relative\\path"))
+
+    def test_compose_project_dir_prefers_working_dir_then_config_files(self) -> None:
+        self.assertEqual(
+            compose_project_dir_from_labels(
+                {
+                    "com.docker.compose.project.working_dir": "/workspace/app",
+                    "com.docker.compose.config_files": "/other/compose.yaml",
+                }
+            ),
+            "/workspace/app",
+        )
+        self.assertEqual(
+            compose_project_dir_from_labels(
+                {
+                    "com.docker.compose.config_files": (
+                        "/home/me/ws/app/compose.yaml,/home/me/ws/app/dev.yaml"
+                    )
+                }
+            ),
+            "/home/me/ws/app",
+        )
+        self.assertEqual(
+            compose_project_dir_from_labels(
+                {"com.docker.compose.config_files": "C:\\Users\\Me\\ws\\app\\compose.yaml"}
+            ),
+            "C:/Users/Me/ws/app",
+        )
+        self.assertIsNone(compose_project_dir_from_labels({}))
+        self.assertIsNone(compose_project_dir_from_labels(None))
+
+    def test_container_workspace_paths_are_kept_without_a_host_source(self) -> None:
+        self.assertEqual(
+            map_compose_dir_to_workspace("/workspace/app"), "/workspace/app"
+        )
+        self.assertEqual(
+            map_compose_dir_to_workspace("/workspace/./app/../app"), "/workspace/app"
+        )
+        self.assertEqual(map_compose_dir_to_workspace("/workspace"), "/workspace")
+        self.assertIsNone(map_compose_dir_to_workspace("/workspaces/other"))
+
+    def test_host_source_strips_and_reprefixes_posix_paths(self) -> None:
+        source = "/home/me/holyclauder/workspace"
+        self.assertEqual(
+            map_compose_dir_to_workspace(
+                f"{source}/app", workspace_host_source=source
+            ),
+            "/workspace/app",
+        )
+        self.assertEqual(
+            map_compose_dir_to_workspace(source, workspace_host_source=source),
+            "/workspace",
+        )
+        # POSIX comparisons are case-sensitive.
+        self.assertIsNone(
+            map_compose_dir_to_workspace(
+                f"{source.upper()}/app", workspace_host_source=source
+            )
+        )
+        # Prefix must land on a path boundary.
+        self.assertIsNone(
+            map_compose_dir_to_workspace(
+                f"{source}-sibling/app", workspace_host_source=source
+            )
+        )
+        # Outside the mount is hidden, never guessed.
+        self.assertIsNone(
+            map_compose_dir_to_workspace(
+                "/home/me/other/app", workspace_host_source=source
+            )
+        )
+
+    def test_windows_host_source_maps_case_insensitively(self) -> None:
+        self.assertEqual(
+            map_compose_dir_to_workspace(
+                "C:\\Users\\Me\\Workspace\\MyApp",
+                workspace_host_source="c:/users/me/workspace",
+            ),
+            "/workspace/MyApp",
+        )
+        self.assertIsNone(
+            map_compose_dir_to_workspace(
+                "D:\\Other\\MyApp",
+                workspace_host_source="c:/users/me/workspace",
+            )
+        )
+
+    def test_workspace_membership_helper(self) -> None:
+        self.assertTrue(is_workspace_container_path("/workspace"))
+        self.assertTrue(is_workspace_container_path("/workspace/app/../other"))
+        self.assertFalse(is_workspace_container_path("/workspace-other"))
+        self.assertFalse(is_workspace_container_path(None))
+        self.assertTrue(
+            is_workspace_container_path("/srv/ws/app", workspace_root="/srv/ws")
+        )
+
+
+class TestWorkspaceScopedSiblingDetection(unittest.TestCase):
+    def test_parse_includes_only_compose_projects_under_the_workspace_host_source(
+        self,
+    ) -> None:
+        host_source = "/home/me/holyclauder/workspace"
+
+        def compose_container(
+            cid: str, project: str, working_dir: str, public_port: int
+        ) -> dict:
+            return {
+                "Id": cid,
+                "Names": [f"/{project}-web-1"],
+                "Image": f"{project}:dev",
+                "State": "running",
+                "Labels": {
+                    "com.docker.compose.project": project,
+                    "com.docker.compose.service": "web",
+                    "com.docker.compose.project.working_dir": working_dir,
+                },
+                "Ports": [
+                    {
+                        "IP": "127.0.0.1",
+                        "PrivatePort": 3000,
+                        "PublicPort": public_port,
+                        "Type": "tcp",
+                    }
+                ],
+            }
+
+        containers = [
+            compose_container("a" * 12, "inside", f"{host_source}/inside", 9101),
+            compose_container("b" * 12, "sub", f"{host_source}/team/sub", 9102),
+            compose_container("c" * 12, "outside", "/home/me/other/outside", 9103),
+            compose_container("d" * 12, "prefix", f"{host_source}-sibling/app", 9104),
+            {
+                "Id": "e" * 12,
+                "Names": ["/plain"],
+                "Image": "nginx:alpine",
+                "State": "running",
+                "Labels": {},
+                "Ports": [
+                    {
+                        "IP": "127.0.0.1",
+                        "PrivatePort": 80,
+                        "PublicPort": 9105,
+                        "Type": "tcp",
+                    }
+                ],
+            },
+        ]
+
+        apps = parse_docker_containers_json(
+            containers, workspace_host_source=host_source
+        )
+        by_port = {app.port: app for app in apps}
+        self.assertEqual(sorted(by_port), [9101, 9102])
+        self.assertEqual(by_port[9101].agent_cwd, "/workspace/inside")
+        self.assertEqual(by_port[9102].agent_cwd, "/workspace/team/sub")
+
+    def test_injected_sibling_apps_outside_the_workspace_are_dropped(self) -> None:
+        def fake_container() -> list[DetectedApp]:
+            return [
+                DetectedApp(
+                    port=5173,
+                    source="container",
+                    label="todo (vite)",
+                    family="ipv4",
+                    target_host="127.0.0.1",
+                    preview_url="/preview/5173/",
+                    studio_url="/studio?port=5173",
+                    direct_url="http://127.0.0.1:5173",
+                    project="todo",
+                    agent_cwd="/workspace/todo",
+                )
+            ]
+
+        def sibling(port: int, agent_cwd: str | None) -> DetectedApp:
+            return DetectedApp(
+                port=port,
+                source="docker",
+                label="shop (web)",
+                family="ipv4",
+                target_host="127.0.0.1",
+                preview_url=f"/preview/{port}/",
+                studio_url=f"/studio?port={port}",
+                direct_url=f"http://127.0.0.1:{port}",
+                project="shop",
+                service="web",
+                private_port=3000,
+                public_port=port,
+                host_ip="127.0.0.1",
+                agent_cwd=agent_cwd,
+            )
+
+        async def fake_sibling() -> tuple[list[DetectedApp], str]:
+            return (
+                [
+                    sibling(9101, "/workspace/shop"),
+                    sibling(9102, None),
+                    sibling(9103, "/not-workspace/shop"),
+                    sibling(9104, "/workspace-other/shop"),
+                ],
+                "ok",
+            )
+
+        service = AppsService(
+            container_detector=fake_container,
+            sibling_detector=fake_sibling,
+        )
+        payload = asyncio.run(service.get_apps())
+        self.assertEqual([app["port"] for app in payload["apps"]], [5173, 9101])
+        # Public payload does not expose the internal agent directory.
+        for app in payload["apps"]:
+            self.assertNotIn("agent_cwd", app)
+
+        async def lookup() -> None:
+            self.assertIsNotNone(await service.find_app_by_port(9101))
+            self.assertIsNone(await service.find_app_by_port(9102))
+            self.assertIsNone(await service.find_app_by_port(9103))
+
+        asyncio.run(lookup())
+
+
+    @unittest.skipUnless(HAS_AIOHTTP, "aiohttp not installed")
+    def test_detect_sibling_apps_self_inspect_and_override_precedence(self) -> None:
+        async def scenario() -> None:
+            host_source = "/home/me/holyclauder/workspace"
+            inspect_hits: list[str] = []
+            containers = [
+                {
+                    "Id": "aaaa000011112222",
+                    "Names": ["/inside-web-1"],
+                    "Image": "inside:dev",
+                    "State": "running",
+                    "Labels": {
+                        "com.docker.compose.project": "inside",
+                        "com.docker.compose.service": "web",
+                        "com.docker.compose.project.working_dir": f"{host_source}/inside",
+                    },
+                    "Ports": [
+                        {
+                            "IP": "127.0.0.1",
+                            "PrivatePort": 3000,
+                            "PublicPort": 9101,
+                            "Type": "tcp",
+                        }
+                    ],
+                },
+                {
+                    "Id": "bbbb000011112222",
+                    "Names": ["/outside-web-1"],
+                    "Image": "outside:dev",
+                    "State": "running",
+                    "Labels": {
+                        "com.docker.compose.project": "outside",
+                        "com.docker.compose.service": "web",
+                        "com.docker.compose.project.working_dir": "/home/me/other/outside",
+                    },
+                    "Ports": [
+                        {
+                            "IP": "127.0.0.1",
+                            "PrivatePort": 3000,
+                            "PublicPort": 9102,
+                            "Type": "tcp",
+                        }
+                    ],
+                },
+                {
+                    "Id": "cccc000011112222",
+                    "Names": ["/plain"],
+                    "Image": "nginx:alpine",
+                    "State": "running",
+                    "Labels": {},
+                    "Ports": [
+                        {
+                            "IP": "127.0.0.1",
+                            "PrivatePort": 80,
+                            "PublicPort": 9103,
+                            "Type": "tcp",
+                        }
+                    ],
+                },
+            ]
+
+            async def inspect_handler(request: web.Request) -> web.Response:
+                inspect_hits.append(request.raw_path)
+                return web.json_response(
+                    {
+                        "Mounts": [
+                            {
+                                "Type": "bind",
+                                "Source": host_source,
+                                "Destination": "/workspace",
+                            }
+                        ]
+                    }
+                )
+
+            async def containers_handler(_request: web.Request) -> web.Response:
+                return web.json_response(containers)
+
+            with tempfile.TemporaryDirectory(prefix="hc-wssock-") as tmp:
+                sock_path = str(Path(tmp) / "docker.sock")
+                mock_docker = web.Application()
+                mock_docker.router.add_get("/containers/json", containers_handler)
+                mock_docker.router.add_get(
+                    "/containers/{candidate}/json", inspect_handler
+                )
+                runner = web.AppRunner(mock_docker)
+                await runner.setup()
+                site = web.UnixSite(runner, sock_path)
+                await site.start()
+                try:
+                    apps, status = await detect_sibling_apps(
+                        env={"DOCKER_HOST": f"unix://{sock_path}"}
+                    )
+                    self.assertEqual(status, "ok")
+                    self.assertEqual([app.port for app in apps], [9101])
+                    self.assertEqual(apps[0].agent_cwd, "/workspace/inside")
+                    # Self-inspection was attempted through the socket.
+                    self.assertTrue(inspect_hits)
+                    self.assertTrue(
+                        all(path.endswith("/json") for path in inspect_hits)
+                    )
+
+                    # An explicit override wins and skips self-inspection.
+                    inspect_hits.clear()
+                    apps_override, status_override = await detect_sibling_apps(
+                        env={
+                            "DOCKER_HOST": f"unix://{sock_path}",
+                            "HOLYCLAUDER_WORKSPACE_HOST_PATH": host_source,
+                        }
+                    )
+                    self.assertEqual(status_override, "ok")
+                    self.assertEqual([app.port for app in apps_override], [9101])
+                    self.assertEqual(inspect_hits, [])
                 finally:
                     await runner.cleanup()
 
@@ -700,6 +1097,7 @@ class TestAppsServiceAndHttpApi(unittest.TestCase):
                             public_port=9000,
                             host_ip="127.0.0.1",
                             networks={"holyclauder-preview": "172.26.0.2"},
+                            agent_cwd="/workspace/shop",
                         )
                     ],
                     "ok",

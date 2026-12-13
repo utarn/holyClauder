@@ -224,6 +224,31 @@ between them with a shared persisted `EN / ไทย / 中文` language selector
 | `/database` | **Database route** — proxies the internal pgAdmin 4 service (opens in a new tab from the Mission Control Strip; no host port published). |
 | Browser surface (`127.0.0.1:${HOLYCLAUDER_BROWSER_PORT:-27683}` → container `${HOLYCLAUDER_BROWSER_CONTAINER_PORT:-7684}`) | **Remote browser** — dedicated authenticated noVNC listener (not a path on `7681`), proxied at the origin root with the same Basic auth. The **App picker** start page and interface address bar load apps at native origins; VNC `5900`, noVNC `6080`, picker `7685`, and CDP `9222` stay loopback-only. |
 
+### Workspace-scoped Running Apps
+
+Running Apps lists only apps HolyClauder can actually reach. In-container dev
+servers remain exactly as before. A sibling Docker Compose container is included
+only when its recorded
+`com.docker.compose.project.working_dir` label (falling back to the directory
+of the first `com.docker.compose.config_files` entry) maps inside the
+`/workspace` bind mount. The detector normalizes the recorded path (`.`, `..`,
+and duplicate separators collapse; POSIX paths compare case-sensitively, Windows
+drive paths case-insensitively with `\` unified to `/`), strips the host source,
+and re-prefixes `/workspace`. Host Compose projects outside the mount and plain
+`docker run` containers are hidden, never guessed, and a hidden port is not
+previewable.
+
+The host source is `HOLYCLAUDER_WORKSPACE_HOST_PATH` when set; otherwise the
+detector inspects its own container over the Docker socket and takes the
+`Source` of the mount whose `Destination` is `/workspace`. If the socket is
+unavailable or self-inspection fails, in-container apps still appear and the
+sibling portion is empty. The filter runs once at detection, so the **Dashboard**
+(`/api/apps`), **Studio** selector, **Preview route**, and **Remote browser**
+app picker always agree. This is a workspace-only limitation by design: keep
+shared Compose projects under the workspace mount, or set
+`HOLYCLAUDER_WORKSPACE_HOST_PATH` when a host symlink or remote daemon makes the
+recorded Compose path differ from the mount source.
+
 ### Per-project Claude sessions
 
 `/claude` without an argument is unchanged: it attaches the single `claude`

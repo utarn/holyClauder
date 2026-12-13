@@ -755,6 +755,90 @@ class TestBrowserSurfaceUrlAndPicker(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_picker_inherits_the_workspace_filtered_app_inventory(self) -> None:
+        def container_app() -> DetectedApp:
+            return DetectedApp(
+                port=5173,
+                source="container",
+                label="todo (vite)",
+                family="ipv4",
+                target_host="127.0.0.1",
+                preview_url="/preview/5173/",
+                studio_url="/studio?port=5173",
+                direct_url="http://127.0.0.1:5173",
+                browser_url="http://localhost:5173/",
+                browser_source="container",
+                project="todo",
+                agent_cwd="/workspace/todo",
+            )
+
+        def docker_app(
+            port: int, label: str, agent_cwd: str | None
+        ) -> DetectedApp:
+            return DetectedApp(
+                port=port,
+                source="docker",
+                label=label,
+                family="ipv4",
+                target_host="127.0.0.1",
+                preview_url=f"/preview/{port}/",
+                studio_url=f"/studio?port={port}",
+                direct_url=f"http://127.0.0.1:{port}",
+                browser_url="http://web:3000/",
+                browser_source="sibling",
+                project=label,
+                service="web",
+                private_port=3000,
+                public_port=port,
+                host_ip="127.0.0.1",
+                agent_cwd=agent_cwd,
+            )
+
+        async def sibling_apps() -> tuple[list[DetectedApp], str]:
+            return (
+                [
+                    docker_app(19101, "visible-sibling", "/workspace/visible"),
+                    docker_app(19102, "hidden-sibling", None),
+                    docker_app(19103, "outside-sibling", "/elsewhere/app"),
+                ],
+                "ok",
+            )
+
+        service = AppsService(
+            container_detector=lambda: [container_app()],
+            sibling_detector=sibling_apps,
+        )
+
+        async def scenario() -> None:
+            picker = create_browser_picker_app(service)
+            runner = web.AppRunner(picker)
+            await runner.setup()
+            site = web.TCPSite(runner, "127.0.0.1", 0)
+            await site.start()
+            port = site._server.sockets[0].getsockname()[1]
+            try:
+                async with ClientSession() as client:
+                    async with client.get(
+                        f"http://127.0.0.1:{port}/api/apps"
+                    ) as response:
+                        self.assertEqual(response.status, 200)
+                        payload = await response.json()
+                    self.assertEqual(
+                        [app["port"] for app in payload["apps"]],
+                        [5173, 19101],
+                    )
+                    async with client.get(
+                        f"http://127.0.0.1:{port}/"
+                    ) as response:
+                        body = await response.text()
+                    self.assertIn("visible-sibling", body)
+                    self.assertNotIn("hidden-sibling", body)
+                    self.assertNotIn("outside-sibling", body)
+            finally:
+                await runner.cleanup()
+
+        asyncio.run(scenario())
+
     def test_navigate_remote_browser_uses_loopback_cdp_and_rejects_non_http(
         self,
     ) -> None:

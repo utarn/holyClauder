@@ -146,6 +146,21 @@ directory is hidden from **Dashboard** project discovery like `.uploads`.
 | `HOLYCLAUDER_BDATA_CONFIG_DIR` | `./data/bdata` | Host directory mounted at `/home/dev/.config/brightdata-cli`; persisted Bright Data CLI (`bdata`/`brightdata`) credentials and scraper config. Treat as a credential store (`chmod 700`). |
 | `HOLYCLAUDER_GIT_CONFIG_DIR` | `./data/git` | Host directory mounted at `/home/dev/.config/git`; the setup scripts copy the host's global Git config here as `config`. |
 | `HOLYCLAUDER_DOCKER_SOCKET` | `/var/run/docker.sock` | Host Docker daemon socket mounted into `/var/run/docker.sock` by `docker-compose.yml`. Override for rootless Docker or a custom socket path. Mounting the socket grants host-root-equivalent control over the daemon; remove the mapping with a local `compose.override.yml` if you do not want it. |
+| `HOLYCLAUDER_WORKSPACE_HOST_PATH` | (auto-detected) | Absolute host source of the directory mounted at `/workspace`. Leave empty to inspect this container through the Docker socket and read the `Source` of the mount whose `Destination` is `/workspace`. Running Apps includes a sibling Docker Compose container only when its recorded project directory maps at or below this host source; projects outside the mount and plain `docker run` containers are hidden. This is the host source, not the in-container workspace path (always `/workspace`). Set it explicitly when symlinks or a remote daemon make auto-detection disagree with the recorded Compose paths. |
+
+**Workspace-scoped Running Apps.** The **Dashboard** (`/api/apps`), **Studio**
+selector, **Preview route**, and **Remote browser** app picker share one
+detection result: in-container dev servers plus sibling Docker Compose web
+containers whose `com.docker.compose.project.working_dir` (falling back to the
+directory of the first `com.docker.compose.config_files` entry) maps inside the
+`/workspace` bind mount. The recorded directory is normalized (`.`/`..` and
+duplicate separators collapse; POSIX paths compare case-sensitively, Windows
+drive paths case-insensitively with `\` unified to `/`), the host source is
+stripped, and the remainder is re-prefixed with `/workspace`. A container whose
+path does not map, or that has no Compose labels, is hidden rather than guessed,
+so it is not previewable and does not appear in any surface. In-container apps
+are unaffected, and a missing Docker socket or a failed self-inspection leaves
+them listed with the sibling portion empty.
 
 On Linux, the host credential roots (`data/gh`, `data/glab`, `data/bdata`) are
 set to `chmod 700`; `data/claude` is also kept private. On Windows,

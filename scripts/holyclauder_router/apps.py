@@ -15,7 +15,7 @@ discovered targets without duplicating detection logic.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import ipaddress
@@ -26,6 +26,7 @@ import stat
 import struct
 import time
 from typing import Any
+from urllib.parse import quote
 
 try:
     import aiohttp
@@ -167,6 +168,221 @@ _KNOWN_JS_TOOLS = (
 _JS_RUNTIMES = frozenset({"node", "nodejs", "bun", "deno", "npx", "npm", "pnpm", "yarn"})
 _PYTHON_BIN_RE = re.compile(r"^python(?:\d+(?:\.\d+)*)?$")
 
+# Compose labels recording where a project lives on the Docker host. Running
+# Apps uses them to decide whether a sibling Compose project is reachable via
+# the ``/workspace`` bind mount.
+COMPOSE_WORKING_DIR_LABEL = "com.docker.compose.project.working_dir"
+COMPOSE_CONFIG_FILES_LABEL = "com.docker.compose.config_files"
+
+
+def _collapse_path_parts(parts: Iterable[str]) -> list[str]:
+    """Collapse ``.``, ``..``, and duplicate separators in path segments."""
+    collapsed: list[str] = []
+    for part in parts:
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if collapsed:
+                collapsed.pop()
+            continue
+        collapsed.append(part)
+    return collapsed
+
+
+def normalize_posix_path(path: str | None) -> str | None:
+    """Normalize a POSIX path: collapse ``.``/``..``/duplicate ``/``.
+
+    A leading ``/`` is preserved (absolute stays absolute). Returns ``None``
+    for non-string or empty input.
+    """
+    if not isinstance(path, str):
+        return None
+    text = path.strip()
+    if not text:
+        return None
+    absolute = text.startswith("/")
+    joined = "/".join(_collapse_path_parts(text.split("/")))
+    if absolute:
+        return "/" + joined
+    return joined or None
+
+
+def _is_windows_drive_path(path: str | None) -> bool:
+    """Return True for an absolute Windows drive path such as ``C:\\proj``."""
+    if not isinstance(path, str):
+        return False
+    text = path.strip()
+    return (
+        len(text) >= 3
+        and text[0].isalpha()
+        and text[1] == ":"
+        and text[2] in "\\/"
+    )
+
+
+def normalize_windows_path(path: str | None) -> str | None:
+    """Normalize an absolute Windows drive path to forward slashes.
+
+    ``\\`` becomes ``/``, ``.``/``..``/duplicate separators collapse, and the
+    drive letter is uppercased. Case is otherwise preserved for display; the
+    mapper compares Windows paths case-insensitively. Returns ``None`` when
+    *path* is not an absolute drive path.
+    """
+    if not _is_windows_drive_path(path):
+        return None
+    text = path.strip()  # type: ignore[union-attr]
+    drive = text[0].upper()
+    parts = _collapse_path_parts(text[2:].replace("\\", "/").split("/"))
+    return drive + ":/" + "/".join(parts)
+
+
+@dataclass(frozen=True)
+class _NormalizedPath:
+    """Normalized path plus the key used for platform-appropriate comparison."""
+
+    display: str
+    key: str
+
+
+def _normalize_any_path(path: str | None) -> _NormalizedPath | None:
+    if _is_windows_drive_path(path):
+        normalized = normalize_windows_path(path)
+        if normalized is None:
+            return None
+        return _NormalizedPath(normalized, normalized.lower())
+    normalized = normalize_posix_path(path)
+    if normalized is None:
+        return None
+    return _NormalizedPath(normalized, normalized)
+
+
+def _path_is_under(child: _NormalizedPath, parent: _NormalizedPath) -> bool:
+    """Return True when *child* equals *parent* or sits below it (boundary-safe)."""
+    if child.key == parent.key:
+        return True
+    return child.key.startswith(parent.key.rstrip("/") + "/")
+
+
+def _normalized_workspace_root(workspace_root: str) -> str:
+    root = normalize_posix_path(workspace_root) or DEFAULT_WORKSPACE_ROOT
+    if not root.startswith("/"):
+        root = "/" + root
+    return root
+
+
+def is_workspace_container_path(
+    path: str | None, workspace_root: str = DEFAULT_WORKSPACE_ROOT
+) -> bool:
+    """Return True when *path* is the container workspace root or below it."""
+    if _is_windows_drive_path(path):
+        return False
+    ref = _normalize_any_path(path)
+    if ref is None:
+        return False
+    root = _normalized_workspace_root(workspace_root)
+    return _path_is_under(ref, _NormalizedPath(root, root))
+
+
+def map_compose_dir_to_workspace(
+    recorded: str | None,
+    *,
+    workspace_host_source: str | None = None,
+    workspace_root: str = DEFAULT_WORKSPACE_ROOT,
+) -> str | None:
+    """Map a recorded Compose project directory to its container workspace path.
+
+    Resolution order, per the workspace-scoped Running Apps contract:
+
+    1. A directory already recorded as the container workspace root or a path
+       under it (Compose run inside the container) is kept normalized.
+    2. A host directory under *workspace_host_source* (the host source of the
+       ``/workspace`` bind mount) has that source stripped and is re-prefixed
+       with *workspace_root*.
+    3. Anything else is ``None`` and must be hidden. Paths are never guessed;
+       POSIX paths compare case-sensitively, Windows drive paths
+       case-insensitively with ``\\`` unified to ``/``.
+    """
+    if not isinstance(recorded, str) or not recorded.strip():
+        return None
+
+    root = _normalized_workspace_root(workspace_root)
+    recorded_ref = _normalize_any_path(recorded)
+    if recorded_ref is None:
+        return None
+
+    # Compose-in-container paths are already expressed against /workspace.
+    if not _is_windows_drive_path(recorded):
+        root_ref = _NormalizedPath(root, root)
+        if _path_is_under(recorded_ref, root_ref):
+            return recorded_ref.display
+
+    if not workspace_host_source:
+        return None
+
+    source_ref = _normalize_any_path(workspace_host_source)
+    if source_ref is None or not _path_is_under(recorded_ref, source_ref):
+        return None
+
+    suffix = recorded_ref.display[len(source_ref.display) :].lstrip("/")
+    mapped = root if not suffix else f"{root.rstrip('/')}/{suffix}"
+    return normalize_posix_path(mapped)
+
+
+def compose_project_dir_from_labels(
+    labels: Mapping[str, Any] | None,
+) -> str | None:
+    """Read the Compose project directory from container labels.
+
+    Prefers ``com.docker.compose.project.working_dir``; when that is absent,
+    falls back to the directory of the first ``com.docker.compose.config_files``
+    entry. Returns ``None`` when neither yields a directory.
+    """
+    if not isinstance(labels, Mapping):
+        return None
+
+    working_dir = labels.get(COMPOSE_WORKING_DIR_LABEL)
+    if isinstance(working_dir, str) and working_dir.strip():
+        return working_dir.strip()
+
+    config_files = labels.get(COMPOSE_CONFIG_FILES_LABEL)
+    if not isinstance(config_files, str) or not config_files.strip():
+        return None
+    first = config_files.split(",", 1)[0].strip()
+    if not first:
+        return None
+    normalized = first.replace("\\", "/") if "\\" in first else first
+    if "/" not in normalized:
+        return None
+    head = normalized.rsplit("/", 1)[0]
+    if not head:
+        return "/"
+    if re.fullmatch(r"[A-Za-z]:", head):
+        return head + "/"
+    return head
+
+
+def _extract_workspace_mount_source(
+    payload: Any, *, workspace_root: str = DEFAULT_WORKSPACE_ROOT
+) -> str | None:
+    """Return the host ``Source`` of the mount whose ``Destination`` is the workspace."""
+    if not isinstance(payload, Mapping):
+        return None
+    mounts = payload.get("Mounts")
+    if not isinstance(mounts, list):
+        return None
+    target = _normalized_workspace_root(workspace_root)
+    for mount in mounts:
+        if not isinstance(mount, Mapping):
+            continue
+        destination = mount.get("Destination")
+        if normalize_posix_path(destination) != target:
+            continue
+        source = mount.get("Source")
+        if isinstance(source, str) and source.strip():
+            return source.strip()
+    return None
+
+
 
 @dataclass(frozen=True)
 class DetectedApp:
@@ -203,6 +419,9 @@ class DetectedApp:
     public_port: int | None = None
     host_ip: str | None = None
     networks: Mapping[str, str] = field(default_factory=dict)
+    # Container path of the app's project for the agent (``/workspace/<project>``
+    # or ``/workspace``). Internal routing hint; never serialized publicly.
+    agent_cwd: str | None = None
 
     def _effective_browser_url(self) -> str:
         if self.browser_url:
@@ -679,6 +898,13 @@ def detect_in_container_apps(
         process = meta["process"] if meta else None
         pid = meta["pid"] if meta else None
         label = _format_app_label(project, process, f"Port {port}")
+        agent_cwd = (
+            normalize_posix_path(
+                f"{_normalized_workspace_root(workspace_root).rstrip('/')}/{project}"
+            )
+            if project
+            else _normalized_workspace_root(workspace_root)
+        )
 
         detected.append(
             DetectedApp(
@@ -699,6 +925,7 @@ def detect_in_container_apps(
                 pid=pid,
                 bind=bind,
                 ipv6_only=ipv6_only,
+                agent_cwd=agent_cwd,
             )
         )
     return detected
@@ -861,8 +1088,16 @@ def parse_docker_containers_json(
     excluded_ports: frozenset[int] = EXCLUDED_SIBLING_PORTS,
     shared_networks: frozenset[str] | None = None,
     host_gateway: str = HOST_GATEWAY_HOST,
+    workspace_host_source: str | None = None,
+    workspace_root: str = DEFAULT_WORKSPACE_ROOT,
 ) -> list[DetectedApp]:
-    """Convert Docker Engine ``GET /containers/json`` payloads to ``DetectedApp`` entries."""
+    """Convert Docker Engine ``GET /containers/json`` payloads to ``DetectedApp`` entries.
+
+    Only Compose containers whose recorded project directory maps inside the
+    container workspace are included. Containers with no Compose labels
+    (plain ``docker run``) and projects outside the ``/workspace`` bind mount
+    are hidden. Included apps carry the mapped container path in ``agent_cwd``.
+    """
     if not isinstance(containers, list):
         return []
 
@@ -901,6 +1136,18 @@ def parse_docker_containers_json(
                 compose_project = raw_proj.strip()
             if isinstance(raw_svc, str) and raw_svc.strip():
                 compose_service = raw_svc.strip()
+
+        # Workspace-scoped filter: a sibling must be a Compose container and its
+        # project directory must map inside the /workspace bind mount.
+        if compose_project is None:
+            continue
+        agent_cwd = map_compose_dir_to_workspace(
+            compose_project_dir_from_labels(labels),
+            workspace_host_source=workspace_host_source,
+            workspace_root=workspace_root,
+        )
+        if agent_cwd is None:
+            continue
 
         networks: dict[str, str] = {}
         net_settings = container.get("NetworkSettings")
@@ -1002,9 +1249,41 @@ def parse_docker_containers_json(
                     host_ip=host_ip,
                     ipv6_only=ipv6_only,
                     networks=networks,
+                    agent_cwd=agent_cwd,
                 )
             )
     return detected
+
+
+async def _inspect_workspace_host_source(
+    session: Any,
+    candidates: Iterable[str],
+    *,
+    workspace_root: str = DEFAULT_WORKSPACE_ROOT,
+) -> str | None:
+    """Inspect our own container and return the host source of the workspace mount.
+
+    Tries each ``resolve_self_container`` candidate via
+    ``GET /containers/<candidate>/json``. Any failure (404, timeout, transport
+    error) degrades to ``None`` instead of breaking sibling detection.
+    """
+    for candidate in candidates:
+        if not candidate:
+            continue
+        url = f"http://localhost/containers/{quote(candidate, safe='')}/json"
+        try:
+            async with session.get(url) as resp:
+                if resp.status != 200:
+                    continue
+                payload = await resp.json(content_type=None)
+        except (aiohttp.ClientError, OSError, asyncio.TimeoutError, TimeoutError, ValueError):
+            continue
+        source = _extract_workspace_mount_source(
+            payload, workspace_root=workspace_root
+        )
+        if source is not None:
+            return source
+    return None
 
 
 async def detect_sibling_apps(
@@ -1016,12 +1295,20 @@ async def detect_sibling_apps(
     excluded_ports: frozenset[int] = EXCLUDED_SIBLING_PORTS,
     shared_networks: frozenset[str] | None = None,
     host_gateway: str = HOST_GATEWAY_HOST,
+    workspace_root: str = DEFAULT_WORKSPACE_ROOT,
 ) -> tuple[list[DetectedApp], str]:
     """Query ``GET /containers/json`` over Docker's Unix socket with graceful degradation.
 
     Returns ``(apps, docker_status)`` where ``docker_status`` is ``"ok"`` on
     success or a clean non-fatal code (``"unmounted"``, ``"permission_denied"``,
     ``"external_host"``, ``"unreachable"``, ``"timeout"``, ``"error"``).
+
+    The sibling list is workspace-scoped: only Compose projects whose recorded
+    directory maps inside the container workspace are returned. The host source
+    of the ``/workspace`` bind mount comes from
+    ``HOLYCLAUDER_WORKSPACE_HOST_PATH`` when set, otherwise from inspecting our
+    own container through the same socket. Self-inspection failures leave
+    ``/workspace``-recorded siblings intact.
     """
     source_env = os.environ if env is None else env
     docker_host = (source_env.get("DOCKER_HOST") or "").strip()
@@ -1059,6 +1346,10 @@ async def detect_sibling_apps(
     )
     self_container_name = identity.container_name
 
+    workspace_host_source = (
+        source_env.get("HOLYCLAUDER_WORKSPACE_HOST_PATH") or ""
+    ).strip() or None
+
     connector = aiohttp.UnixConnector(path=socket_path, force_close=True)
     client_timeout = aiohttp.ClientTimeout(
         total=timeout,
@@ -1069,6 +1360,12 @@ async def detect_sibling_apps(
         async with aiohttp.ClientSession(
             connector=connector, timeout=client_timeout
         ) as session:
+            if workspace_host_source is None:
+                workspace_host_source = await _inspect_workspace_host_source(
+                    session,
+                    identity.candidates,
+                    workspace_root=workspace_root,
+                )
             async with session.get("http://localhost/containers/json") as resp:
                 if resp.status != 200:
                     return [], "unreachable"
@@ -1096,6 +1393,8 @@ async def detect_sibling_apps(
         excluded_ports=excluded_ports,
         shared_networks=shared_networks,
         host_gateway=host_gateway,
+        workspace_host_source=workspace_host_source,
+        workspace_root=workspace_root,
     )
     return apps, "ok"
 
@@ -1174,7 +1473,20 @@ class AppsService:
             excluded_ports=EXCLUDED_SIBLING_PORTS
             | self._reserved_ports
             | {self._router_port},
+            workspace_root=self._workspace_root,
         )
+
+    def _is_workspace_reachable_app(self, app: DetectedApp) -> bool:
+        """Defense in depth: never surface a sibling outside the workspace.
+
+        The default detector already filters by Compose project directory, but
+        an injected sibling detector must not bypass the workspace-scoped rule.
+        Docker apps without a container ``agent_cwd`` under the workspace root
+        are dropped.
+        """
+        if app.source != "docker":
+            return True
+        return is_workspace_container_path(app.agent_cwd, self._workspace_root)
 
     async def detect(self, *, refresh: bool = False) -> AppsSnapshot:
         """Return a cached or freshly detected ``AppsSnapshot``."""
@@ -1225,6 +1537,8 @@ class AppsService:
                 merged.setdefault(app.port, app)
             for app in sibling_apps:
                 if self.is_reserved_port(app.port):
+                    continue
+                if not self._is_workspace_reachable_app(app):
                     continue
                 merged.setdefault(app.port, app)
 
