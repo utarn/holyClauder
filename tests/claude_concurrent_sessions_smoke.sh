@@ -63,24 +63,51 @@ CONTAINER_NAME="holyclauder-concurrent-$$"
 PW_HOME="/tmp/hc-concurrent-playwright-home"
 PW_SCRIPT="/tmp/hc-concurrent-playwright.cjs"
 
+# Defined before mktemp so the EXIT trap can be installed immediately: every
+# temp dir and temp file created from here on is removed even if the script
+# fails before the stack is fully brought up. Guard every variable because a
+# very early failure can trip cleanup before those assignments have run.
+cleanup() {
+    local status=$?
+    trap - EXIT
+    set +e
+    if [ -n "${CONTAINER_ID:-}" ]; then
+        docker rm -f "$CONTAINER_ID" >/dev/null 2>&1 || true
+    fi
+    if [ -n "${CONTAINER_NAME:-}" ]; then
+        docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
+    fi
+    if [ -n "${OVERRIDE_FILE:-}" ] && [ -f "$OVERRIDE_FILE" ]; then
+        compose down --remove-orphans --volumes >/dev/null 2>&1 || true
+    fi
+    if [ -n "${TMP_ROOT:-}" ]; then
+        rm -rf -- "$TMP_ROOT"
+    fi
+    exit "$status"
+}
+
 DIR_A="/workspace/proj-a"
 DIR_B="/workspace/proj-b"
 
+CONTAINER_ID=""
+SESSION_A=""
+SESSION_B=""
+
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/holyclauder-concurrent.XXXXXX")"
+trap cleanup EXIT
+
 WORKSPACE_DIR="$TMP_ROOT/workspace"
 CREDENTIAL_DIR="$TMP_ROOT/claude"
 TERMINAL_DIR="$TMP_ROOT/terminal"
 GH_DIR="$TMP_ROOT/gh"
 GLAB_DIR="$TMP_ROOT/glab"
 BDATA_DIR="$TMP_ROOT/bdata"
+GIT_DIR="$TMP_ROOT/git"
 BROWSER_DIR="$TMP_ROOT/browser"
 OVERRIDE_FILE="$TMP_ROOT/compose.override.yml"
-CONTAINER_ID=""
-SESSION_A=""
-SESSION_B=""
 
 mkdir -p "$WORKSPACE_DIR/proj-a" "$WORKSPACE_DIR/proj-b" \
-    "$TERMINAL_DIR" "$GH_DIR" "$GLAB_DIR" "$BDATA_DIR" "$BROWSER_DIR"
+    "$TERMINAL_DIR" "$GH_DIR" "$GLAB_DIR" "$BDATA_DIR" "$GIT_DIR" "$BROWSER_DIR"
 printf 'proj-a\n' > "$WORKSPACE_DIR/proj-a/index.html"
 printf 'proj-b\n' > "$WORKSPACE_DIR/proj-b/index.html"
 
@@ -105,6 +132,7 @@ export HOLYCLAUDER_CLAUDE_DIR="$CREDENTIAL_DIR"
 export HOLYCLAUDER_TERMINAL_STATE="$TERMINAL_DIR"
 export HOLYCLAUDER_GH_CONFIG_DIR="$GH_DIR"
 export HOLYCLAUDER_GLAB_CONFIG_DIR="$GLAB_DIR"
+export HOLYCLAUDER_GIT_CONFIG_DIR="$GIT_DIR"
 export HOLYCLAUDER_BDATA_CONFIG_DIR="$BDATA_DIR"
 export HOLYCLAUDER_BROWSER_PROFILE_DIR="$BROWSER_DIR"
 export HOLYCLAUDER_BROWSER_ENABLED=0
@@ -137,20 +165,6 @@ fail() {
     fi
     exit 1
 }
-
-cleanup() {
-    local status=$?
-    trap - EXIT
-    set +e
-    if [ -n "$CONTAINER_ID" ]; then
-        docker rm -f "$CONTAINER_ID" >/dev/null 2>&1 || true
-    fi
-    docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
-    compose down --remove-orphans --volumes >/dev/null 2>&1 || true
-    rm -rf "$TMP_ROOT"
-    exit "$status"
-}
-trap cleanup EXIT
 
 sha256_of() {
     exec_dev sha256sum "$1" | tr -d '\r' | cut -d' ' -f1
@@ -276,6 +290,43 @@ assert_session() {
         "$session" "$pane_path" "$pane_command" "$pane_start"
 }
 
+# Assert that a Playwright phase really started both terminals concurrently.
+# The script already returns each page's WebSocket `openedAt`; a regression that
+# awaited the two page loads sequentially would make those timestamps differ by
+# multiple seconds. The bound is deliberately generous so a slow shared host
+# does not flake, while still catching a sequential open.
+assert_concurrent_opened() {
+    local phase="$1" output="$2" bound="${3:-2000}"
+    local result a b delta
+    result="$(printf '%s\n' "$output" | sed -n 's/^HC_RESULT //p' | tail -1)"
+    [ -n "$result" ] || fail "$phase: Playwright did not emit a parseable HC_RESULT line"
+    a="$(printf '%s' "$result" | jq -r '.a.openedAt // empty' 2>/dev/null || true)"
+    b="$(printf '%s' "$result" | jq -r '.b.openedAt // empty' 2>/dev/null || true)"
+    [[ "$a" =~ ^[0-9]+$ ]] || fail "$phase: missing/non-numeric proj-a openedAt ('$a')"
+    [[ "$b" =~ ^[0-9]+$ ]] || fail "$phase: missing/non-numeric proj-b openedAt ('$b')"
+    if [ "$a" -ge "$b" ]; then delta=$((a - b)); else delta=$((b - a)); fi
+    printf '[concurrent-session] concurrency %-6s websocket openedAt delta=%dms (a=%d b=%d, bound=%dms)\n' \
+        "$phase" "$delta" "$a" "$b" "$bound"
+    [ "$delta" -le "$bound" ] \
+        || fail "$phase: agent WebSockets opened ${delta}ms apart (bound ${bound}ms); the two pages did not start concurrently"
+}
+
+# Second, independent concurrency signal for the start phase: tmux records when
+# each session was created (epoch seconds). With a concurrent open the two
+# sessions are created within a tick; a sequential open would differ by seconds.
+assert_concurrent_sessions_created() {
+    local bound="${1:-2}" created_a created_b delta
+    created_a="$(tmux_field "$SESSION_A" '#{session_created}')"
+    created_b="$(tmux_field "$SESSION_B" '#{session_created}')"
+    [[ "$created_a" =~ ^[0-9]+$ && "$created_b" =~ ^[0-9]+$ ]] \
+        || fail "could not read tmux session_created (a='$created_a' b='$created_b')"
+    if [ "$created_a" -ge "$created_b" ]; then delta=$((created_a - created_b)); else delta=$((created_b - created_a)); fi
+    printf '[concurrent-session] concurrency start  tmux session_created delta=%ss (a=%s b=%s, bound=%ss)\n' \
+        "$delta" "$created_a" "$created_b" "$bound"
+    [ "$delta" -le "$bound" ] \
+        || fail "start: tmux sessions were created ${delta}s apart (bound ${bound}s); the two sessions did not start concurrently"
+}
+
 # capture_state <before|after_start|after_reload>
 # Records credential state and per-project auth status under the prefix
 # <PREFIX>_*, where PREFIX is the upper-cased phase name.
@@ -382,6 +433,13 @@ docker image inspect "$IMAGE" >/dev/null 2>&1 \
 
 # Read the live store only to copy it. The source settings digest is recorded so
 # the script can prove it did not modify the live token file.
+#
+# Exclusive-use assumption: the digest check below compares the live store
+# before and after the run. This test only ever writes the copy under
+# $CREDENTIAL_DIR, but on a shared machine another live HolyClauder/Claude
+# session could legitimately rewrite $LIVE_CLAUDE_DIR/settings.json mid-run.
+# Such a change is external, not corruption by this test; the check still
+# guards against this script accidentally mounting/writing the live store.
 LIVE_SETTINGS_SHA_BEFORE="$(sha256sum "$LIVE_CLAUDE_DIR/settings.json" | cut -d' ' -f1)"
 umask 077
 mkdir -p "$CREDENTIAL_DIR"
@@ -595,6 +653,7 @@ case "$pw_start" in
     *'"phase":"start"'*) ;;
     *) fail "Playwright did not report a concurrent start" ;;
 esac
+assert_concurrent_opened start "$pw_start"
 
 # ---------------------------------------------------------------------------
 # Concurrent sessions: names, cwd, command, TUI
@@ -604,6 +663,7 @@ SESSION_B="$(session_for "$DIR_B")"
 [ "$SESSION_A" != "$SESSION_B" ] || fail "both projects resolved to the same tmux session"
 assert_session "$DIR_A" "$SESSION_A"
 assert_session "$DIR_B" "$SESSION_B"
+assert_concurrent_sessions_created
 
 capture_state after_start
 assert_state_intact AFTER_START
@@ -623,6 +683,7 @@ case "$pw_reload" in
     *'"phase":"reload"'*) ;;
     *) fail "Playwright did not report a concurrent reload" ;;
 esac
+assert_concurrent_opened reload "$pw_reload"
 
 assert_session "$DIR_A" "$SESSION_A"
 assert_session "$DIR_B" "$SESSION_B"
@@ -637,7 +698,7 @@ printf '[concurrent-session] shared credential state intact after concurrent rel
 # ---------------------------------------------------------------------------
 LIVE_SETTINGS_SHA_AFTER="$(sha256sum "$LIVE_CLAUDE_DIR/settings.json" | cut -d' ' -f1)"
 [ "$LIVE_SETTINGS_SHA_AFTER" = "$LIVE_SETTINGS_SHA_BEFORE" ] \
-    || fail "the live credential settings.json changed during the test"
+    || fail "the live credential settings.json changed externally during the test (another live session wrote the store); this test only writes its private copy and did not corrupt it"
 printf '[concurrent-session] live credential source unchanged (settings sha=%s)\n' \
     "${LIVE_SETTINGS_SHA_AFTER:0:12}"
 
