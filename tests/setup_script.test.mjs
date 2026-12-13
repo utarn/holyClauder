@@ -1675,7 +1675,7 @@ test('setup.sh updates a non-latest HOLYCLAUDER_IMAGE in an existing .env', (t) 
   assert.equal(envValue(envText, 'TTYD_PASSWORD'), 'keep-me');
 });
 
-test('setup.sh leaves an existing latest HOLYCLAUDER_IMAGE untouched', (t) => {
+test('setup.sh leaves an existing current-version HOLYCLAUDER_IMAGE untouched', (t) => {
   const dir = fixtureRepo(t);
   const original = [
     'TTYD_PASSWORD=keep-me',
@@ -1744,7 +1744,7 @@ test('setup.ps1 updates a non-latest HOLYCLAUDER_IMAGE in an existing .env when 
   assert.equal(envValue(envText, 'TTYD_PASSWORD'), 'keep-me');
 });
 
-test('setup.ps1 leaves an existing latest HOLYCLAUDER_IMAGE untouched when pwsh is available', (t) => {
+test('setup.ps1 leaves an existing current-version HOLYCLAUDER_IMAGE untouched when pwsh is available', (t) => {
   if (!hasPwsh()) {
     t.skip('pwsh not installed');
     return;

@@ -11,6 +11,7 @@
 //   README.md                                        application version (X.Y.Z)
 //   README.md                                        default image tag .../holyclauder:X.Y.Z
 //   docs/configuration.md                            default image tag .../holyclauder:X.Y.Z
+//   docs/first-publish.md                            current contract + republish example (X.Y.Z)
 //   CONTEXT.md                                       (currently `X.Y.Z`)
 //   .env.example                                     HOLYCLAUDER_IMAGE=.../holyclauder:X.Y.Z
 //   scripts/setup.sh                                 image="$IMAGE_REPO:X.Y.Z"
@@ -157,6 +158,48 @@ export function planBump({ root, targetInput }) {
         "'currently `X.Y.Z`' mention",
     );
 
+    // Only the live "Current contract" section and the republish example move
+    // with VERSION. The published-artifact and historical-baseline records
+    // below them are immutable release evidence and must not be rewritten.
+    const firstPublishPath = join(root, 'docs', 'first-publish.md');
+    const firstPublish = readFileSync(firstPublishPath, 'utf8');
+    const firstPublishAfter = [
+        [
+            /^## Current contract \(`VERSION` `\d+\.\d+\.\d+`\)$/gm,
+            `## Current contract (\`VERSION\` \`${targetVersion}\`)`,
+            "'## Current contract (`VERSION` `X.Y.Z`)' heading",
+        ],
+        [
+            /^\| Application version \| `\d+\.\d+\.\d+` \(from \[VERSION\]\(\.\.\/VERSION\)\) \|$/gm,
+            `| Application version | \`${targetVersion}\` (from [VERSION](../VERSION)) |`,
+            "'Application version' table row",
+        ],
+        [
+            /^\| Default image \| `registry2\.zarimpun\.com\/ddmt\/holyclauder:\d+\.\d+\.\d+` \|$/gm,
+            `| Default image | \`${imageTag}\` |`,
+            "'Default image' table row",
+        ],
+        [
+            /^\| Published tags \| `\d+\.\d+\.\d+`, `v\d+\.\d+\.\d+`, `latest`, `sha-<12-char commit>` \|$/gm,
+            `| Published tags | \`${targetVersion}\`, \`v${targetVersion}\`, \`latest\`, \`sha-<12-char commit>\` |`,
+            "'Published tags' table row",
+        ],
+        [
+            /^[ \t]+registry2\.zarimpun\.com\/ddmt\/holyclauder:\d+\.\d+\.\d+$/gm,
+            `     ${imageTag}`,
+            'republish example image tag',
+        ],
+        [
+            /^Expected results for a `\d+\.\d+\.\d+` artifact:$/gm,
+            `Expected results for a \`${targetVersion}\` artifact:`,
+            "'Expected results for an artifact' line",
+        ],
+    ].reduce(
+        (text, [pattern, replacement, description]) =>
+            replaceExactly(text, pattern, replacement, 'docs/first-publish.md', description),
+        firstPublish,
+    );
+
     const envExamplePath = join(root, '.env.example');
     const envExample = readFileSync(envExamplePath, 'utf8');
     const envExampleAfter = replaceExactly(
@@ -214,6 +257,12 @@ export function planBump({ root, targetInput }) {
                 absolutePath: configPath,
                 before: config,
                 after: configAfter,
+            },
+            {
+                file: 'docs/first-publish.md',
+                absolutePath: firstPublishPath,
+                before: firstPublish,
+                after: firstPublishAfter,
             },
             {
                 file: 'CONTEXT.md',

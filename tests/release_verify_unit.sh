@@ -136,6 +136,20 @@ assert_no_docker() {
     fi
 }
 
+# Print the body of a top-level shell function so tests can distinguish a
+# definition from an actual call site. Stop at the next top-level function
+# definition rather than the first line starting with `}`, because heredoc
+# payloads inside a body may legitimately contain a column-0 `}`.
+function_body() {
+    local name="$1"
+    awk -v fn="$name" '
+        $0 ~ "^" fn "\\(\\) \\{" { inside = 1 }
+        inside && $0 ~ "^[A-Za-z_][A-Za-z0-9_]*\\(\\) \\{" \
+            && $0 !~ "^" fn "\\(\\) \\{" { exit }
+        inside { print }
+    ' "$GATE"
+}
+
 # ------------------------------------------------------------------------------
 # 1. Defaults and environment/argument resolution.
 # ------------------------------------------------------------------------------
@@ -395,6 +409,79 @@ if grep -Fq "check_browser_image_contract" "$GATE" \
 else
     OUTPUT="release-verify.sh is missing the browser image/s6 contract"
     fail "release gate asserts browser binaries, noVNC, and the s6 service"
+fi
+
+# ------------------------------------------------------------------------------
+# 8. Every hardened check is actually wired into a gate entrypoint. Defined but
+#    never called checks would pass this file without protecting a release.
+# ------------------------------------------------------------------------------
+image_checks_body="$(function_body run_image_checks)"
+extra_checks_body="$(function_body run_extra_checks)"
+main_body="$(function_body main)"
+secrets_body="$(function_body check_secrets)"
+residue_body="$(function_body check_residue)"
+image_contract_body="$(function_body check_browser_image_contract)"
+uncalled=()
+grep -Fq "run_image_checks" <<<"$main_body" \
+    || uncalled+=("run_image_checks (main)")
+grep -Fq "run_extra_checks" <<<"$main_body" \
+    || uncalled+=("run_extra_checks (main)")
+grep -Fq "check_secrets" <<<"$image_checks_body" \
+    || uncalled+=("check_secrets (run_image_checks)")
+grep -Fq "check_browser_image_contract" <<<"$image_checks_body" \
+    || uncalled+=("check_browser_image_contract (run_image_checks)")
+grep -Fq "check_internal_ports" <<<"$extra_checks_body" \
+    || uncalled+=("check_internal_ports (run_extra_checks)")
+grep -Fq "check_browser_surface" <<<"$extra_checks_body" \
+    || uncalled+=("check_browser_surface (run_extra_checks)")
+if [ "${#uncalled[@]}" -eq 0 ]; then
+    pass "gate entrypoints invoke every hardened check"
+else
+    OUTPUT="uncalled gate checks: ${uncalled[*]}"
+    fail "gate entrypoints invoke every hardened check"
+fi
+
+if grep -Fq "[release-verify] PASS: all suites and extra checks passed" "$GATE"; then
+    pass "gate prints the final PASS summary"
+else
+    OUTPUT="release-verify.sh has no final PASS summary line"
+    fail "gate prints the final PASS summary"
+fi
+
+# ------------------------------------------------------------------------------
+# 9. Regression guards for the audit fixes: 5900/6080 loopback, the OCI version
+#    label, and a privileged /root probe that is not vacuous under `-u dev`.
+# ------------------------------------------------------------------------------
+if grep -Fq "for loopback_port in 5900 6080; do" "$GATE" \
+    && grep -Fq "browser.loopback" "$GATE" \
+    && grep -Fq '127\\.0\\.0\\.1:${loopback_port}' "$GATE" \
+    && grep -Fq '\\[::\\]):${loopback_port}' "$GATE"; then
+    pass "release gate asserts 5900/6080 loopback-only"
+else
+    OUTPUT="release-verify.sh is missing the 5900/6080 loopback assertion"
+    fail "release gate asserts 5900/6080 loopback-only"
+fi
+
+if grep -Fq "org.opencontainers.image.version" "$GATE" \
+    && grep -Fq "browser.image.version" "$GATE" \
+    && grep -Fq 'tr -d' "$GATE"; then
+    pass "release gate asserts the OCI version label against VERSION"
+else
+    OUTPUT="release-verify.sh does not assert org.opencontainers.image.version"
+    fail "release gate asserts the OCI version label against VERSION"
+fi
+
+if grep -Fq "image_exec_root" <<<"$secrets_body" \
+    && grep -Fq "image_exec_root" <<<"$residue_body" \
+    && grep -Fq "image_exec_root" <<<"$image_contract_body" \
+    && grep -Fq -- "-u 0 -e HOME=/root" "$GATE" \
+    && grep -Fq "/root/.config" <<<"$secrets_body" \
+    && grep -Fq "/root/.gemini" <<<"$residue_body" \
+    && grep -Fq "/root/.config" <<<"$image_contract_body"; then
+    pass "release gate inspects /root as root instead of vacuously as dev"
+else
+    OUTPUT="release-verify.sh still checks /root with the unreadable dev user"
+    fail "release gate inspects /root as root instead of vacuously as dev"
 fi
 
 # ------------------------------------------------------------------------------
