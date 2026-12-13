@@ -337,10 +337,13 @@ behind the same HTTP Basic authentication (`TTYD_PASSWORD`, empty username):
 The Claude ttyd enables ttyd-mobile URL arguments (`-a`), so `/claude/?arg=<dir>`
 passes `<dir>` to `/usr/local/bin/holyclauder-claude`, the launcher that replaces
 the previous inline `tmux new` command. The launcher reads only the first
-argument, requires it to be absolute and existing, resolves it with `realpath`,
-and requires the result to be `/workspace` or a descendant. Traversal, symlink
-escapes, nonexistent paths, and non-absolute values are rejected with a notice
-and fall back to `/workspace`. Session names are deterministic: `claude` for
+argument, requires it to be absolute, existing, and a directory, resolves it with
+`realpath`, and requires the result to be `/workspace` or a descendant.
+Traversal, symlink escapes, nonexistent paths, regular files, and non-absolute
+values are rejected with a notice and fall back to `/workspace`. The `arg=` value
+is not percent-decoded, so a path containing spaces (percent-encoded as `%20`)
+arrives literally, fails the directory check, and falls back safely; use project
+directory names without spaces. Session names are deterministic: `claude` for
 `/workspace`, otherwise `claude-<hash>` (the first 12 hex digits of the resolved
 directory's SHA-256). `/claude` without arguments is unchanged. The shell ttyd
 does not enable URL arguments, and authentication, loopback binding,

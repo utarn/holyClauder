@@ -56,10 +56,12 @@ function makeSandbox() {
   const workspace = join(dir, 'workspace');
   const project = join(workspace, 'proj');
   const outside = join(dir, 'outside');
+  const regularFile = join(workspace, 'notes.txt');
   const log = join(dir, 'tmux.log');
   mkdirSync(binDir);
   mkdirSync(project, { recursive: true });
   mkdirSync(outside);
+  writeFileSync(regularFile, 'not a directory\n', 'utf8');
 
   // A stub tmux records its argv (one `<arg>` per line) and never starts
   // Claude. The launcher execs tmux, so this proves the exact command line
@@ -76,6 +78,7 @@ printf '<%s>\\n' "$@" > "\${HC_TMUX_LOG:?}"
     workspace,
     project,
     outside,
+    regularFile,
     log,
     cleanup() {
       rmSync(dir, { recursive: true, force: true });
@@ -250,6 +253,22 @@ test('nonexistent, traversal, symlink-escape, and relative paths fall back safel
       assertArgv(sandbox, expectedArgv(root), `${label} must fall back to the root`);
       assert.match(res.stderr, /falling back to/, `${label} must emit a notice`);
     }
+  } finally {
+    sandbox.cleanup();
+  }
+});
+
+test('a regular file path falls back to the workspace root', () => {
+  const sandbox = makeSandbox();
+  try {
+    const root = realpathSync(sandbox.workspace);
+    const res = runLauncher(sandbox, [sandbox.regularFile], {
+      workspaceRoot: sandbox.workspace,
+    });
+    assert.equal(res.status, 0, res.stderr);
+    assertArgv(sandbox, expectedArgv(root), 'a regular file must fall back to the root');
+    assert.match(res.stderr, /not a directory/);
+    assert.match(res.stderr, /falling back to/);
   } finally {
     sandbox.cleanup();
   }

@@ -41,12 +41,15 @@ export DISABLE_UPDATES=1
 export FORCE_HYPERLINK=1
 cd /workspace || exit 1
 
-# A single tmux session per project avoids the upstream concurrent-token race:
-# only one claude process owns ~/.claude/claude-cli/claude-oauth-token.
-# Always start claude with --dangerously-skip-permissions so tool permission
-# requests are auto-approved inside this container (the /claude session is the
-# user's sandboxed coding environment). The launcher chooses the session name
-# and working directory; it ignores any URL argument beyond the first.
+# Per-project sessions (one per valid ?arg= directory) share the single Claude
+# config/token under ~/.claude, so concurrent claude processes can race while
+# updating that shared state. The launcher keeps each project on its own
+# deterministic tmux session; the cross-session auth race is verified separately
+# (#33). Always start claude with --dangerously-skip-permissions so tool
+# permission requests are auto-approved inside this container (the /claude
+# session is the user's sandboxed coding environment). The launcher chooses the
+# session name and working directory; it ignores any URL argument beyond the
+# first.
 exec /command/s6-setuidgid dev /usr/local/bin/ttyd \
   -p 7683 \
   -i 127.0.0.1 \

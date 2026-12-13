@@ -234,14 +234,18 @@ the `holyclauder-claude` launcher with ttyd URL arguments enabled, so the
 browser passes the directory to the launcher as its first argument.
 
 The launcher accepts only the first argument, requires an absolute path that
-exists, resolves it with `realpath`, and requires the result to be `/workspace`
-or a descendant. Traversal (`..`), symlinks that resolve outside `/workspace`,
-nonexistent paths, and non-absolute values are rejected with a notice on stderr
-and fall back to `/workspace`, so a URL cannot escape the workspace. A project
-directory maps to a deterministic `claude-<hash>` tmux session (the first 12
-hex digits of the resolved directory's SHA-256), while `/workspace` maps to
-`claude`; reconnecting to the same URL resumes the same conversation. Sessions
-live only in the existing terminal state (no new persistent state).
+exists and is a directory, resolves it with `realpath`, and requires the result
+to be `/workspace` or a descendant. Traversal (`..`), symlinks that resolve
+outside `/workspace`, nonexistent paths, regular files, and non-absolute values
+are rejected with a notice on stderr and fall back to `/workspace`, so a URL
+cannot escape the workspace. The `arg=` value is not percent-decoded: a path
+containing spaces (percent-encoded as `%20`) arrives literally, fails the
+directory check, and falls back safely to `/workspace`, so use project
+directory names without spaces. A project directory maps to a deterministic
+`claude-<hash>` tmux session (the first 12 hex digits of the resolved
+directory's SHA-256), while `/workspace` maps to `claude`; reconnecting to the
+same URL resumes the same conversation. Sessions live only in the existing
+terminal state (no new persistent state).
 
 The **Remote browser** has its own authenticated surface on
 `http://127.0.0.1:${HOLYCLAUDER_BROWSER_PORT:-27683}/` (same Basic auth). It

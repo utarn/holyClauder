@@ -13,10 +13,11 @@
 #   /claude/?arg=/workspace/proj  -> tmux session "claude-<hash>" at
 #                                    /workspace/proj
 #
-# The argument must be absolute, exist, and resolve (via realpath, so `..` and
-# symlinks are canonicalized first) to /workspace or a descendant. Anything
-# else is ignored with a notice on stderr and the launcher falls back to the
-# workspace root, so a bad or hostile URL can never escape /workspace.
+# The argument must be absolute, exist, be a directory, and resolve (via
+# realpath, so `..` and symlinks are canonicalized first) to /workspace or a
+# descendant. Anything else is ignored with a notice on stderr and the launcher
+# falls back to the workspace root, so a bad or hostile URL can never escape
+# /workspace.
 #
 # Session names are deterministic: /workspace uses "claude"; every other
 # directory uses "claude-" plus the first 12 hex digits of the resolved
@@ -66,7 +67,11 @@ else
       if resolved="$(realpath -e -- "$arg" 2>/dev/null)"; then
         case "$resolved" in
           "$workspace_root"|"$workspace_root"/*)
-            dir="$resolved"
+            if [ -d "$resolved" ]; then
+              dir="$resolved"
+            else
+              fall_back "path '${resolved}' is not a directory"
+            fi
             ;;
           *)
             fall_back "path '${resolved}' is outside ${workspace_root}"
