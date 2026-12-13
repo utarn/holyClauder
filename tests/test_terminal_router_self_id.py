@@ -243,12 +243,18 @@ class TestAppsUsesSharedIdentity(unittest.TestCase):
         labels: dict[str, str] | None = None,
         port: int = 3000,
     ) -> dict[str, object]:
+        if labels is None:
+            labels = {
+                "com.docker.compose.project": "demo",
+                "com.docker.compose.service": "web",
+                "com.docker.compose.project.working_dir": f"/workspace/{name}",
+            }
         return {
             "Id": container_id,
             "Names": [f"/{name}"],
             "Image": "demo:latest",
             "State": "running",
-            "Labels": labels or {},
+            "Labels": labels,
             "Ports": [
                 {
                     "IP": "127.0.0.1",
@@ -315,6 +321,7 @@ class TestAppsUsesSharedIdentity(unittest.TestCase):
                                 "Labels": {
                                     "com.docker.compose.project": "demo",
                                     "com.docker.compose.service": "frontend",
+                                    "com.docker.compose.project.working_dir": "/workspace/demo",
                                 },
                                 "Ports": [
                                     {

@@ -214,6 +214,14 @@ services:
       # name (then hostname, then the default) when ID detection is unavailable.
       - HOLYCLAUDER_CONTAINER_NAME=${HOLYCLAUDER_CONTAINER_NAME:-holyclauder}
 
+      # Absolute host path of the directory mounted at /workspace. Empty
+      # auto-detects it from this container's Docker inspect (the Mount whose
+      # Destination is /workspace). Running Apps uses it to map sibling Compose
+      # projects into the container workspace; projects whose recorded host
+      # directory does not map under /workspace are hidden. This is the host
+      # source, not the in-container workspace path (always /workspace).
+      - HOLYCLAUDER_WORKSPACE_HOST_PATH=${HOLYCLAUDER_WORKSPACE_HOST_PATH:-}
+
       # Node.js runtime options (optional), e.g. --max-old-space-size=4096.
       - NODE_OPTIONS=${NODE_OPTIONS:-}
 

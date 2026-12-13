@@ -96,6 +96,7 @@ def _make_sibling_app(
     container_id: str,
     networks: dict[str, str] | None = None,
     service: str = "web",
+    agent_cwd: str | None = "/workspace/sibling",
 ) -> DetectedApp:
     return DetectedApp(
         port=public_port,
@@ -114,6 +115,7 @@ def _make_sibling_app(
         public_port=public_port,
         host_ip="127.0.0.1",
         networks=dict(networks or {}),
+        agent_cwd=agent_cwd,
     )
 
 
@@ -659,6 +661,60 @@ class TestPreviewRouterIntegration(unittest.IsolatedAsyncioTestCase):
 
     async def _empty_siblings(self) -> tuple[list[DetectedApp], str]:
         return [], "unmounted"
+
+    async def test_hidden_sibling_is_not_listed_or_previewable(self) -> None:
+        router_mod = _load_router_module()
+
+        async def fake_siblings() -> tuple[list[DetectedApp], str]:
+            return (
+                [
+                    _make_sibling_app(
+                        public_port=9101,
+                        private_port=3000,
+                        container_id="a" * 12,
+                        agent_cwd="/workspace/shop",
+                    ),
+                    _make_sibling_app(
+                        public_port=9102,
+                        private_port=3000,
+                        container_id="b" * 12,
+                        agent_cwd=None,
+                    ),
+                ],
+                "ok",
+            )
+
+        apps_service = AppsService(
+            container_detector=lambda: [_make_container_app(5173)],
+            sibling_detector=fake_siblings,
+        )
+        config = RouterConfig(password=b"workspace-pw")
+        router_app = router_mod.create_app(config=config, apps_service=apps_service)
+        runner, router_port = await self._start_server(router_app)
+        try:
+            auth = {"Authorization": _basic_header("workspace-pw")}
+            async with ClientSession() as client:
+                async with client.get(
+                    f"http://127.0.0.1:{router_port}/api/apps", headers=auth
+                ) as resp:
+                    self.assertEqual(resp.status, 200)
+                    payload = await resp.json()
+                self.assertEqual(
+                    [app["port"] for app in payload["apps"]], [5173, 9101]
+                )
+                for app in payload["apps"]:
+                    self.assertNotIn("agent_cwd", app)
+
+                # A sibling without a workspace-mapped agent_cwd is hidden, so
+                # its port is not previewable.
+                async with client.get(
+                    f"http://127.0.0.1:{router_port}/preview/9102/",
+                    headers=auth,
+                    allow_redirects=False,
+                ) as resp:
+                    self.assertEqual(resp.status, 404)
+        finally:
+            await runner.cleanup()
 
     async def test_streaming_sse_headers_auth_strip_cookies_and_ipv6_loopback(
         self,
