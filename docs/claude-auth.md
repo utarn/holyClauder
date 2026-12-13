@@ -18,7 +18,7 @@ second agent. The token is per user and never baked into the image.
 | --- | --- | --- |
 | `/` | Terminal router -> **Dashboard** | Authenticated landing page (setup checklist, Running Apps, Projects, navigation). Unauthenticated requests get HTTP 401. |
 | `/claude` | `ttyd-mobile` -> `holyclauder-claude` -> `tmux new -A -s <session> claude` | Directly bookmarkable Claude Code TUI in a persistent tmux session. With no argument it attaches the single `claude` session at `/workspace`; `?arg=/workspace/<dir>` starts or resumes a deterministic per-project `claude-<hash>` session in that directory. |
-| `/studio` | Terminal router -> **Studio** | Split-screen pairing `/claude` beside a live **Preview route** viewport. |
+| `/studio` | Terminal router -> **Studio** | Split-screen pairing `/claude` beside a live **Preview route** viewport; opening `?port=<workspace app>` starts the Agent pane in that app's Compose directory. |
 | `/files` | Terminal router -> **Files route** | Workspace-contained file browser, plain-text/`.env` editor, and Smart ZIP export. |
 | `/shell` | `ttyd-mobile` -> `bash -l` in `/workspace` | Directly bookmarkable general-purpose login shell. |
 | `/preview/<port>/` | Terminal router -> **Preview route** | Streaming HTTP/WebSocket proxy for detected in-container and sibling web apps. |
@@ -38,6 +38,17 @@ session (the first 12 hex digits of the resolved directory's SHA-256) whose
 working directory is that project. `tmux new -A` attaches to an existing
 session, so closing the browser tab and reconnecting to the same URL resumes the
 same conversation.
+
+Studio uses the same sessions without a manual `arg`. Opening
+`/studio?port=<port>` resolves the port through the filtered Running Apps
+inventory and fixes the Agent iframe to that app's Compose directory for the
+page load, so the initially loaded `/claude` URL is what starts the per-project
+session. The directory is embedded raw because the shipped ttyd does not decode
+URL arguments (percent-encoding would fail the launcher's `realpath` check).
+Absent, malformed, reserved, unknown, and filtered ports, failed lookups, and
+directories with query-breaking or browser-encoded characters (spaces, `%`,
+`&`, `#`, `?`, quotes, non-ASCII) keep the default `claude` session at
+`/workspace`. Changing the preview selector does not re-point the Agent frame.
 
 Multiple per-project sessions can coexist, and they all share the single
 bind-mounted Claude config/token in `~/.claude` (`CLAUDE_CONFIG_DIR`). That

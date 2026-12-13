@@ -30,6 +30,9 @@ function getStudioHtml(options = {}) {
   if (options.browserUrl) {
     kwargs.push(`browser_url=${JSON.stringify(options.browserUrl)}`);
   }
+  if (options.agentCwd !== undefined) {
+    kwargs.push(`agent_cwd=${JSON.stringify(options.agentCwd)}`);
+  }
   const code = [
     'import json, sys',
     'sys.path.insert(0, "scripts")',
@@ -485,6 +488,39 @@ test('supports ?port= deep-link (known and starting), ignores invalid ports, and
   await flushMicrotasks();
   assert.equal(reserved.doc.getElementById('hc-studio-empty').hidden, false);
   assert.equal(reserved.doc.getElementById('hc-studio-preview-frame').getAttribute('src'), null);
+});
+
+test('the Studio agent iframe directory is fixed for the page load', async () => {
+  const env = mountStudio({
+    search: '?port=9000',
+    agentCwd: '/workspace/web-app',
+  });
+  const frame = env.doc.getElementById('hc-studio-claude-frame');
+  assert.equal(frame.getAttribute('src'), '/claude/?arg=/workspace/web-app');
+  assert.deepEqual(frame.srcHistory, ['/claude/?arg=/workspace/web-app']);
+  await flushMicrotasks();
+
+  // Switching the preview app re-points only the Preview frame and URL; the
+  // Agent frame stays in the directory resolved when the page was rendered.
+  const select = env.doc.getElementById('hc-studio-app-select');
+  select.value = '5173';
+  select.dispatch('change');
+  await flushMicrotasks();
+
+  assert.equal(
+    env.doc.getElementById('hc-studio-preview-frame').getAttribute('src'),
+    '/preview/5173/',
+  );
+  assert.equal(env.win.location.search, '?port=5173');
+  assert.equal(frame.getAttribute('src'), '/claude/?arg=/workspace/web-app');
+  assert.deepEqual(frame.srcHistory, ['/claude/?arg=/workspace/web-app']);
+});
+
+test('the Studio agent iframe keeps /claude/ without a selected app directory', () => {
+  const env = mountStudio({ search: '?port=9000' });
+  const frame = env.doc.getElementById('hc-studio-claude-frame');
+  assert.equal(frame.getAttribute('src'), '/claude/');
+  assert.deepEqual(frame.srcHistory, ['/claude/']);
 });
 
 test('normalizes path bar, blocks escapes, and reloads preview safely', async () => {

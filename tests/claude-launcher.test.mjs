@@ -288,6 +288,55 @@ test('a symlinked project that stays inside the workspace is allowed', () => {
   }
 });
 
+test('the Studio-generated raw ?arg= URL resolves to the selected project', () => {
+  const sandbox = makeSandbox();
+  try {
+    const code = [
+      'import json, sys',
+      'sys.path.insert(0, "scripts")',
+      'from holyclauder_router.studio import render_studio_html',
+      `json.dump({"html": render_studio_html(agent_cwd=${JSON.stringify(sandbox.project)})}, sys.stdout)`,
+    ].join('\n');
+    const rendered = spawnSync('python3', ['-I', '-c', code], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+    });
+    assert.equal(rendered.status, 0, rendered.stderr);
+    const html = JSON.parse(rendered.stdout).html;
+    const match = html.match(
+      /id="hc-studio-claude-frame"[^>]*\bsrc="([^"]+)"/,
+    );
+    assert.ok(match, 'agent iframe must render an explicit src');
+    const src = match[1];
+    // Raw, not percent-encoded: ttyd-mobile 1.7.9 does not decode URL args.
+    assert.equal(src, `/claude/?arg=${sandbox.project}`);
+    assert.ok(!src.includes('%2F'));
+
+    // Feed the launcher exactly what ttyd passes: strdup of the raw arg value.
+    const arg = src.slice(src.indexOf('?arg=') + 5);
+    const res = runLauncher(sandbox, [arg], {
+      workspaceRoot: sandbox.workspace,
+    });
+    assert.equal(res.status, 0, res.stderr);
+    assertArgv(sandbox, expectedArgv(realpathSync(sandbox.project)), res.stderr);
+
+    // ...whereas percent-encoding the same path would fail the launcher's
+    // realpath check and fall back to the workspace root.
+    const encoded = encodeURIComponent(sandbox.project);
+    const encodedRes = runLauncher(sandbox, [encoded], {
+      workspaceRoot: sandbox.workspace,
+    });
+    assert.equal(encodedRes.status, 0, encodedRes.stderr);
+    assertArgv(
+      sandbox,
+      expectedArgv(realpathSync(sandbox.workspace)),
+      encodedRes.stderr,
+    );
+  } finally {
+    sandbox.cleanup();
+  }
+});
+
 test('the launcher is executable', () => {
   const { mode } = statSync(launcherPath);
   assert.ok((mode & 0o111) !== 0, `launcher must be executable (mode ${(mode & 0o777).toString(8)})`);

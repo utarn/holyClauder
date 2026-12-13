@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from html import escape
 import json
+import re
 
 from .chrome import (
     mission_control_css,
@@ -22,6 +23,16 @@ STUDIO_MAX_SPLIT_RATIO = 0.8
 STUDIO_MOBILE_BREAKPOINT_PX = 900
 STUDIO_MOBILE_FRAME_WIDTH_PX = 390
 STUDIO_MOBILE_FRAME_HEIGHT_PX = 844
+# The workspace root maps to the historical single ``claude`` session.
+STUDIO_DEFAULT_AGENT_DIR = "/workspace"
+# ttyd-mobile 1.7.9 passes the raw ``arg=`` value to the launcher without
+# percent-decoding (``protocol.c`` uses ``strdup(&buf[4])``), so the agent
+# directory is embedded verbatim. Only segments that survive the query
+# unchanged and never terminate it are safe; anything else (spaces, ``%``,
+# ``&``, ``#``, ``?``, quotes, non-ASCII, control characters) makes the
+# renderer keep the default ``/claude/`` instead of producing a URL the
+# launcher would reject.
+_SAFE_AGENT_SEGMENT = re.compile(r"^[A-Za-z0-9._~@+-]+$")
 
 
 def _studio_css() -> str:
@@ -866,19 +877,51 @@ def _studio_script(
     )
 
 
+def agent_iframe_src(agent_cwd: str | None) -> str:
+    """Return the ``/claude`` iframe URL for a selected app's agent directory.
+
+    ``None`` and the workspace root keep the default ``/claude/`` (the
+    ``claude`` tmux session at ``/workspace``). Any other absolute directory
+    becomes ``/claude/?arg=<container path>`` with the path embedded raw
+    because the shipped ttyd does not URL-decode URL arguments. A path whose
+    segments contain characters that would break the query or be altered by
+    the browser (``&``, ``#``, ``?``, spaces, ``%``, quotes, non-ASCII, ...)
+    safely falls back to ``/claude/``; the launcher also validates containment
+    and existence at runtime.
+    """
+    if not isinstance(agent_cwd, str) or not agent_cwd:
+        return "/claude/"
+    path = agent_cwd.rstrip("/") or "/"
+    if path == STUDIO_DEFAULT_AGENT_DIR:
+        return "/claude/"
+    if not path.startswith("/"):
+        return "/claude/"
+    segments = path[1:].split("/")
+    if any(
+        segment in ("", ".", "..") or not _SAFE_AGENT_SEGMENT.match(segment)
+        for segment in segments
+    ):
+        return "/claude/"
+    return "/claude/?arg=" + path
+
+
 def render_studio_html(
     lang: str = DEFAULT_LANG,
     *,
     reserved_ports: frozenset[int] | None = None,
     browser_url: str | None = None,
     browser_enabled: bool = True,
+    agent_cwd: str | None = None,
 ) -> str:
     """Render the authenticated /studio split-screen Agent and Preview page.
 
     ``reserved_ports`` carries the configured browser-stack and listener ports
     so the app selector refuses them even when ``HOLYCLAUDER_BROWSER_*`` ports
     are overridden. ``browser_url`` is derived by the router from the current
-    request host plus the published browser port.
+    request host plus the published browser port. ``agent_cwd`` is the
+    detected app's container project directory; the agent iframe is fixed to
+    it for this page load and is never re-pointed when the preview selector
+    changes.
     """
     t = lambda key: escape(translate(key, lang))
     ta = lambda key: escape(translate(key, lang), quote=True)
@@ -918,6 +961,7 @@ def render_studio_html(
         browser_enabled=browser_enabled,
         browser_url=effective_browser_url,
     )
+    agent_src = escape(agent_iframe_src(agent_cwd), quote=True)
     dims_label = f"{STUDIO_MOBILE_FRAME_WIDTH_PX}×{STUDIO_MOBILE_FRAME_HEIGHT_PX}"
     dims_spaced = f"{STUDIO_MOBILE_FRAME_WIDTH_PX} × {STUDIO_MOBILE_FRAME_HEIGHT_PX}"
 
@@ -951,7 +995,8 @@ def render_studio_html(
         '  <div class="hc-studio-workspace" id="hc-studio-workspace">\n'
         '    <section class="hc-studio-pane hc-studio-agent-pane" id="hc-studio-agent-pane" '
         f'aria-label="{ta("studio.agentPaneAria")}" data-i18n-aria-label="studio.agentPaneAria">\n'
-        '      <iframe id="hc-studio-claude-frame" class="hc-studio-iframe" src="/claude/" '
+        '      <iframe id="hc-studio-claude-frame" class="hc-studio-iframe" '
+        f'src="{agent_src}" '
         f'title="{ta("studio.agentFrameTitle")}" data-i18n-title="studio.agentFrameTitle" '
         'allow="clipboard-read; clipboard-write"></iframe>\n'
         "    </section>\n"
