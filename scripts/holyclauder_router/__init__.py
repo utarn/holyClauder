@@ -276,6 +276,12 @@ from .security import (
     validate_request_csrf,
     verify_basic_auth,
 )
+from .self_id import (
+    DEFAULT_CONTAINER_NAME,
+    SelfContainer,
+    detect_self_container_id,
+    resolve_self_container,
+)
 from .uploads import (
     CLAUDE_MEDIA_EXTENSIONS,
     CLAUDE_MEDIA_MIME_TYPES,
@@ -310,6 +316,7 @@ __all__ = [
     "CsrfError",
     "DASHBOARD_MARKER",
     "DEFAULT_CLAUDE_BACKEND",
+    "DEFAULT_CONTAINER_NAME",
     "DEFAULT_BRANCH",
     "DEFAULT_DOCKER_SOCKET",
     "DEFAULT_FILE_MODE",
@@ -381,6 +388,7 @@ __all__ = [
     "RouterConfig",
     "SAFE_HTTP_METHODS",
     "SELF_NETWORKS_CACHE_TTL_SECONDS",
+    "SelfContainer",
     "STATUS_CACHE_TTL_SECONDS",
     "STREAM_REQUEST_CHUNK_SIZE",
     "STUDIO_DEFAULT_SPLIT_RATIO",
@@ -430,6 +438,7 @@ __all__ = [
     "default_probes",
     "delete_entry",
     "detect_in_container_apps",
+    "detect_self_container_id",
     "detect_sibling_apps",
     "downgrade_referrer_policy",
     "enforce_secret_guardrail",
@@ -502,6 +511,7 @@ __all__ = [
     "resolve_fallback_preview_port",
     "resolve_project_dir",
     "resolve_proxy_route",
+    "resolve_self_container",
     "resolve_workspace_path",
     "rewrite_preview_location",
     "sanitize_filename",

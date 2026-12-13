@@ -312,6 +312,7 @@ required_env = {
     "TZ": "UTC",
     "PUID": "1000",
     "PGID": "1000",
+    "HOLYCLAUDER_CONTAINER_NAME": "holyclauder",
     "NODE_OPTIONS": "",
     "DISABLE_AUTOUPDATER": "1",
     "CLAUDE_CONFIG_DIR": "/home/dev/.claude",
@@ -560,6 +561,7 @@ check_annotations() {
         'HOLYCLAUDER_BROWSER_DOWNLOAD_DIR'
         'HOLYCLAUDER_BROWSER_RESOLUTION'
         'HOLYCLAUDER_WEB_PORT'
+        'HOLYCLAUDER_CONTAINER_NAME'
         'HOLYCLAUDER_PUBLISHED_PORTS'
         'HOLYCLAUDER_UPLOAD_TTL_DAYS'
         'HOLYCLAUDER_WORKSPACE'

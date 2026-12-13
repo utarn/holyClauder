@@ -22,7 +22,6 @@ import ipaddress
 import os
 from pathlib import Path
 import re
-import socket
 import stat
 import struct
 import time
@@ -34,6 +33,7 @@ except ImportError:  # pragma: no cover - aiohttp is pinned in runtime image
     aiohttp = None  # type: ignore[assignment]
 
 from .config import DEFAULT_LISTEN_PORT, DEFAULT_WORKSPACE_ROOT
+from .self_id import resolve_self_container
 from .status import DEFAULT_DOCKER_SOCKET
 
 APPS_CACHE_TTL_SECONDS = 2.0
@@ -720,6 +720,7 @@ def _image_repo_basename(image: str) -> str:
 def _is_excluded_sibling_container(
     container: Mapping[str, Any],
     *,
+    self_container_id: str | None = None,
     self_hostname: str | None = None,
     self_container_name: str | None = None,
 ) -> bool:
@@ -729,6 +730,10 @@ def _is_excluded_sibling_container(
         return True
 
     cid = str(container.get("Id") or "").strip().lower()
+    if self_container_id:
+        self_id = self_container_id.strip().lower()
+        if self_id and cid == self_id:
+            return True
     if self_hostname:
         host_lower = self_hostname.strip().lower()
         if host_lower and len(host_lower) >= 12 and cid.startswith(host_lower):
@@ -850,6 +855,7 @@ def _docker_browser_target(
 def parse_docker_containers_json(
     containers: Any,
     *,
+    self_container_id: str | None = None,
     self_hostname: str | None = None,
     self_container_name: str | None = None,
     excluded_ports: frozenset[int] = EXCLUDED_SIBLING_PORTS,
@@ -866,6 +872,7 @@ def parse_docker_containers_json(
             continue
         if _is_excluded_sibling_container(
             container,
+            self_container_id=self_container_id,
             self_hostname=self_hostname,
             self_container_name=self_container_name,
         ):
@@ -1046,14 +1053,11 @@ async def detect_sibling_apps(
     if aiohttp is None:
         return [], "unreachable"
 
+    identity = resolve_self_container(env=source_env)
     effective_hostname = (
-        self_hostname
-        if self_hostname is not None
-        else (source_env.get("HOSTNAME") or socket.gethostname())
+        self_hostname if self_hostname is not None else identity.hostname
     )
-    self_container_name = (
-        source_env.get("HOLYCLAUDER_CONTAINER_NAME") or "holyclauder"
-    ).strip()
+    self_container_name = identity.container_name
 
     connector = aiohttp.UnixConnector(path=socket_path, force_close=True)
     client_timeout = aiohttp.ClientTimeout(
@@ -1086,6 +1090,7 @@ async def detect_sibling_apps(
 
     apps = parse_docker_containers_json(
         payload,
+        self_container_id=identity.container_id,
         self_hostname=effective_hostname,
         self_container_name=self_container_name,
         excluded_ports=excluded_ports,
