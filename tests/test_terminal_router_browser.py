@@ -642,6 +642,7 @@ class TestBrowserOpenEndpointIntegration(unittest.IsolatedAsyncioTestCase):
         target: DetectedApp,
         *,
         session: object | None = None,
+        apps: list[dict] | None = None,
     ):
         module = _load_terminal_router_module()
 
@@ -653,7 +654,7 @@ class TestBrowserOpenEndpointIntegration(unittest.IsolatedAsyncioTestCase):
                 return self.target if port == self.target.port else None
 
             async def get_apps(self, refresh: bool = False):
-                return {"ok": True, "apps": []}
+                return {"ok": True, "apps": list(apps or [])}
 
         app = module.create_app(config, apps_service=FakeAppsService())
         runner = web.AppRunner(app)
@@ -776,10 +777,23 @@ class TestBrowserOpenEndpointIntegration(unittest.IsolatedAsyncioTestCase):
             direct_url="http://127.0.0.1:5173",
         )
         auth = {"Authorization": _basic_header("open-pw")}
+        app_entry = {
+            "port": 5173,
+            "source": "container",
+            "label": "todo",
+            "family": "ipv4",
+            "preview_url": "/preview/5173/",
+            "studio_url": "/studio?port=5173",
+            "direct_url": "http://127.0.0.1:5173",
+            "browser_url": "http://localhost:5173/",
+            "browser_source": "container",
+        }
         for mode in ("remote", "local", "off"):
             with self.subTest(mode=mode):
                 config = RouterConfig(password=b"open-pw", browser_mode=mode)
-                runner, port = await self._start_router(config, target)
+                runner, port = await self._start_router(
+                    config, target, apps=[app_entry]
+                )
                 try:
                     async with ClientSession() as client:
                         async with client.get(
@@ -789,7 +803,9 @@ class TestBrowserOpenEndpointIntegration(unittest.IsolatedAsyncioTestCase):
                             self.assertEqual(response.status, 200)
                             payload = await response.json()
                             self.assertEqual(payload["browser_mode"], mode)
-                            self.assertEqual(payload["apps"], [])
+                            # Adding browser_mode at the top level must not
+                            # change the per-app fields the dashboard reads.
+                            self.assertEqual(payload["apps"], [app_entry])
                             self.assertTrue(payload["ok"])
                 finally:
                     await runner.cleanup()
@@ -808,13 +824,32 @@ class TestBrowserOpenEndpointIntegration(unittest.IsolatedAsyncioTestCase):
             browser_source="container",
         )
 
+        class _FakeCDPResponse:
+            status = 500
+
+            async def read(self) -> bytes:
+                return b""
+
+        class _FakeCDPRequest:
+            async def __aenter__(self) -> _FakeCDPResponse:
+                return _FakeCDPResponse()
+
+            async def __aexit__(self, *exc: object) -> bool:
+                return False
+
         class RecordingSession:
             def __init__(self) -> None:
                 self.calls: list[tuple] = []
 
-            async def put(self, *args, **kwargs):
+            def put(self, *args, **kwargs):
+                # Plain method: ``navigate_remote_browser`` does
+                # ``async with session.put(...)``, so the returned object (not
+                # this call) is what must be an async context manager. An
+                # ``async def put`` would only create a coroutine and fail in
+                # ``async with`` before recording, making the assertion below
+                # vacuous.
                 self.calls.append((args, kwargs))
-                return None
+                return _FakeCDPRequest()
 
             async def close(self) -> None:
                 pass
@@ -824,7 +859,7 @@ class TestBrowserOpenEndpointIntegration(unittest.IsolatedAsyncioTestCase):
             password=b"open-pw",
             browser_mode="local",
             browser_host_port=27683,
-            browser_cdp_port=1,  # closed port: a CDP call would fail loudly
+            browser_cdp_port=1,  # never reached: local mode must not call CDP
         )
         runner, port = await self._start_router(
             config, target, session=recorder
@@ -852,6 +887,17 @@ class TestBrowserOpenEndpointIntegration(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(recorder.calls, [])
         finally:
             await runner.cleanup()
+
+        # Positive control: the fake must record a call when navigation is
+        # actually attempted, otherwise the empty-calls assertion above would
+        # pass even if local mode regressed and hit CDP.
+        module = _load_terminal_router_module()
+        control = RecordingSession()
+        navigated = await module.navigate_remote_browser(
+            control, config, "http://127.0.0.1:5173/"
+        )
+        self.assertFalse(navigated)
+        self.assertEqual(len(control.calls), 1)
 
     async def test_local_open_validation_matches_other_modes(self) -> None:
         target = DetectedApp(
