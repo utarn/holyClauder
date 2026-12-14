@@ -11,7 +11,12 @@ from .chrome import (
     render_mission_control_bar,
     render_theme_bootstrap_script,
 )
-from .config import BROWSER_MODE_OFF, DEFAULT_BROWSER_HOST_PORT
+from .config import (
+    BROWSER_MODE_LOCAL,
+    BROWSER_MODE_OFF,
+    BROWSER_MODE_REMOTE,
+    DEFAULT_BROWSER_HOST_PORT,
+)
 from .i18n import DEFAULT_LANG, translate
 from .preview import PREVIEW_RESERVED_PORTS
 
@@ -186,7 +191,7 @@ def _studio_css() -> str:
 def _studio_script(
     reserved_ports: frozenset[int] | None = None,
     *,
-    browser_enabled: bool = True,
+    browser_mode: str = BROWSER_MODE_REMOTE,
     browser_url: str | None = None,
 ) -> str:
     effective_reserved = (
@@ -195,7 +200,7 @@ def _studio_script(
         else frozenset(reserved_ports)
     )
     reserved_literal = json.dumps(sorted(effective_reserved))
-    browser_enabled_literal = json.dumps(bool(browser_enabled))
+    browser_enabled_literal = json.dumps(browser_mode == BROWSER_MODE_REMOTE)
     # The surface URL embeds the request Host; escape `<` so a hostile Host
     # header cannot close the script element.
     browser_url_literal = json.dumps(
@@ -923,8 +928,9 @@ def render_studio_html(
     so the app selector refuses them even when ``HOLYCLAUDER_BROWSER_*`` ports
     are overridden. ``browser_url`` is derived by the router from the current
     request host plus the published browser port. ``browser_mode`` is the
-    resolved router mode; until the local-mode visual changes land, ``local``
-    still renders the remote action and only ``off`` hides it. ``agent_cwd``
+    resolved router mode: ``remote`` renders the Open remote browser action,
+    ``local`` omits it (the browser lives on the Docker host), and ``off``
+    renders the existing disabled placeholder. ``agent_cwd``
     is the detected app's container project directory; the agent iframe is
     fixed to it for this page load and is never re-pointed when the preview
     selector changes.
@@ -935,8 +941,19 @@ def render_studio_html(
     effective_browser_url = (
         browser_url or f"http://127.0.0.1:{DEFAULT_BROWSER_HOST_PORT}/"
     )
-    browser_enabled = browser_mode != BROWSER_MODE_OFF
-    if browser_enabled:
+    if browser_mode == BROWSER_MODE_LOCAL:
+        browser_action_html = ""
+    elif browser_mode == BROWSER_MODE_OFF:
+        browser_action_html = (
+            '<span id="hc-studio-open-browser" class="hc-btn is-disabled" '
+            'data-hc-browser-state="disabled" aria-disabled="true" '
+            f'title="{ta("browser.disabledTitle")}" '
+            'data-i18n-title="browser.disabledTitle">'
+            f'<span aria-hidden="true">🌐</span> '
+            f'<span data-i18n="browser.disabled">{t("browser.disabled")}</span>'
+            "</span>\n"
+        )
+    else:
         browser_action_html = (
             '<a id="hc-studio-open-browser" class="hc-btn" '
             'data-hc-action="open-browser" '
@@ -949,23 +966,13 @@ def render_studio_html(
             '<span aria-hidden="true"> ↗</span>'
             "</a>\n"
         )
-    else:
-        browser_action_html = (
-            '<span id="hc-studio-open-browser" class="hc-btn is-disabled" '
-            'data-hc-browser-state="disabled" aria-disabled="true" '
-            f'title="{ta("browser.disabledTitle")}" '
-            'data-i18n-title="browser.disabledTitle">'
-            f'<span aria-hidden="true">🌐</span> '
-            f'<span data-i18n="browser.disabled">{t("browser.disabled")}</span>'
-            "</span>\n"
-        )
 
     bar_html = render_mission_control_bar(active_tab="studio", lang=lang)
     i18n_script = render_i18n_script()
     css = mission_control_css(terminal_mode=False) + _studio_css()
     script = _studio_script(
         reserved_ports,
-        browser_enabled=browser_enabled,
+        browser_mode=browser_mode,
         browser_url=effective_browser_url,
     )
     agent_src = escape(agent_iframe_src(agent_cwd), quote=True)
@@ -1060,7 +1067,7 @@ def render_studio_html(
         f'<span data-i18n="studio.openDirect">{t("studio.openDirect")}</span>'
         '<span aria-hidden="true">↗</span>'
         "</a>\n"
-        f"          {browser_action_html}"
+        f"{'          ' + browser_action_html if browser_action_html else ''}"
         "        </div>\n"
         "      </div>\n"
         '      <div class="hc-studio-error-banner" id="hc-studio-error-banner" role="alert" hidden>'

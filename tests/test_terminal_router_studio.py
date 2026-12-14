@@ -171,12 +171,26 @@ class TestStudioRenderingAndRouting(unittest.TestCase):
         self.assertIn('data-i18n="browser.disabled"', disabled)
         self.assertNotIn('data-hc-action="open-browser"', disabled)
         self.assertNotIn(f'href="{surface}"', disabled)
+        self.assertIn("var BROWSER_ENABLED = false;", disabled)
 
-        # Local mode is plumbing-only in this ticket: it still renders the
-        # remote action until the local-mode visuals land.
+        # Local mode omits the remote-browser action entirely (the browser
+        # lives on the Docker host) while keeping the local preview affordances
+        # and the rest of the workspace.
         local = render_studio_html(browser_url=surface, browser_mode="local")
-        self.assertIn('data-hc-action="open-browser"', local)
-        self.assertIn(f'href="{surface}"', local)
+        self.assertNotIn('id="hc-studio-open-browser"', local)
+        self.assertNotIn('data-hc-action="open-browser"', local)
+        self.assertNotIn('data-hc-browser-state="disabled"', local)
+        self.assertIn('id="hc-studio-open-preview"', local)
+        self.assertIn('id="hc-studio-open-direct"', local)
+        self.assertIn("var BROWSER_ENABLED = false;", local)
+        self.assertIn('id="hc-studio-app-select"', local)
+        self.assertIn('id="hc-studio-path-input"', local)
+        self.assertIn('id="hc-studio-vp-desktop"', local)
+        self.assertIn('id="hc-studio-vp-mobile"', local)
+        self.assertIn('id="hc-studio-agent-pane"', local)
+
+        # Remote mode keeps the enabled anchor and browser plumbing.
+        self.assertIn("var BROWSER_ENABLED = true;", html)
 
     def test_studio_agent_frame_uses_raw_selected_app_directory(self) -> None:
         html = render_studio_html(agent_cwd="/workspace/vite-demo")
@@ -473,6 +487,88 @@ class TestStudioHttpIntegration(unittest.TestCase):
                         self.assertEqual(resp.status, 404)
 
                     self.assertEqual(preview_hits, [])
+            finally:
+                for runner in reversed(runners):
+                    await runner.cleanup()
+
+        asyncio.run(scenario())
+
+    def test_studio_http_output_reflects_each_browser_mode(self) -> None:
+        async def scenario() -> None:
+            auth_headers = {"Authorization": _basic_header("test-pass")}
+            runners: list[web.AppRunner] = []
+            try:
+                async with ClientSession() as client:
+                    for mode in ("remote", "off", "local"):
+                        with self.subTest(mode=mode):
+                            router_mod = _load_router_module(
+                                f"terminal_router_studio_mode_http_{mode}",
+                                "test-pass",
+                            )
+                            cfg = RouterConfig(
+                                password=b"test-pass", browser_mode=mode
+                            )
+                            runner = web.AppRunner(router_mod.create_app(cfg))
+                            await runner.setup()
+                            runners.append(runner)
+                            site = web.TCPSite(runner, "127.0.0.1", 0)
+                            await site.start()
+                            sockets = site._server.sockets  # type: ignore[union-attr]
+                            port = sockets[0].getsockname()[1]
+                            base_url = f"http://127.0.0.1:{port}"
+
+                            async with client.get(
+                                f"{base_url}/studio", headers=auth_headers
+                            ) as resp:
+                                self.assertEqual(resp.status, 200, mode)
+                                body = await resp.text()
+                            self.assertIn(STUDIO_PAGE_MARKER, body)
+
+                            if mode == "remote":
+                                self.assertIn(
+                                    'id="hc-studio-open-browser"', body
+                                )
+                                self.assertIn(
+                                    'data-hc-action="open-browser"', body
+                                )
+                                self.assertNotIn(
+                                    'data-hc-browser-state="disabled"', body
+                                )
+                                self.assertIn(
+                                    "BROWSER_ENABLED = true", body
+                                )
+                            elif mode == "off":
+                                self.assertIn(
+                                    'id="hc-studio-open-browser"', body
+                                )
+                                self.assertNotIn(
+                                    'data-hc-action="open-browser"', body
+                                )
+                                self.assertIn(
+                                    'data-hc-browser-state="disabled"', body
+                                )
+                                self.assertIn(
+                                    "BROWSER_ENABLED = false", body
+                                )
+                            else:  # local
+                                self.assertNotIn(
+                                    'id="hc-studio-open-browser"', body
+                                )
+                                self.assertNotIn(
+                                    'data-hc-action="open-browser"', body
+                                )
+                                self.assertNotIn(
+                                    'data-hc-browser-state="disabled"', body
+                                )
+                                self.assertIn(
+                                    "BROWSER_ENABLED = false", body
+                                )
+                                self.assertIn(
+                                    'id="hc-studio-open-preview"', body
+                                )
+                                self.assertIn(
+                                    'id="hc-studio-open-direct"', body
+                                )
             finally:
                 for runner in reversed(runners):
                     await runner.cleanup()
