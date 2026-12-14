@@ -1067,7 +1067,7 @@ def render_studio_html(
         f'<span data-i18n="studio.openDirect">{t("studio.openDirect")}</span>'
         '<span aria-hidden="true">↗</span>'
         "</a>\n"
-        f"          {browser_action_html}"
+        f"{'          ' + browser_action_html if browser_action_html else ''}"
         "        </div>\n"
         "      </div>\n"
         '      <div class="hc-studio-error-banner" id="hc-studio-error-banner" role="alert" hidden>'

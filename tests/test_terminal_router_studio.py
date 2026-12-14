@@ -493,6 +493,88 @@ class TestStudioHttpIntegration(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_studio_http_output_reflects_each_browser_mode(self) -> None:
+        async def scenario() -> None:
+            auth_headers = {"Authorization": _basic_header("test-pass")}
+            runners: list[web.AppRunner] = []
+            try:
+                async with ClientSession() as client:
+                    for mode in ("remote", "off", "local"):
+                        with self.subTest(mode=mode):
+                            router_mod = _load_router_module(
+                                f"terminal_router_studio_mode_http_{mode}",
+                                "test-pass",
+                            )
+                            cfg = RouterConfig(
+                                password=b"test-pass", browser_mode=mode
+                            )
+                            runner = web.AppRunner(router_mod.create_app(cfg))
+                            await runner.setup()
+                            runners.append(runner)
+                            site = web.TCPSite(runner, "127.0.0.1", 0)
+                            await site.start()
+                            sockets = site._server.sockets  # type: ignore[union-attr]
+                            port = sockets[0].getsockname()[1]
+                            base_url = f"http://127.0.0.1:{port}"
+
+                            async with client.get(
+                                f"{base_url}/studio", headers=auth_headers
+                            ) as resp:
+                                self.assertEqual(resp.status, 200, mode)
+                                body = await resp.text()
+                            self.assertIn(STUDIO_PAGE_MARKER, body)
+
+                            if mode == "remote":
+                                self.assertIn(
+                                    'id="hc-studio-open-browser"', body
+                                )
+                                self.assertIn(
+                                    'data-hc-action="open-browser"', body
+                                )
+                                self.assertNotIn(
+                                    'data-hc-browser-state="disabled"', body
+                                )
+                                self.assertIn(
+                                    "BROWSER_ENABLED = true", body
+                                )
+                            elif mode == "off":
+                                self.assertIn(
+                                    'id="hc-studio-open-browser"', body
+                                )
+                                self.assertNotIn(
+                                    'data-hc-action="open-browser"', body
+                                )
+                                self.assertIn(
+                                    'data-hc-browser-state="disabled"', body
+                                )
+                                self.assertIn(
+                                    "BROWSER_ENABLED = false", body
+                                )
+                            else:  # local
+                                self.assertNotIn(
+                                    'id="hc-studio-open-browser"', body
+                                )
+                                self.assertNotIn(
+                                    'data-hc-action="open-browser"', body
+                                )
+                                self.assertNotIn(
+                                    'data-hc-browser-state="disabled"', body
+                                )
+                                self.assertIn(
+                                    "BROWSER_ENABLED = false", body
+                                )
+                                self.assertIn(
+                                    'id="hc-studio-open-preview"', body
+                                )
+                                self.assertIn(
+                                    'id="hc-studio-open-direct"', body
+                                )
+            finally:
+                for runner in reversed(runners):
+                    await runner.cleanup()
+
+        asyncio.run(scenario())
+
 
 class _StubAppsService:
     """Minimal lookup surface for Studio router fallback tests."""
