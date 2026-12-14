@@ -175,6 +175,6 @@ _Avoid_: global prompt, system prompt file
 
 **Image tag**:
 A published reference for `registry2.zarimpun.com/ddmt/holyclauder`:
-`X.Y.Z`/`vX.Y.Z` (read from `VERSION`, currently `1.1.0`), `sha-<12>`, and
+`X.Y.Z`/`vX.Y.Z` (read from `VERSION`, currently `1.1.1`), `sha-<12>`, and
 `latest`, for `linux/amd64` only.
 _Avoid_: build number, release ID

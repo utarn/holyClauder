@@ -160,7 +160,7 @@ Bash also accepts the equivalent flags.
 | `HOLYCLAUDER_SETUP_SOURCE_URL` | — | — | Windows only: URL used when a piped run relaunches itself elevated. |
 
 A newly created `.env` sets
-`HOLYCLAUDER_IMAGE=registry2.zarimpun.com/ddmt/holyclauder:1.1.0`. An existing
+`HOLYCLAUDER_IMAGE=registry2.zarimpun.com/ddmt/holyclauder:1.1.1`. An existing
 `.env` gets the key added when it is absent (or repaired when empty) and
 updated to that tag when it differs; all other values are preserved. When
 starting the stack, both scripts resolve the image Compose will actually use
@@ -785,7 +785,7 @@ control over the Docker daemon; see [Compose configuration](#compose-configurati
 
 Images are published as `registry2.zarimpun.com/ddmt/holyclauder` for
 `linux/amd64` by `.github/workflows/publish-image.yml`. The image and application
-version lives in [VERSION](VERSION) (currently `1.1.0`).
+version lives in [VERSION](VERSION) (currently `1.1.1`).
 
 | Tag | When |
 | --- | --- |
@@ -971,7 +971,7 @@ marketplaces) remain under their own licenses and terms.
 
 ```text
 .
-├── VERSION                    # HolyClauder image and application version (1.1.0)
+├── VERSION                    # HolyClauder image and application version (1.1.1)
 ├── Dockerfile                 # amd64 build; pinned downloads and checksums
 ├── Dockerfile.debian-dev      # reusable Debian build base (deps + tmux 3.8)
 ├── docker-compose.yml         # the Compose stack (holyclauder + postgres + pgadmin)

@@ -883,7 +883,7 @@ usage: setup.ps1 [options]
         if ([string]::IsNullOrWhiteSpace($version)) {
             throw 'VERSION is empty'
         }
-        $image = "${ImageRepo}:1.1.0"
+        $image = "${ImageRepo}:1.1.1"
 
         $createdEnv = $false
         if (-not (Test-Path -LiteralPath '.env')) {

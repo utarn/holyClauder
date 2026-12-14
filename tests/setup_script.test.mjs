@@ -130,7 +130,7 @@ test('setup.sh --no-start writes the default terminal password and a generated P
 
   assert.equal(
     envValue(envText, 'HOLYCLAUDER_IMAGE'),
-    'registry2.zarimpun.com/ddmt/holyclauder:1.1.0',
+    'registry2.zarimpun.com/ddmt/holyclauder:1.1.1',
   );
 
   const uid = typeof process.getuid === 'function' ? process.getuid() : 1000;
@@ -456,7 +456,7 @@ test('setup.sh reuses a present local image when the registry pull fails', (t) =
   assert.match(calls, /pull holyclauder/);
   assert.match(calls, /up -d --no-build/);
   assert.ok(!/up -d --build/.test(calls), 'a stale local image must not trigger a rebuild');
-  assert.match(`${result.stdout}\n${result.stderr}`, /using the existing local .*1\.1\.0/i);
+  assert.match(`${result.stdout}\n${result.stderr}`, /using the existing local .*1\.1\.1/i);
 });
 
 test('setup.sh builds locally when the pull fails and no local image exists', (t) => {
@@ -477,7 +477,7 @@ test('setup.sh builds locally when the pull fails and no local image exists', (t
   assert.equal(result.status, 0, result.stderr);
 
   const calls = readFileSync(fake.log, 'utf8');
-  assert.match(calls, /image inspect registry2\.zarimpun\.com\/ddmt\/holyclauder:1\.1\.0/);
+  assert.match(calls, /image inspect registry2\.zarimpun\.com\/ddmt\/holyclauder:1\.1\.1/);
   assert.match(calls, /up -d --build/);
   assert.ok(!/up -d --no-build/.test(calls));
   assert.match(`${result.stdout}\n${result.stderr}`, /not present locally/i);
@@ -492,7 +492,7 @@ test('setup.sh adds HOLYCLAUDER_IMAGE when an existing .env omits the key', (t) 
   const envText = readFileSync(join(dir, '.env'), 'utf8');
   assert.equal(
     envValue(envText, 'HOLYCLAUDER_IMAGE'),
-    'registry2.zarimpun.com/ddmt/holyclauder:1.1.0',
+    'registry2.zarimpun.com/ddmt/holyclauder:1.1.1',
   );
   assert.equal(envValue(envText, 'TTYD_PASSWORD'), 'keep-me');
   assert.match(output, /Added HOLYCLAUDER_IMAGE/);
@@ -521,7 +521,7 @@ test('setup.sh uses the process-environment image override for the local-image f
   // the image Compose actually resolved (the process-env override).
   assert.equal(
     envValue(readFileSync(join(dir, '.env'), 'utf8'), 'HOLYCLAUDER_IMAGE'),
-    'registry2.zarimpun.com/ddmt/holyclauder:1.1.0',
+    'registry2.zarimpun.com/ddmt/holyclauder:1.1.1',
   );
   assert.match(calls, /compose -f docker-compose\.yml config --format json/);
   assert.match(calls, /image inspect holyclauder:override/);
@@ -705,7 +705,7 @@ test('setup.ps1 -NoStart configures a fixture checkout when pwsh is available', 
   assert.match(envValue(envText, 'POSTGRES_PASSWORD'), /^[0-9a-f]{48}$/);
   assert.equal(
     envValue(envText, 'HOLYCLAUDER_IMAGE'),
-    'registry2.zarimpun.com/ddmt/holyclauder:1.1.0',
+    'registry2.zarimpun.com/ddmt/holyclauder:1.1.1',
   );
   assert.ok(existsSync(join(dir, 'workspace')));
   assert.ok(existsSync(join(dir, 'data', 'git')));
@@ -832,7 +832,7 @@ test('setup.ps1 reuses a present local image when the registry pull fails when p
   assert.match(calls, /pull holyclauder/);
   assert.match(calls, /up -d --no-build/);
   assert.ok(!/up -d --build/.test(calls), 'a stale local image must not trigger a rebuild');
-  assert.match(`${result.stdout}\n${result.stderr}`, /using the existing local .*1\.1\.0/i);
+  assert.match(`${result.stdout}\n${result.stderr}`, /using the existing local .*1\.1\.1/i);
 });
 
 test('setup.ps1 builds locally when the pull fails and no local image exists when pwsh is available', (t) => {
@@ -852,7 +852,7 @@ test('setup.ps1 builds locally when the pull fails and no local image exists whe
   assert.equal(result.status, 0, result.stderr);
 
   const calls = readFileSync(fake.log, 'utf8');
-  assert.match(calls, /image inspect registry2\.zarimpun\.com\/ddmt\/holyclauder:1\.1\.0/);
+  assert.match(calls, /image inspect registry2\.zarimpun\.com\/ddmt\/holyclauder:1\.1\.1/);
   assert.match(calls, /up -d --build/);
   assert.ok(!/up -d --no-build/.test(calls));
   assert.match(`${result.stdout}\n${result.stderr}`, /not present locally/i);
@@ -872,7 +872,7 @@ test('setup.ps1 adds HOLYCLAUDER_IMAGE when an existing .env omits the key when 
   const envText = readFileSync(join(dir, '.env'), 'utf8');
   assert.equal(
     envValue(envText, 'HOLYCLAUDER_IMAGE'),
-    'registry2.zarimpun.com/ddmt/holyclauder:1.1.0',
+    'registry2.zarimpun.com/ddmt/holyclauder:1.1.1',
   );
   assert.equal(envValue(envText, 'TTYD_PASSWORD'), 'keep-me');
   assert.match(result.stdout, /Added HOLYCLAUDER_IMAGE/);
@@ -898,7 +898,7 @@ test('setup.ps1 uses the effective Compose image for the local-image fallback wh
   const calls = readFileSync(fake.log, 'utf8');
   assert.equal(
     envValue(readFileSync(join(dir, '.env'), 'utf8'), 'HOLYCLAUDER_IMAGE'),
-    'registry2.zarimpun.com/ddmt/holyclauder:1.1.0',
+    'registry2.zarimpun.com/ddmt/holyclauder:1.1.1',
   );
   assert.match(calls, /compose -f docker-compose\.yml config --format json/);
   assert.match(calls, /image inspect holyclauder:override/);
@@ -976,7 +976,7 @@ test('setup.ps1 writes .env into the checkout, not the process working directory
   const envText = readFileSync(join(dir, '.env'), 'utf8');
   assert.equal(
     envValue(envText, 'HOLYCLAUDER_IMAGE'),
-    'registry2.zarimpun.com/ddmt/holyclauder:1.1.0',
+    'registry2.zarimpun.com/ddmt/holyclauder:1.1.1',
   );
   assert.equal(envValue(envText, 'TTYD_PASSWORD'), 'mdmt');
   assert.ok(
@@ -1670,7 +1670,7 @@ test('setup.sh updates a non-latest HOLYCLAUDER_IMAGE in an existing .env', (t) 
   const envText = readFileSync(join(dir, '.env'), 'utf8');
   assert.equal(
     envValue(envText, 'HOLYCLAUDER_IMAGE'),
-    'registry2.zarimpun.com/ddmt/holyclauder:1.1.0',
+    'registry2.zarimpun.com/ddmt/holyclauder:1.1.1',
   );
   assert.equal(envValue(envText, 'TTYD_PASSWORD'), 'keep-me');
 });
@@ -1679,7 +1679,7 @@ test('setup.sh leaves an existing current-version HOLYCLAUDER_IMAGE untouched', 
   const dir = fixtureRepo(t);
   const original = [
     'TTYD_PASSWORD=keep-me',
-    'HOLYCLAUDER_IMAGE=registry2.zarimpun.com/ddmt/holyclauder:1.1.0',
+    'HOLYCLAUDER_IMAGE=registry2.zarimpun.com/ddmt/holyclauder:1.1.1',
     '',
   ].join('\n');
   writeFileSync(join(dir, '.env'), original);
@@ -1739,7 +1739,7 @@ test('setup.ps1 updates a non-latest HOLYCLAUDER_IMAGE in an existing .env when 
   const envText = readFileSync(join(dir, '.env'), 'utf8');
   assert.equal(
     envValue(envText, 'HOLYCLAUDER_IMAGE'),
-    'registry2.zarimpun.com/ddmt/holyclauder:1.1.0',
+    'registry2.zarimpun.com/ddmt/holyclauder:1.1.1',
   );
   assert.equal(envValue(envText, 'TTYD_PASSWORD'), 'keep-me');
 });
@@ -1752,7 +1752,7 @@ test('setup.ps1 leaves an existing current-version HOLYCLAUDER_IMAGE untouched w
   const dir = fixtureRepo(t);
   const original = [
     'TTYD_PASSWORD=keep-me',
-    'HOLYCLAUDER_IMAGE=registry2.zarimpun.com/ddmt/holyclauder:1.1.0',
+    'HOLYCLAUDER_IMAGE=registry2.zarimpun.com/ddmt/holyclauder:1.1.1',
     '',
   ].join('\n');
   writeFileSync(join(dir, '.env'), original);

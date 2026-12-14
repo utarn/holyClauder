@@ -630,7 +630,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 # s6-overlay runs as PID 1; the entrypoint prepares the filesystem first.
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 
-ARG HOLYCLAUDER_VERSION=1.1.0
+ARG HOLYCLAUDER_VERSION=1.1.1
 COPY VERSION /usr/local/share/holyclauder/VERSION
 ENV HOLYCLAUDER_VERSION=${HOLYCLAUDER_VERSION}
 LABEL org.opencontainers.image.title="HolyClauder" \
