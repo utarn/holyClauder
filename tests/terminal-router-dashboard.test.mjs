@@ -18,7 +18,11 @@ function runPython(source, input = '') {
 
 function getDashboardHtml(options = {}) {
   const kwargs = [];
-  if (options.browserEnabled === false) kwargs.push('browser_mode="off"');
+  if (options.browserMode) {
+    kwargs.push(`browser_mode=${JSON.stringify(options.browserMode)}`);
+  } else if (options.browserEnabled === false) {
+    kwargs.push('browser_mode="off"');
+  }
   if (options.browserUrl) {
     kwargs.push(`browser_url=${JSON.stringify(options.browserUrl)}`);
   }
@@ -1276,6 +1280,50 @@ test('Dashboard app cards open the remote browser and ask CDP to navigate to the
   );
   assert.equal(disabledPage.document.querySelector(`a[href="${surface}"]`), null);
   assert.match(disabledPage.window.document.body.textContent, /Remote browser disabled/);
+
+  // Local mode omits the remote-browser actions entirely and promotes the
+  // direct Open action instead of rendering a disabled state.
+  const localHtml = getDashboardHtml({ browserMode: 'local', browserUrl: surface });
+  const localCalls = [];
+  const localFetchImpl = (url, opts) => {
+    localCalls.push({ url, opts });
+    return fetchImpl(url, opts);
+  };
+  const localPage = mountPage(localHtml, {
+    pathname: '/',
+    storage: createStorage(),
+    fetchImpl: localFetchImpl,
+  });
+  await flushMicrotasks();
+
+  assert.equal(localPage.document.getElementById('hc-open-browser'), null);
+  assert.equal(localPage.document.getElementById('hc-apps-open-browser'), null);
+  assert.equal(
+    localPage.document.querySelector('[data-hc-browser-state="disabled"]'),
+    null,
+  );
+  assert.deepEqual(
+    localCalls.filter((c) => c.url.startsWith('/api/apps')).map((c) => c.url),
+    ['/api/apps'],
+  );
+  const localList = localPage.document.getElementById('hc-apps-list');
+  assert.equal(localList.querySelectorAll('.hc-app-card').length, 1);
+  const localCard = localList.querySelector('[data-hc-app-port="5173"]');
+  const localStudio = localCard.querySelector('[data-hc-action="open-app-studio"]');
+  const localPreview = localCard.querySelector('[data-hc-action="open-app-preview"]');
+  const localDirect = localCard.querySelector('[data-hc-action="open-app-direct"]');
+  assert.ok(localStudio, 'local cards keep Studio');
+  assert.ok(localPreview, 'local cards keep Preview');
+  assert.ok(localDirect, 'local cards keep the direct Open action');
+  assert.equal(localCard.querySelector('[data-hc-action="open-app-browser"]'), null);
+  assert.equal(localStudio.classList.contains('primary'), false);
+  assert.equal(localDirect.classList.contains('primary'), true);
+
+  // Refresh still works in local mode and renders the same card count.
+  localPage.document.getElementById('hc-apps-refresh').dispatch('click');
+  await flushMicrotasks();
+  assert.ok(localCalls.some((c) => c.url === '/api/apps?refresh=1'));
+  assert.equal(localList.querySelectorAll('.hc-app-card').length, 1);
 });
 
 test('Dashboard Running Apps panel renders live in-container & sibling Docker cards, XSS-safe labels, empty/error states, Refresh, and EN/TH switching', async () => {
