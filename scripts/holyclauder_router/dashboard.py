@@ -10,7 +10,12 @@ from .chrome import (
     render_mission_control_bar,
     render_theme_bootstrap_script,
 )
-from .config import BROWSER_MODE_OFF, DEFAULT_BROWSER_HOST_PORT
+from .config import (
+    BROWSER_MODE_LOCAL,
+    BROWSER_MODE_OFF,
+    BROWSER_MODE_REMOTE,
+    DEFAULT_BROWSER_HOST_PORT,
+)
 from .i18n import DEFAULT_LANG, translate
 from .preview import PREVIEW_RESERVED_PORTS
 
@@ -184,7 +189,7 @@ def _browser_action_html(
 def _dashboard_script(
     reserved_ports: frozenset[int] | None = None,
     *,
-    browser_enabled: bool = True,
+    browser_mode: str = BROWSER_MODE_REMOTE,
     browser_url: str | None = None,
 ) -> str:
     effective_reserved = (
@@ -193,7 +198,10 @@ def _dashboard_script(
         else frozenset(reserved_ports)
     )
     reserved_literal = json.dumps(sorted(effective_reserved))
-    browser_enabled_literal = json.dumps(bool(browser_enabled))
+    # The per-app Browser action and its CDP navigation request only exist in
+    # remote mode. Local mode instead promotes the direct Open action.
+    browser_enabled_literal = json.dumps(browser_mode == BROWSER_MODE_REMOTE)
+    direct_primary_literal = json.dumps(browser_mode == BROWSER_MODE_LOCAL)
     # The surface URL embeds the request Host; escape `<` so a hostile Host
     # header cannot close the script element.
     browser_url_literal = json.dumps(
@@ -1330,6 +1338,7 @@ def _dashboard_script(
         "  var appsReqSeq = 0;\n"
         f"  var RESERVED_PORTS = {reserved_literal};\n"
         f"  var BROWSER_ENABLED = {browser_enabled_literal};\n"
+        f"  var DIRECT_PRIMARY = {direct_primary_literal};\n"
         f"  var BROWSER_SURFACE_URL = {browser_url_literal};\n"
         "  function t(key) {\n"
         '    if (window.HolyClauderI18n && typeof window.HolyClauderI18n.t === "function") {\n'
@@ -1540,7 +1549,7 @@ def _dashboard_script(
         '      actions.className = "hc-app-actions";\n'
         "\n"
         '      var studioBtn = document.createElement("a");\n'
-        '      studioBtn.className = "hc-btn primary xs";\n'
+        '      studioBtn.className = DIRECT_PRIMARY ? "hc-btn xs" : "hc-btn primary xs";\n'
         '      studioBtn.setAttribute("href", studioUrl);\n'
         '      studioBtn.setAttribute("data-hc-action", "open-app-studio");\n'
         '      var studioIc = document.createElement("span");\n'
@@ -1564,7 +1573,7 @@ def _dashboard_script(
         "      actions.appendChild(previewBtn);\n"
         "\n"
         '      var directBtn = document.createElement("a");\n'
-        '      directBtn.className = "hc-btn xs";\n'
+        '      directBtn.className = DIRECT_PRIMARY ? "hc-btn primary xs" : "hc-btn xs";\n'
         '      directBtn.setAttribute("href", directUrl);\n'
         '      directBtn.setAttribute("target", "_blank");\n'
         '      directBtn.setAttribute("rel", "noopener noreferrer");\n'
@@ -1676,7 +1685,7 @@ def render_dashboard_html(
     *,
     reserved_ports: frozenset[int] | None = None,
     browser_url: str | None = None,
-    browser_mode: str = "remote",
+    browser_mode: str = BROWSER_MODE_REMOTE,
 ) -> str:
     """Render the responsive Variant A Dashboard HTML document.
 
@@ -1685,26 +1694,36 @@ def render_dashboard_html(
     for HolyClauder's own plumbing. ``browser_url`` is derived by the router
     from the current request host and the published browser port; when it is
     omitted a loopback-host default is used for standalone renders.
-    ``browser_mode`` is the resolved router mode. Until the local-mode visual
-    changes land, ``local`` still renders the remote actions; only ``off``
-    hides them.
+    ``browser_mode`` is the resolved router mode:
+
+    * ``remote`` keeps today's enabled **Remote browser** actions.
+    * ``off`` keeps today's disabled span.
+    * ``local`` omits the remote-browser actions entirely and promotes each
+      app card's Direct **Open** action to the primary button.
     """
     tr = lambda key: translate(key, lang)
     t = lambda key: escape(tr(key))
     effective_browser_url = browser_url or _default_browser_surface_url()
-    browser_enabled = browser_mode != BROWSER_MODE_OFF
-    hero_browser_action = _browser_action_html(
-        tr,
-        effective_browser_url,
-        browser_enabled,
-        element_id="hc-open-browser",
-    )
-    apps_browser_action = _browser_action_html(
-        tr,
-        effective_browser_url,
-        browser_enabled,
-        element_id="hc-apps-open-browser",
-    )
+    if browser_mode == BROWSER_MODE_LOCAL:
+        # No remote surface is running: omit the global actions rather than
+        # rendering them disabled, and drop the per-app Browser action (see
+        # _dashboard_script). The direct Open action becomes primary instead.
+        hero_browser_action = ""
+        apps_browser_action = ""
+    else:
+        browser_enabled = browser_mode != BROWSER_MODE_OFF
+        hero_browser_action = _browser_action_html(
+            tr,
+            effective_browser_url,
+            browser_enabled,
+            element_id="hc-open-browser",
+        )
+        apps_browser_action = _browser_action_html(
+            tr,
+            effective_browser_url,
+            browser_enabled,
+            element_id="hc-apps-open-browser",
+        )
     bar = render_mission_control_bar(active_tab="home", include_terminal_controls=False, lang=lang)
     css = mission_control_css(terminal_mode=False) + _dashboard_css()
 
@@ -1813,7 +1832,7 @@ def render_dashboard_html(
         "  </div>\n"
         "</main>\n"
         f"{render_i18n_script()}\n"
-        f"{_dashboard_script(reserved_ports, browser_enabled=browser_enabled, browser_url=effective_browser_url)}\n"
+        f"{_dashboard_script(reserved_ports, browser_mode=browser_mode, browser_url=effective_browser_url)}\n"
         "</body>\n"
         "</html>\n"
     )

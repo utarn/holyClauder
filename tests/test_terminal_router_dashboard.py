@@ -128,12 +128,33 @@ class TestDashboardAndChromeRendering(unittest.TestCase):
         self.assertIn(UI_STRINGS["en"]["browser.disabled"], disabled)
         self.assertNotIn('data-hc-action="open-browser"', disabled)
         self.assertNotIn(f'href="{surface}"', disabled)
+        self.assertIn('id="hc-open-browser"', disabled)
+        self.assertIn('id="hc-apps-open-browser"', disabled)
+        self.assertIn("BROWSER_ENABLED = false", disabled)
+        self.assertIn("DIRECT_PRIMARY = false", disabled)
 
-        # Local mode is plumbing-only in this ticket: it still renders the
-        # remote action until the local-mode visuals land.
+        # Remote mode is today's behavior: both global actions are enabled
+        # links and the per-app Browser action stays available.
+        remote = render_dashboard_html(browser_url=surface, browser_mode="remote")
+        self.assertIn('id="hc-open-browser"', remote)
+        self.assertIn('id="hc-apps-open-browser"', remote)
+        self.assertEqual(remote.count('data-hc-action="open-browser"'), 2)
+        self.assertNotIn('data-hc-browser-state="disabled"', remote)
+        self.assertIn("BROWSER_ENABLED = true", remote)
+        self.assertIn("DIRECT_PRIMARY = false", remote)
+        self.assertIn('studioBtn.className = DIRECT_PRIMARY ? "hc-btn xs" : "hc-btn primary xs"', remote)
+        self.assertIn('directBtn.className = DIRECT_PRIMARY ? "hc-btn primary xs" : "hc-btn xs"', remote)
+
+        # Local mode omits the remote-browser surface actions entirely (no
+        # disabled span), hides the per-app Browser action, and promotes the
+        # direct Open action inside the scripts.
         local = render_dashboard_html(browser_url=surface, browser_mode="local")
-        self.assertIn('data-hc-action="open-browser"', local)
-        self.assertIn(f'href="{surface}"', local)
+        self.assertNotIn('id="hc-open-browser"', local)
+        self.assertNotIn('id="hc-apps-open-browser"', local)
+        self.assertNotIn('data-hc-browser-state="disabled"', local)
+        self.assertNotIn(f'href="{surface}"', local)
+        self.assertIn("BROWSER_ENABLED = false", local)
+        self.assertIn("DIRECT_PRIMARY = true", local)
 
     def test_mission_control_strip_contains_all_six_routes_and_database_new_tab(
         self,
@@ -440,6 +461,112 @@ class TestRouterHttpIntegration(unittest.TestCase):
                         router_url + "/does-not-exist", headers=auth_headers
                     ) as resp:
                         self.assertEqual(resp.status, 404)
+            finally:
+                for runner in reversed(runners):
+                    await runner.cleanup()
+
+        asyncio.run(scenario())
+
+    def test_dashboard_http_output_reflects_each_browser_mode(self) -> None:
+        async def scenario() -> None:
+            previous_pw = os.environ.get("TTYD_PASSWORD")
+            os.environ["TTYD_PASSWORD"] = "test-pass"
+            try:
+                spec = importlib.util.spec_from_file_location(
+                    "terminal_router_mode_http_test",
+                    SCRIPTS_DIR / "terminal-router.py",
+                )
+                assert spec is not None and spec.loader is not None
+                router_mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(router_mod)
+            finally:
+                if previous_pw is None:
+                    os.environ.pop("TTYD_PASSWORD", None)
+                else:
+                    os.environ["TTYD_PASSWORD"] = previous_pw
+
+            auth_headers = {"Authorization": _basic_header("test-pass")}
+            runners: list[web.AppRunner] = []
+            try:
+                async with ClientSession() as client:
+                    for mode in ("remote", "off", "local"):
+                        with self.subTest(mode=mode):
+                            cfg = RouterConfig(
+                                password=b"test-pass", browser_mode=mode
+                            )
+                            runner = web.AppRunner(router_mod.create_app(cfg))
+                            await runner.setup()
+                            runners.append(runner)
+                            site = web.TCPSite(runner, "127.0.0.1", 0)
+                            await site.start()
+                            sockets = site._server.sockets  # type: ignore[union-attr]
+                            port = sockets[0].getsockname()[1]
+                            url = f"http://127.0.0.1:{port}"
+
+                            async with client.get(
+                                url + "/", headers=auth_headers
+                            ) as resp:
+                                self.assertEqual(resp.status, 200)
+                                body = await resp.text()
+                            self.assertIn(
+                                f'class="{DASHBOARD_MARKER} hc-dash-main"',
+                                body,
+                            )
+
+                            if mode == "remote":
+                                self.assertIn(
+                                    'id="hc-open-browser"', body
+                                )
+                                self.assertIn(
+                                    'id="hc-apps-open-browser"', body
+                                )
+                                self.assertIn(
+                                    'data-hc-action="open-browser"', body
+                                )
+                                self.assertNotIn(
+                                    'data-hc-browser-state="disabled"', body
+                                )
+                                self.assertIn(
+                                    "BROWSER_ENABLED = true", body
+                                )
+                                self.assertIn(
+                                    "DIRECT_PRIMARY = false", body
+                                )
+                            elif mode == "off":
+                                self.assertIn(
+                                    'id="hc-open-browser"', body
+                                )
+                                self.assertIn(
+                                    'id="hc-apps-open-browser"', body
+                                )
+                                self.assertNotIn(
+                                    'data-hc-action="open-browser"', body
+                                )
+                                self.assertIn(
+                                    'data-hc-browser-state="disabled"', body
+                                )
+                                self.assertIn(
+                                    "BROWSER_ENABLED = false", body
+                                )
+                                self.assertIn(
+                                    "DIRECT_PRIMARY = false", body
+                                )
+                            else:  # local
+                                self.assertNotIn(
+                                    'id="hc-open-browser"', body
+                                )
+                                self.assertNotIn(
+                                    'id="hc-apps-open-browser"', body
+                                )
+                                self.assertNotIn(
+                                    'data-hc-browser-state="disabled"', body
+                                )
+                                self.assertIn(
+                                    "BROWSER_ENABLED = false", body
+                                )
+                                self.assertIn(
+                                    "DIRECT_PRIMARY = true", body
+                                )
             finally:
                 for runner in reversed(runners):
                     await runner.cleanup()
