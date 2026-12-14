@@ -410,7 +410,7 @@ async def handle(request: web.Request) -> web.StreamResponse:
                 status=403,
                 headers={"Cache-Control": "no-store"},
             )
-        if not effective_cfg.browser_enabled:
+        if not effective_cfg.browser_affordances_visible:
             return web.json_response(
                 {"ok": False, "error": "disabled"},
                 status=503,
@@ -579,7 +579,7 @@ async def handle(request: web.Request) -> web.StreamResponse:
                     browser_url=build_browser_surface_url(
                         request, effective_cfg
                     ),
-                    browser_enabled=effective_cfg.browser_enabled,
+                    browser_enabled=effective_cfg.browser_affordances_visible,
                     agent_cwd=agent_cwd,
                 ),
                 content_type="text/html",
@@ -640,7 +640,7 @@ async def handle(request: web.Request) -> web.StreamResponse:
                     browser_url=build_browser_surface_url(
                         request, effective_cfg
                     ),
-                    browser_enabled=effective_cfg.browser_enabled,
+                    browser_enabled=effective_cfg.browser_affordances_visible,
                 ),
                 content_type="text/html",
                 charset="utf-8",
@@ -776,10 +776,10 @@ async def start_browser_surface(
                 LOGGER.debug("browser surface cleanup failed", exc_info=True)
         return None
     LOGGER.info(
-        "browser surface listening on %s:%s (enabled=%s backend=%s)",
+        "browser surface listening on %s:%s (mode=%s backend=%s)",
         config.browser_listen_host,
         config.browser_listen_port,
-        config.browser_enabled,
+        config.browser_mode,
         config.browser_backend,
     )
     return runner
@@ -808,7 +808,8 @@ async def start_browser_picker(
     try:
         runner = runner_factory(
             app_factory(
-                apps_service, browser_enabled=config.browser_enabled
+                apps_service,
+                browser_enabled=config.browser_affordances_visible,
             ),
             access_log=None,
         )
@@ -828,10 +829,10 @@ async def start_browser_picker(
                 LOGGER.debug("browser picker cleanup failed", exc_info=True)
         return None
     LOGGER.info(
-        "browser picker listening on %s:%s (enabled=%s)",
+        "browser picker listening on %s:%s (mode=%s)",
         host,
         config.browser_picker_port,
-        config.browser_enabled,
+        config.browser_mode,
     )
     return runner
 

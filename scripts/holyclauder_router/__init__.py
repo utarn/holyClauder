@@ -74,6 +74,10 @@ from .chrome import (
     render_mission_control_bar,
 )
 from .config import (
+    BROWSER_MODE_LOCAL,
+    BROWSER_MODE_OFF,
+    BROWSER_MODE_REMOTE,
+    BROWSER_MODES,
     DEFAULT_BROWSER_CDP_PORT,
     DEFAULT_BROWSER_CONTAINER_PORT,
     DEFAULT_BROWSER_DISPLAY,
@@ -81,6 +85,7 @@ from .config import (
     DEFAULT_BROWSER_ENABLED,
     DEFAULT_BROWSER_HOST_PORT,
     DEFAULT_BROWSER_LISTEN_HOST,
+    DEFAULT_BROWSER_MODE,
     DEFAULT_BROWSER_NOVNC_PORT,
     DEFAULT_BROWSER_PICKER_PORT,
     DEFAULT_BROWSER_PROFILE_DIR,
@@ -100,6 +105,7 @@ from .config import (
     parse_bool,
     parse_port,
     parse_upload_ttl_days,
+    resolve_browser_mode,
 )
 from .dashboard import (
     CHECKLIST_COLLAPSE_STORAGE_KEY,
@@ -304,6 +310,10 @@ from .uploads import (
 
 __all__ = [
     "BROWSER_DISABLED_MESSAGE",
+    "BROWSER_MODE_LOCAL",
+    "BROWSER_MODE_OFF",
+    "BROWSER_MODE_REMOTE",
+    "BROWSER_MODES",
     "BROWSER_UNAVAILABLE_MESSAGE",
     "CLAUDE_MEDIA_EXTENSIONS",
     "CLAUDE_MEDIA_MIME_TYPES",
@@ -513,6 +523,7 @@ __all__ = [
     "render_mission_control_bar",
     "render_studio_html",
     "resolve_fallback_preview_port",
+    "resolve_browser_mode",
     "resolve_project_dir",
     "resolve_proxy_route",
     "resolve_self_container",
@@ -541,6 +552,7 @@ __all__ = [
     "DEFAULT_BROWSER_ENABLED",
     "DEFAULT_BROWSER_HOST_PORT",
     "DEFAULT_BROWSER_LISTEN_HOST",
+    "DEFAULT_BROWSER_MODE",
     "DEFAULT_BROWSER_NOVNC_PORT",
     "DEFAULT_BROWSER_PICKER_PORT",
     "DEFAULT_BROWSER_PROFILE_DIR",
