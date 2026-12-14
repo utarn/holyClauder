@@ -26,7 +26,8 @@ const SAMPLE_APPS = [
 
 function getStudioHtml(options = {}) {
   const kwargs = [];
-  if (options.browserEnabled === false) kwargs.push('browser_mode="off"');
+  if (options.browserMode) kwargs.push(`browser_mode=${JSON.stringify(options.browserMode)}`);
+  else if (options.browserEnabled === false) kwargs.push('browser_mode="off"');
   if (options.browserUrl) {
     kwargs.push(`browser_url=${JSON.stringify(options.browserUrl)}`);
   }
@@ -441,6 +442,37 @@ test('Studio remote-browser action opens the surface and navigates the active ap
   assert.equal(disabledAction.tagName, 'SPAN');
   assert.equal(disabledAction.getAttribute('data-hc-browser-state'), 'disabled');
   assert.equal(disabled.doc.querySelector('[data-hc-action="open-browser"]'), null);
+
+  // Local mode omits the remote action entirely while keeping the rest of the
+  // split-screen workspace and the local Preview/Direct affordances.
+  const local = mountStudio({
+    browserMode: 'local',
+    fetchImpl: (url) => {
+      if (url.startsWith('/api/apps')) {
+        return jsonResponse({ ok: true, apps: SAMPLE_APPS });
+      }
+      return jsonResponse({ ok: false }, 404);
+    },
+  });
+  await flushMicrotasks();
+  assert.equal(local.doc.getElementById('hc-studio-open-browser'), null);
+  assert.equal(local.doc.querySelector('[data-hc-action="open-browser"]'), null);
+  assert.equal(local.doc.querySelector('[data-hc-browser-state="disabled"]'), null);
+  assert.ok(local.doc.getElementById('hc-studio-open-preview'), 'Open Preview should remain');
+  assert.ok(local.doc.getElementById('hc-studio-open-direct'), 'Open Direct should remain');
+  assert.ok(local.doc.getElementById('hc-studio-app-select'), 'app selector should remain');
+  assert.ok(local.doc.getElementById('hc-studio-path-input'), 'path bar should remain');
+  assert.ok(local.doc.getElementById('hc-studio-vp-desktop'), 'Desktop toggle should remain');
+  assert.ok(local.doc.getElementById('hc-studio-vp-mobile'), 'Mobile toggle should remain');
+  assert.ok(local.doc.getElementById('hc-studio-agent-pane'), 'agent pane should remain');
+
+  // /api/apps still loads and the preview selector still drives navigation.
+  assert.deepEqual(local.fetchUrls, ['/api/apps']);
+  const localSelect = local.doc.getElementById('hc-studio-app-select');
+  assert.equal(localSelect.value, '5173');
+  localSelect.value = '9000';
+  localSelect.dispatch('change');
+  assert.equal(local.doc.getElementById('hc-studio-preview-frame').getAttribute('src'), '/preview/9000/');
 });
 
 test('loads /api/apps, populates selector safely, updates preview/direct links and URL', async () => {

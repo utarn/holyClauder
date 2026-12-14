@@ -171,12 +171,26 @@ class TestStudioRenderingAndRouting(unittest.TestCase):
         self.assertIn('data-i18n="browser.disabled"', disabled)
         self.assertNotIn('data-hc-action="open-browser"', disabled)
         self.assertNotIn(f'href="{surface}"', disabled)
+        self.assertIn("var BROWSER_ENABLED = false;", disabled)
 
-        # Local mode is plumbing-only in this ticket: it still renders the
-        # remote action until the local-mode visuals land.
+        # Local mode omits the remote-browser action entirely (the browser
+        # lives on the Docker host) while keeping the local preview affordances
+        # and the rest of the workspace.
         local = render_studio_html(browser_url=surface, browser_mode="local")
-        self.assertIn('data-hc-action="open-browser"', local)
-        self.assertIn(f'href="{surface}"', local)
+        self.assertNotIn('id="hc-studio-open-browser"', local)
+        self.assertNotIn('data-hc-action="open-browser"', local)
+        self.assertNotIn('data-hc-browser-state="disabled"', local)
+        self.assertIn('id="hc-studio-open-preview"', local)
+        self.assertIn('id="hc-studio-open-direct"', local)
+        self.assertIn("var BROWSER_ENABLED = false;", local)
+        self.assertIn('id="hc-studio-app-select"', local)
+        self.assertIn('id="hc-studio-path-input"', local)
+        self.assertIn('id="hc-studio-vp-desktop"', local)
+        self.assertIn('id="hc-studio-vp-mobile"', local)
+        self.assertIn('id="hc-studio-agent-pane"', local)
+
+        # Remote mode keeps the enabled anchor and browser plumbing.
+        self.assertIn("var BROWSER_ENABLED = true;", html)
 
     def test_studio_agent_frame_uses_raw_selected_app_directory(self) -> None:
         html = render_studio_html(agent_cwd="/workspace/vite-demo")
