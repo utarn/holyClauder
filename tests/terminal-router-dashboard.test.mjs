@@ -18,7 +18,7 @@ function runPython(source, input = '') {
 
 function getDashboardHtml(options = {}) {
   const kwargs = [];
-  if (options.browserEnabled === false) kwargs.push('browser_enabled=False');
+  if (options.browserEnabled === false) kwargs.push('browser_mode="off"');
   if (options.browserUrl) {
     kwargs.push(`browser_url=${JSON.stringify(options.browserUrl)}`);
   }

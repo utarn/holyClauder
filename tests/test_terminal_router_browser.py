@@ -451,6 +451,31 @@ class TestBrowserSurfaceIntegration(unittest.IsolatedAsyncioTestCase):
         finally:
             await disabled_runner.cleanup()
 
+        # Local configuration: every surface path explains local mode and no
+        # noVNC asset or WebSocket is proxied.
+        local_runner, local_port = await self._start_server(
+            create_browser_app(self._config(backend, mode="local"))
+        )
+        try:
+            async with ClientSession() as client:
+                for path in ("/", "/vnc.html", "/websockify"):
+                    with self.subTest(path=path):
+                        async with client.get(
+                            f"http://127.0.0.1:{local_port}{path}",
+                            headers={
+                                "Authorization": _basic_header("browser-pw")
+                            },
+                        ) as resp:
+                            self.assertEqual(resp.status, 503)
+                            text = await resp.text()
+                            self.assertIn("local mode", text.lower())
+                            self.assertIn(
+                                "HOLYCLAUDER_BROWSER_MODE=remote", text
+                            )
+                            self.assertNotIn("noVNC", text)
+        finally:
+            await local_runner.cleanup()
+
         # Backend not running: authenticated request gets a clear 503.
         outage_runner, outage_port = await self._start_server(
             create_browser_app(self._config("http://127.0.0.1:1"))
@@ -594,15 +619,14 @@ class TestPickerBrowserModeGate(unittest.IsolatedAsyncioTestCase):
         )
         return runner, state
 
-    async def test_off_mode_still_binds_picker_with_disabled_affordances(self) -> None:
-        # Off mode keeps main's behavior: the picker listener binds and serves
-        # the disabled start page. Its port must not stay unbound.
-        runner, state = await self._start_picker(mode="off")
-        self.assertIsNotNone(runner)
-        self.assertTrue(runner.set_up)
-        self.assertEqual(len(state["sites"]), 1)
-        self.assertTrue(state["sites"][0].started)
-        self.assertEqual(state["app_kwargs"], {"browser_enabled": False})
+    async def test_local_and_off_modes_do_not_bind_the_picker(self) -> None:
+        # Only remote starts the picker. local and off leave the port unbound.
+        for mode in ("local", "off"):
+            with self.subTest(mode=mode):
+                runner, state = await self._start_picker(mode=mode)
+                self.assertIsNone(runner)
+                self.assertIsNone(state["app_kwargs"])
+                self.assertEqual(state["sites"], [])
 
     async def test_remote_mode_binds_picker_with_enabled_affordances(self) -> None:
         runner, state = await self._start_picker(mode="remote")
@@ -612,7 +636,14 @@ class TestPickerBrowserModeGate(unittest.IsolatedAsyncioTestCase):
 
 
 class TestBrowserOpenEndpointIntegration(unittest.IsolatedAsyncioTestCase):
-    async def _start_router(self, config: RouterConfig, target: DetectedApp):
+    async def _start_router(
+        self,
+        config: RouterConfig,
+        target: DetectedApp,
+        *,
+        session: object | None = None,
+        apps: list[dict] | None = None,
+    ):
         module = _load_terminal_router_module()
 
         class FakeAppsService:
@@ -622,9 +653,19 @@ class TestBrowserOpenEndpointIntegration(unittest.IsolatedAsyncioTestCase):
             async def find_app_by_port(self, port: int):
                 return self.target if port == self.target.port else None
 
+            async def get_apps(self, refresh: bool = False):
+                return {"ok": True, "apps": list(apps or [])}
+
         app = module.create_app(config, apps_service=FakeAppsService())
         runner = web.AppRunner(app)
         await runner.setup()
+        if session is not None:
+            # The app's startup hook installs a real ClientSession; replace it
+            # so a local-mode request cannot reach a CDP endpoint unnoticed.
+            existing = app.get("session")
+            if existing is not None:
+                await existing.close()
+            app["session"] = session
         site = web.TCPSite(runner, "127.0.0.1", 0)
         await site.start()
         port = site._server.sockets[0].getsockname()[1]
@@ -723,6 +764,188 @@ class TestBrowserOpenEndpointIntegration(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(payload["error"], "disabled")
         finally:
             await disabled_runner.cleanup()
+
+    async def test_apps_api_reports_the_active_browser_mode(self) -> None:
+        target = DetectedApp(
+            port=5173,
+            source="container",
+            label="todo",
+            family="ipv4",
+            target_host="127.0.0.1",
+            preview_url="/preview/5173/",
+            studio_url="/studio?port=5173",
+            direct_url="http://127.0.0.1:5173",
+        )
+        auth = {"Authorization": _basic_header("open-pw")}
+        app_entry = {
+            "port": 5173,
+            "source": "container",
+            "label": "todo",
+            "family": "ipv4",
+            "preview_url": "/preview/5173/",
+            "studio_url": "/studio?port=5173",
+            "direct_url": "http://127.0.0.1:5173",
+            "browser_url": "http://localhost:5173/",
+            "browser_source": "container",
+        }
+        for mode in ("remote", "local", "off"):
+            with self.subTest(mode=mode):
+                config = RouterConfig(password=b"open-pw", browser_mode=mode)
+                runner, port = await self._start_router(
+                    config, target, apps=[app_entry]
+                )
+                try:
+                    async with ClientSession() as client:
+                        async with client.get(
+                            f"http://127.0.0.1:{port}/api/apps",
+                            headers=auth,
+                        ) as response:
+                            self.assertEqual(response.status, 200)
+                            payload = await response.json()
+                            self.assertEqual(payload["browser_mode"], mode)
+                            # Adding browser_mode at the top level must not
+                            # change the per-app fields the dashboard reads.
+                            self.assertEqual(payload["apps"], [app_entry])
+                            self.assertTrue(payload["ok"])
+                finally:
+                    await runner.cleanup()
+
+    async def test_local_open_returns_direct_url_and_never_calls_cdp(self) -> None:
+        target = DetectedApp(
+            port=5173,
+            source="container",
+            label="todo (vite)",
+            family="ipv4",
+            target_host="127.0.0.1",
+            preview_url="/preview/5173/",
+            studio_url="/studio?port=5173",
+            direct_url="http://127.0.0.1:5173",
+            browser_url="http://localhost:5173/",
+            browser_source="container",
+        )
+
+        class _FakeCDPResponse:
+            status = 500
+
+            async def read(self) -> bytes:
+                return b""
+
+        class _FakeCDPRequest:
+            async def __aenter__(self) -> _FakeCDPResponse:
+                return _FakeCDPResponse()
+
+            async def __aexit__(self, *exc: object) -> bool:
+                return False
+
+        class RecordingSession:
+            def __init__(self) -> None:
+                self.calls: list[tuple] = []
+
+            def put(self, *args, **kwargs):
+                # Plain method: ``navigate_remote_browser`` does
+                # ``async with session.put(...)``, so the returned object (not
+                # this call) is what must be an async context manager. An
+                # ``async def put`` would only create a coroutine and fail in
+                # ``async with`` before recording, making the assertion below
+                # vacuous.
+                self.calls.append((args, kwargs))
+                return _FakeCDPRequest()
+
+            async def close(self) -> None:
+                pass
+
+        recorder = RecordingSession()
+        config = RouterConfig(
+            password=b"open-pw",
+            browser_mode="local",
+            browser_host_port=27683,
+            browser_cdp_port=1,  # never reached: local mode must not call CDP
+        )
+        runner, port = await self._start_router(
+            config, target, session=recorder
+        )
+        auth = {"Authorization": _basic_header("open-pw")}
+        try:
+            async with ClientSession() as client:
+                async with client.post(
+                    f"http://127.0.0.1:{port}/api/browser/open",
+                    json={"port": 5173},
+                    headers={**auth, "X-Requested-With": "holyclauder"},
+                ) as response:
+                    self.assertEqual(response.status, 200)
+                    payload = await response.json()
+                    self.assertTrue(payload["ok"])
+                    self.assertEqual(payload["mode"], "local")
+                    self.assertEqual(payload["port"], 5173)
+                    self.assertFalse(payload["navigated"])
+                    self.assertEqual(
+                        payload["direct_url"], target.direct_url
+                    )
+                    # The app URL is the same server-derived direct URL; a
+                    # client-supplied URL is never echoed.
+                    self.assertEqual(payload["app_url"], target.direct_url)
+                self.assertEqual(recorder.calls, [])
+        finally:
+            await runner.cleanup()
+
+        # Positive control: the fake must record a call when navigation is
+        # actually attempted, otherwise the empty-calls assertion above would
+        # pass even if local mode regressed and hit CDP.
+        module = _load_terminal_router_module()
+        control = RecordingSession()
+        navigated = await module.navigate_remote_browser(
+            control, config, "http://127.0.0.1:5173/"
+        )
+        self.assertFalse(navigated)
+        self.assertEqual(len(control.calls), 1)
+
+    async def test_local_open_validation_matches_other_modes(self) -> None:
+        target = DetectedApp(
+            port=5173,
+            source="container",
+            label="todo",
+            family="ipv4",
+            target_host="127.0.0.1",
+            preview_url="/preview/5173/",
+            studio_url="/studio?port=5173",
+            direct_url="http://127.0.0.1:5173",
+        )
+        config = RouterConfig(password=b"open-pw", browser_mode="local")
+        runner, port = await self._start_router(config, target)
+        auth = {"Authorization": _basic_header("open-pw")}
+        url = f"http://127.0.0.1:{port}/api/browser/open"
+        try:
+            async with ClientSession() as client:
+                async with client.post(
+                    url, data=b"{not json", headers={**auth, "X-Requested-With": "holyclauder"}
+                ) as response:
+                    self.assertEqual(response.status, 400)
+                    self.assertEqual(
+                        (await response.json())["error"], "invalid_json"
+                    )
+                async with client.post(
+                    url,
+                    json={"port": 70000},
+                    headers={**auth, "X-Requested-With": "holyclauder"},
+                ) as response:
+                    self.assertEqual(response.status, 400)
+                    self.assertEqual(
+                        (await response.json())["error"], "invalid_port"
+                    )
+                async with client.post(
+                    url,
+                    json={"port": 9999},
+                    headers={**auth, "X-Requested-With": "holyclauder"},
+                ) as response:
+                    self.assertEqual(response.status, 404)
+                async with client.post(
+                    url,
+                    json={"port": 5173},
+                    headers=auth,
+                ) as response:
+                    self.assertEqual(response.status, 403)
+        finally:
+            await runner.cleanup()
 
 
 class TestBrowserSurfaceUrlAndPicker(unittest.TestCase):

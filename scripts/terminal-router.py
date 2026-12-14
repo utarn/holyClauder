@@ -50,6 +50,8 @@ from holyclauder_router.browser import (
 )
 from holyclauder_router.browser_picker import create_browser_picker_app
 from holyclauder_router.config import (
+    BROWSER_MODE_LOCAL,
+    BROWSER_MODE_OFF,
     PGADMIN_PREFIX,
     WWW_AUTHENTICATE,
     RouterConfig,
@@ -360,12 +362,12 @@ async def handle(request: web.Request) -> web.StreamResponse:
     if is_apps_api_path(request.raw_path):
         method = request.method.upper()
         if method == "GET":
+            cfg = app.get("config") if hasattr(app, "get") else None
+            effective_cfg = cfg if cfg is not None else CONFIG
             apps_service = (
                 app.get("apps_service") if hasattr(app, "get") else None
             )
             if apps_service is None:
-                cfg = app.get("config") if hasattr(app, "get") else None
-                effective_cfg = cfg if cfg is not None else CONFIG
                 apps_service = AppsService(
                     workspace_root=effective_cfg.workspace_root,
                     router_port=effective_cfg.listen_port,
@@ -374,8 +376,10 @@ async def handle(request: web.Request) -> web.StreamResponse:
             refresh_raw = (request.query.get("refresh") or "").strip().lower()
             refresh = refresh_raw in ("1", "true", "yes")
             payload = await apps_service.get_apps(refresh=refresh)
+            body = dict(payload)
+            body["browser_mode"] = effective_cfg.browser_mode
             return web.json_response(
-                payload,
+                body,
                 headers={"Cache-Control": "no-store"},
             )
         if method == "HEAD":
@@ -410,7 +414,7 @@ async def handle(request: web.Request) -> web.StreamResponse:
                 status=403,
                 headers={"Cache-Control": "no-store"},
             )
-        if not effective_cfg.browser_affordances_visible:
+        if effective_cfg.browser_mode == BROWSER_MODE_OFF:
             return web.json_response(
                 {"ok": False, "error": "disabled"},
                 status=503,
@@ -443,6 +447,23 @@ async def handle(request: web.Request) -> web.StreamResponse:
                 headers={"Cache-Control": "no-store"},
             )
         public_target = target.to_public_dict()
+        if effective_cfg.browser_mode == BROWSER_MODE_LOCAL:
+            # Local mode opens the app in the host browser. Return the same
+            # server-derived direct URL that /api/apps exposes; never a
+            # client-supplied URL, and never touch the CDP endpoint.
+            direct_url = public_target.get("direct_url")
+            return web.json_response(
+                {
+                    "ok": True,
+                    "port": port,
+                    "mode": BROWSER_MODE_LOCAL,
+                    "direct_url": direct_url,
+                    "app_url": direct_url,
+                    "browser_source": public_target.get("browser_source"),
+                    "navigated": False,
+                },
+                headers={"Cache-Control": "no-store"},
+            )
         session = app.get("session") if hasattr(app, "get") else None
         navigated = await navigate_remote_browser(
             session,
@@ -579,7 +600,7 @@ async def handle(request: web.Request) -> web.StreamResponse:
                     browser_url=build_browser_surface_url(
                         request, effective_cfg
                     ),
-                    browser_enabled=effective_cfg.browser_affordances_visible,
+                    browser_mode=effective_cfg.browser_mode,
                     agent_cwd=agent_cwd,
                 ),
                 content_type="text/html",
@@ -640,7 +661,7 @@ async def handle(request: web.Request) -> web.StreamResponse:
                     browser_url=build_browser_surface_url(
                         request, effective_cfg
                     ),
-                    browser_enabled=effective_cfg.browser_affordances_visible,
+                    browser_mode=effective_cfg.browser_mode,
                 ),
                 content_type="text/html",
                 charset="utf-8",
@@ -796,10 +817,19 @@ async def start_browser_picker(
 ) -> Optional[web.AppRunner]:
     """Start the loopback-only Chromium start-page picker.
 
-    The listener binds container loopback only and is never published. A bind
-    failure is contained like the browser surface: the router keeps serving and
-    Chromium simply falls back to its normal start page.
+    The listener binds container loopback only and is never published. Only
+    ``remote`` mode starts it: ``local`` and ``off`` leave the port unbound.
+    A bind failure is contained like the browser surface: the router keeps
+    serving and Chromium simply falls back to its normal start page.
     """
+    if not config.browser_runtime_enabled:
+        LOGGER.info(
+            "browser picker not started (mode=%s); %s:%s stays unbound",
+            config.browser_mode,
+            host,
+            config.browser_picker_port,
+        )
+        return None
     if runner_factory is None:
         runner_factory = web.AppRunner
     if site_factory is None:
@@ -809,7 +839,7 @@ async def start_browser_picker(
         runner = runner_factory(
             app_factory(
                 apps_service,
-                browser_enabled=config.browser_affordances_visible,
+                browser_enabled=config.browser_runtime_enabled,
             ),
             access_log=None,
         )

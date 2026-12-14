@@ -11,7 +11,7 @@ from .chrome import (
     render_mission_control_bar,
     render_theme_bootstrap_script,
 )
-from .config import DEFAULT_BROWSER_HOST_PORT
+from .config import BROWSER_MODE_OFF, DEFAULT_BROWSER_HOST_PORT
 from .i18n import DEFAULT_LANG, translate
 from .preview import PREVIEW_RESERVED_PORTS
 
@@ -914,7 +914,7 @@ def render_studio_html(
     *,
     reserved_ports: frozenset[int] | None = None,
     browser_url: str | None = None,
-    browser_enabled: bool = True,
+    browser_mode: str = "remote",
     agent_cwd: str | None = None,
 ) -> str:
     """Render the authenticated /studio split-screen Agent and Preview page.
@@ -922,10 +922,12 @@ def render_studio_html(
     ``reserved_ports`` carries the configured browser-stack and listener ports
     so the app selector refuses them even when ``HOLYCLAUDER_BROWSER_*`` ports
     are overridden. ``browser_url`` is derived by the router from the current
-    request host plus the published browser port. ``agent_cwd`` is the
-    detected app's container project directory; the agent iframe is fixed to
-    it for this page load and is never re-pointed when the preview selector
-    changes.
+    request host plus the published browser port. ``browser_mode`` is the
+    resolved router mode; until the local-mode visual changes land, ``local``
+    still renders the remote action and only ``off`` hides it. ``agent_cwd``
+    is the detected app's container project directory; the agent iframe is
+    fixed to it for this page load and is never re-pointed when the preview
+    selector changes.
     """
     t = lambda key: escape(translate(key, lang))
     ta = lambda key: escape(translate(key, lang), quote=True)
@@ -933,6 +935,7 @@ def render_studio_html(
     effective_browser_url = (
         browser_url or f"http://127.0.0.1:{DEFAULT_BROWSER_HOST_PORT}/"
     )
+    browser_enabled = browser_mode != BROWSER_MODE_OFF
     if browser_enabled:
         browser_action_html = (
             '<a id="hc-studio-open-browser" class="hc-btn" '

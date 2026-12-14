@@ -10,7 +10,7 @@ from .chrome import (
     render_mission_control_bar,
     render_theme_bootstrap_script,
 )
-from .config import DEFAULT_BROWSER_HOST_PORT
+from .config import BROWSER_MODE_OFF, DEFAULT_BROWSER_HOST_PORT
 from .i18n import DEFAULT_LANG, translate
 from .preview import PREVIEW_RESERVED_PORTS
 
@@ -1676,7 +1676,7 @@ def render_dashboard_html(
     *,
     reserved_ports: frozenset[int] | None = None,
     browser_url: str | None = None,
-    browser_enabled: bool = True,
+    browser_mode: str = "remote",
 ) -> str:
     """Render the responsive Variant A Dashboard HTML document.
 
@@ -1685,10 +1685,14 @@ def render_dashboard_html(
     for HolyClauder's own plumbing. ``browser_url`` is derived by the router
     from the current request host and the published browser port; when it is
     omitted a loopback-host default is used for standalone renders.
+    ``browser_mode`` is the resolved router mode. Until the local-mode visual
+    changes land, ``local`` still renders the remote actions; only ``off``
+    hides them.
     """
     tr = lambda key: translate(key, lang)
     t = lambda key: escape(tr(key))
     effective_browser_url = browser_url or _default_browser_surface_url()
+    browser_enabled = browser_mode != BROWSER_MODE_OFF
     hero_browser_action = _browser_action_html(
         tr,
         effective_browser_url,

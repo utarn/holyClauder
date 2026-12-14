@@ -165,12 +165,18 @@ class TestStudioRenderingAndRouting(unittest.TestCase):
             self.assertIn(UI_STRINGS[lang]["studio.openBrowser"], localized)
 
         disabled = render_studio_html(
-            browser_url=surface, browser_enabled=False
+            browser_url=surface, browser_mode="off"
         )
         self.assertIn('data-hc-browser-state="disabled"', disabled)
         self.assertIn('data-i18n="browser.disabled"', disabled)
         self.assertNotIn('data-hc-action="open-browser"', disabled)
         self.assertNotIn(f'href="{surface}"', disabled)
+
+        # Local mode is plumbing-only in this ticket: it still renders the
+        # remote action until the local-mode visuals land.
+        local = render_studio_html(browser_url=surface, browser_mode="local")
+        self.assertIn('data-hc-action="open-browser"', local)
+        self.assertIn(f'href="{surface}"', local)
 
     def test_studio_agent_frame_uses_raw_selected_app_directory(self) -> None:
         html = render_studio_html(agent_cwd="/workspace/vite-demo")
