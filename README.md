@@ -317,6 +317,26 @@ connects to `/websockify` for the VNC stream. See
 [ADR-0004](docs/adr/0004-remote-browser.md) for the isolation, exposure, and
 privacy rationale.
 
+#### Browser modes
+
+`HOLYCLAUDER_BROWSER_MODE` chooses how apps open. `remote` (the default) is the
+in-container Chromium/Xvfb stack described above, and `off` starts no browser
+stack and returns `503` from the browser surface (the legacy
+`HOLYCLAUDER_BROWSER_ENABLED=0` alias selects the same disabled state). When
+both variables are set the mode wins; an unset or empty mode falls back to the
+legacy alias (`0`, `false`, `no`, and `off` select `off`; true-like or unset
+selects `remote`), and an unrecognized value also falls back and is logged.
+
+Set `HOLYCLAUDER_BROWSER_MODE=local` for the Windows or macOS Docker Desktop
+workflow: Docker still publishes the loopback ports, so your own Chrome or Edge
+opens `http://127.0.0.1:<port>` directly. No Xvfb, Chromium, VNC stack, or
+**app picker** runs, and the Dashboard **Open** and Studio **Open Direct**
+actions become the primary way to open an app. Local mode assumes the browser
+and Docker run on the same machine: from another machine, a LAN client, or a
+tunnel, keep `remote`, because loopback would point at the viewer's own
+machine. Apps on unpublished container ports remain reachable through the
+**Preview route**.
+
 #### Input, clipboard, and scaling
 
 Keyboard, mouse, and touch input are passed through noVNC to the remote
@@ -739,9 +759,11 @@ control over the Docker daemon; see [Compose configuration](#compose-configurati
   an image, and remove it (`docker compose down && rm -rf ./data/browser`) to
   reset all browser state. Remote-browser downloads go to
   `/workspace/.downloads` and are retrievable through the Files route.
-- **Disabled browser.** `HOLYCLAUDER_BROWSER_ENABLED=0` starts no Xvfb, Chromium,
-  x11vnc, or websockify and binds none of the browser stack ports; the browser
-  surface returns a clear `503`.
+- **Disabled browser.** `HOLYCLAUDER_BROWSER_MODE=off` (or the legacy
+  `HOLYCLAUDER_BROWSER_ENABLED=0` alias) starts no Xvfb, Chromium, x11vnc, or
+  websockify and binds none of the browser stack ports; the browser surface
+  returns a clear `503`. `HOLYCLAUDER_BROWSER_MODE=local` also runs no browser
+  stack, and instead uses the browser on the machine running Docker.
 - **Deliberately minimal privileges.** No `SYS_ADMIN`, no `SYS_PTRACE`, no
   `seccomp=unconfined`, no `cap_add`, no `security_opt`, and no privileged mode.
   This is the intended posture, not an omission.

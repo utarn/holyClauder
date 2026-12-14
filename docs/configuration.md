@@ -44,6 +44,30 @@ authenticated listener on the **terminal router** (not a `/browser` path), so
 noVNC is proxied at the origin root. x11vnc, noVNC/websockify, and Chromium's
 DevTools endpoint bind `127.0.0.1` inside the container and are never published.
 
+**Browser modes.** `HOLYCLAUDER_BROWSER_MODE` selects how apps are opened:
+
+- `remote` (default): the in-container Chromium/Xvfb stack described above,
+  streamed through noVNC on the **browser surface**.
+- `local`: use the browser on the machine running Docker. No Xvfb, Chromium,
+  x11vnc, websockify, or **app picker** starts; the **Dashboard** and **Studio**
+  open apps at their loopback direct URL (`http://127.0.0.1:<published port>`),
+  and the **browser surface** returns a `503` explaining local mode. This is a
+  same-machine mode: the viewer's browser and Docker must run on the same
+  machine. Use `remote` for LAN clients, tunnels, and other machines, otherwise
+  loopback points at the viewer's own machine.
+- `off`: no browser affordances (the legacy disabled state).
+
+The mode wins when both `HOLYCLAUDER_BROWSER_MODE` and the legacy
+`HOLYCLAUDER_BROWSER_ENABLED` are set. When the mode is unset or empty, the
+legacy value decides: false-like values (`0`, `false`, `no`, `off`) select
+`off`, and true-like or unset values select `remote`. An unrecognized non-empty
+mode falls back to that legacy resolution and is logged.
+
+Use `local` for Docker Desktop on Windows and macOS, where the host browser can
+reach published `127.0.0.1` ports directly, and `remote` for servers, headless
+Linux, LAN clients, and tunnels. Apps on unpublished container ports remain
+reachable through the **Preview route** in either mode.
+
 | Variable | Default | Meaning / override |
 | --- | --- | --- |
 | `HOLYCLAUDER_BROWSER_MODE` | `remote` (unset) | Selects `remote` (the in-container **remote browser** stack), `local` (use the browser on the machine running Docker; no Xvfb, Chromium, x11vnc, websockify, or **app picker**), or `off` (no browser affordances). Unset or empty falls back to the legacy `HOLYCLAUDER_BROWSER_ENABLED` alias; when both are set, the mode wins. |
