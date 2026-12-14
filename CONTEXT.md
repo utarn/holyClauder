@@ -59,7 +59,7 @@ _Avoid_: headless browser, preview browser
 
 **Local browser mode**:
 `HOLYCLAUDER_BROWSER_MODE=local`: the browser is the one on the machine running
-Docker. No in-container Chromium, Xvfb, VNC, or **app picker** runs; the
+Docker. No in-container Chromium, Xvfb, VNC, or **App picker** runs; the
 **Dashboard** and **Studio** open apps at their loopback direct URL
 (`http://127.0.0.1:<published port>`), and the **browser surface** returns a
 `503` explaining local mode. Same-machine only: use the **Remote browser** for

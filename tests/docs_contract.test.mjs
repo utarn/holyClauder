@@ -504,10 +504,13 @@ test('the docs document the browser mode switch, its values, and legacy preceden
       'the legacy browser switch is not documented as an alias',
     );
   }
-  assert.ok(
-    docs.includes('HOLYCLAUDER_BROWSER_MODE=local'),
-    'the docs must show the local mode setting',
-  );
+  for (const setting of [
+    'HOLYCLAUDER_BROWSER_MODE=remote',
+    'HOLYCLAUDER_BROWSER_MODE=local',
+    'HOLYCLAUDER_BROWSER_MODE=off',
+  ]) {
+    assert.ok(docs.includes(setting), `the docs are missing ${setting}`);
+  }
 });
 
 test('the remote-browser ADR records the exposure, profile, and privacy decisions', () => {
@@ -528,8 +531,8 @@ test('the remote-browser ADR records the exposure, profile, and privacy decision
     'TLS',
     'HOLYCLAUDER_BROWSER_ENABLED=0',
     'HOLYCLAUDER_BROWSER_MODE',
-    'local',
-    'off',
+    'local mode',
+    '`off`',
     'single-user',
   ]) {
     assert.ok(
