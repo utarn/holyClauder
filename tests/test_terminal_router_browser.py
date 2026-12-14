@@ -552,6 +552,65 @@ class TestBrowserSurfaceResilience(unittest.IsolatedAsyncioTestCase):
             occupied.close()
 
 
+class TestPickerBrowserModeGate(unittest.IsolatedAsyncioTestCase):
+    async def _start_picker(self, *, mode: str):
+        module = _load_terminal_router_module()
+        state = {"app_kwargs": None, "sites": []}
+
+        class FakeRunner:
+            def __init__(self, app, access_log=None) -> None:
+                self.app = app
+                self.set_up = False
+                self.cleaned_up = False
+
+            async def setup(self) -> None:
+                self.set_up = True
+
+            async def cleanup(self) -> None:
+                self.cleaned_up = True
+
+        class FakeSite:
+            def __init__(self, runner, host, port) -> None:
+                self.runner = runner
+                self.host = host
+                self.port = port
+                self.started = False
+
+            async def start(self) -> None:
+                self.started = True
+                state["sites"].append(self)
+
+        def app_factory(apps_service, **kwargs):
+            state["app_kwargs"] = kwargs
+            return object()
+
+        config = RouterConfig(password=b"browser-pw", browser_mode=mode)
+        runner = await module.start_browser_picker(
+            config,
+            AppsService(),
+            app_factory=app_factory,
+            runner_factory=FakeRunner,
+            site_factory=FakeSite,
+        )
+        return runner, state
+
+    async def test_off_mode_still_binds_picker_with_disabled_affordances(self) -> None:
+        # Off mode keeps main's behavior: the picker listener binds and serves
+        # the disabled start page. Its port must not stay unbound.
+        runner, state = await self._start_picker(mode="off")
+        self.assertIsNotNone(runner)
+        self.assertTrue(runner.set_up)
+        self.assertEqual(len(state["sites"]), 1)
+        self.assertTrue(state["sites"][0].started)
+        self.assertEqual(state["app_kwargs"], {"browser_enabled": False})
+
+    async def test_remote_mode_binds_picker_with_enabled_affordances(self) -> None:
+        runner, state = await self._start_picker(mode="remote")
+        self.assertIsNotNone(runner)
+        self.assertEqual(len(state["sites"]), 1)
+        self.assertEqual(state["app_kwargs"], {"browser_enabled": True})
+
+
 class TestBrowserOpenEndpointIntegration(unittest.IsolatedAsyncioTestCase):
     async def _start_router(self, config: RouterConfig, target: DetectedApp):
         module = _load_terminal_router_module()

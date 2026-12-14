@@ -804,19 +804,12 @@ async def start_browser_picker(
         runner_factory = web.AppRunner
     if site_factory is None:
         site_factory = web.TCPSite
-    # The app picker is Chromium's start page, so it only exists beside the
-    # in-container browser stack. In local/off mode its port stays unbound.
-    if not config.browser_runtime_enabled:
-        LOGGER.info(
-            "browser picker not started (mode=%s)", config.browser_mode
-        )
-        return None
     runner: Optional[web.AppRunner] = None
     try:
         runner = runner_factory(
             app_factory(
                 apps_service,
-                browser_enabled=config.browser_runtime_enabled,
+                browser_enabled=config.browser_affordances_visible,
             ),
             access_log=None,
         )
