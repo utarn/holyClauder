@@ -1439,18 +1439,22 @@ DISABLED_BODY="$(curl -s --max-time 5 -u ":${PASSWORD}" \
     "http://127.0.0.1:${DISABLED_BROWSER_PORT}/" || true)"
 printf '%s' "$DISABLED_BODY" | grep -qi 'disabled' \
     || fail "disabled browser surface did not explain the state: ${DISABLED_BODY}"
-DISABLED_PICKER_BODY="$(exec_in "$DISABLED_NAME" python3 -c '
-import sys
-import urllib.request
+DISABLED_PICKER_OPEN="$(exec_in "$DISABLED_NAME" python3 -c '
+import socket
 
-sys.stdout.write(
-    urllib.request.urlopen(
-        "http://127.0.0.1:7685/", timeout=5
-    ).read().decode("utf-8", "replace")
-)
-' 2>/dev/null || true)"
-printf '%s' "$DISABLED_PICKER_BODY" | grep -qi 'disabled' \
-    || fail "disabled picker did not render a clear disabled state: ${DISABLED_PICKER_BODY:0:200}"
+sock = socket.socket()
+sock.settimeout(2)
+try:
+    sock.connect(("127.0.0.1", 7685))
+except OSError:
+    raise SystemExit(1)
+else:
+    raise SystemExit(0)
+finally:
+    sock.close()
+' 2>/dev/null && printf open || printf closed)"
+[ "$DISABLED_PICKER_OPEN" = "closed" ] \
+    || fail "disabled configuration bound the app picker on 127.0.0.1:7685"
 if exec_in "$DISABLED_NAME" bash -c 'pgrep -x chromium >/dev/null 2>&1'; then
     fail "disabled configuration started Chromium"
 fi

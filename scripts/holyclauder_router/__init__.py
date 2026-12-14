@@ -26,6 +26,7 @@ from .apps import (
 )
 from .browser import (
     BROWSER_DISABLED_MESSAGE,
+    BROWSER_LOCAL_MODE_MESSAGE,
     BROWSER_UNAVAILABLE_MESSAGE,
     browser_reserved_ports,
     browser_surface_url,
@@ -310,6 +311,7 @@ from .uploads import (
 
 __all__ = [
     "BROWSER_DISABLED_MESSAGE",
+    "BROWSER_LOCAL_MODE_MESSAGE",
     "BROWSER_MODE_LOCAL",
     "BROWSER_MODE_OFF",
     "BROWSER_MODE_REMOTE",

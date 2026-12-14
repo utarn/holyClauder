@@ -14,7 +14,8 @@ upstream noVNC request while app-level ``Bearer``/custom headers are preserved.
 
 A disabled browser (``HOLYCLAUDER_BROWSER_ENABLED=0``) does not start Chromium
 or bind the VNC/noVNC/CDP ports. The surface stays reachable solely to return a
-clear 503 explaining how to enable it.
+clear 503 explaining how to enable it. In ``local`` mode the surface stays up
+too, returning a 503 that explains the browser lives on the host instead.
 """
 from __future__ import annotations
 
@@ -39,6 +40,8 @@ except ImportError:  # pragma: no cover - multidict ships with aiohttp
     CIMultiDict = None  # type: ignore[assignment,misc]
 
 from .config import (
+    BROWSER_MODE_LOCAL,
+    BROWSER_MODE_OFF,
     WWW_AUTHENTICATE,
     RouterConfig,
 )
@@ -61,6 +64,14 @@ BROWSER_DISABLED_MESSAGE = (
     "Remote browser is disabled.\n"
     "Set HOLYCLAUDER_BROWSER_ENABLED=1 in .env and restart the stack "
     "(docker compose up -d) to enable Chromium and noVNC.\n"
+)
+
+BROWSER_LOCAL_MODE_MESSAGE = (
+    "Remote browser is not used in local mode.\n"
+    "Open apps in your own browser at http://127.0.0.1:<port>. "
+    "To enable the in-container browser, set "
+    "HOLYCLAUDER_BROWSER_MODE=remote and restart the stack "
+    "(docker compose up -d).\n"
 )
 
 BROWSER_UNAVAILABLE_MESSAGE = (
@@ -415,8 +426,12 @@ async def handle_browser_surface(request: web.Request) -> web.StreamResponse:
     )
     if config is None:
         return web.Response(status=503, text=BROWSER_UNAVAILABLE_MESSAGE)
-    if not config.browser_affordances_visible:
+    if config.browser_mode == BROWSER_MODE_OFF:
         return web.Response(status=503, text=BROWSER_DISABLED_MESSAGE)
+    if config.browser_mode == BROWSER_MODE_LOCAL:
+        # No noVNC asset or WebSocket exists behind this listener in local
+        # mode; every path (including /websockify) explains the state instead.
+        return web.Response(status=503, text=BROWSER_LOCAL_MODE_MESSAGE)
 
     session = app.get("session") if hasattr(app, "get") else None
     if session is None:
