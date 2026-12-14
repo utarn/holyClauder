@@ -27,6 +27,10 @@
 #   - the image itself bakes no profile, cookie, Preferences, or download state
 #   - a disabled configuration returns a clear 503 and starts no Chromium or
 #     noVNC/VNC listeners
+#   - a local-mode configuration is browser-free: no Xvfb/Chromium/x11vnc/
+#     websockify processes, no 5900/6080/9222/7685 listeners, the browser
+#     surface returns the local-mode 503, /api/apps reports browser_mode=local,
+#     and the terminal router still serves /
 #
 # Skipped (exit 0) when the image is not present, so it is safe in a checkout
 # without a local build. Run with a 4-vCPU cap after building:
@@ -58,10 +62,13 @@ run_capped() {
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/holyclauder-browser.XXXXXX")"
 ENABLED_NAME="holyclauder-browser-smoke-$$"
 DISABLED_NAME="holyclauder-browser-disabled-$$"
+LOCAL_NAME="holyclauder-browser-local-$$"
 ENABLED_TERM_PORT="${HOLYCLAUDER_SMOKE_PORT:-17685}"
 ENABLED_BROWSER_PORT="${HOLYCLAUDER_SMOKE_BROWSER_PORT:-17686}"
 DISABLED_TERM_PORT="${HOLYCLAUDER_SMOKE_DISABLED_PORT:-17689}"
 DISABLED_BROWSER_PORT="${HOLYCLAUDER_SMOKE_DISABLED_BROWSER_PORT:-17690}"
+LOCAL_TERM_PORT="${HOLYCLAUDER_SMOKE_LOCAL_PORT:-17691}"
+LOCAL_BROWSER_PORT="${HOLYCLAUDER_SMOKE_LOCAL_BROWSER_PORT:-17692}"
 PUID_VALUE="${PUID:-$(id -u)}"
 PGID_VALUE="${PGID:-$(id -g)}"
 [ "$PUID_VALUE" -eq 0 ] && PUID_VALUE=1000
@@ -71,7 +78,8 @@ cleanup() {
     local status=$?
     trap - EXIT
     set +e
-    docker rm -f "$ENABLED_NAME" "$DISABLED_NAME" >/dev/null 2>&1 || true
+    docker rm -f "$ENABLED_NAME" "$DISABLED_NAME" "$LOCAL_NAME" \
+        >/dev/null 2>&1 || true
     rm -rf "$TMP_ROOT"
     exit "$status"
 }
@@ -79,7 +87,7 @@ trap cleanup EXIT
 
 fail() {
     printf '[browser-smoke] FAIL: %s\n' "$*" >&2
-    for name in "$ENABLED_NAME" "$DISABLED_NAME"; do
+    for name in "$ENABLED_NAME" "$DISABLED_NAME" "$LOCAL_NAME"; do
         if docker inspect "$name" >/dev/null 2>&1; then
             printf '[browser-smoke] --- logs: %s ---\n' "$name" >&2
             docker logs --tail 80 "$name" >&2 || true
@@ -96,12 +104,18 @@ make_mounts() {
 
 run_stack() {
     local name="$1" terminal_port="$2" browser_port="$3" enabled="$4" root="$5"
+    local mode="${6:-}"
+    local -a mode_env=()
+    if [ -n "$mode" ]; then
+        mode_env=(-e "HOLYCLAUDER_BROWSER_MODE=$mode")
+    fi
     run_capped docker run -d --name "$name" \
         --shm-size=2g \
         -e TTYD_PASSWORD="$PASSWORD" \
         -e PUID="$PUID_VALUE" \
         -e PGID="$PGID_VALUE" \
         -e HOLYCLAUDER_BROWSER_ENABLED="$enabled" \
+        "${mode_env[@]}" \
         -e HOLYCLAUDER_BROWSER_PORT="$browser_port" \
         -e HOLYCLAUDER_BROWSER_CONTAINER_PORT="$BROWSER_CONTAINER_PORT" \
         -e HOLYCLAUDER_BROWSER_PICKER_PORT="$BROWSER_PICKER_CONTAINER_PORT" \
@@ -176,6 +190,7 @@ recreate_enabled_container() {
 
 make_mounts "$TMP_ROOT/enabled"
 make_mounts "$TMP_ROOT/disabled"
+make_mounts "$TMP_ROOT/local"
 printf 'holyclauder-browser-smoke-native-origin\n' \
     > "$TMP_ROOT/enabled/workspace/asset.txt"
 cat > "$TMP_ROOT/enabled/workspace/index.html" <<'HTML'
@@ -1474,4 +1489,74 @@ for port in 5900 6080 9222; do
 done
 printf '[browser-smoke] disabled: 503 clear error, no Chromium/Xvfb/x11vnc/websockify, no 5900/6080/9222 listeners\n'
 
-printf '[browser-smoke] PASS: auth/exposure, noVNC WebSocket, desktop+mobile client fit and touch pointer, Chromium CDP render, loopback-only VNC/noVNC/CDP, 0700 profile, workspace downloads via Files route, persistence across recreation, clean-after-profile-removal, no baked state, disabled mode starts no browser processes\n'
+# --- Local mode: browser-free image and an explanatory surface ---------------
+# `local` uses the browser on the machine running Docker, so the in-container
+# stack must not start. The router and browser-surface listeners stay up so the
+# surface can explain the mode, but VNC/noVNC/CDP and the app picker must not be
+# bound. Fail closed if the container is not actually running.
+run_stack "$LOCAL_NAME" "$LOCAL_TERM_PORT" "$LOCAL_BROWSER_PORT" 1 \
+    "$TMP_ROOT/local" local
+LOCAL_RUNNING="$(docker inspect -f '{{.State.Running}}' "$LOCAL_NAME" 2>/dev/null || true)"
+[ "$LOCAL_RUNNING" = "true" ] \
+    || fail "local-mode container is not running (State.Running='${LOCAL_RUNNING:-none}')"
+wait_for_http "http://127.0.0.1:${LOCAL_TERM_PORT}/" 401 "terminal router (local mode)"
+wait_for_http "http://127.0.0.1:${LOCAL_BROWSER_PORT}/" 503 "browser surface (local mode)" auth
+LOCAL_BODY="$(curl -s --max-time 5 -u ":${PASSWORD}" \
+    "http://127.0.0.1:${LOCAL_BROWSER_PORT}/" || true)"
+printf '%s' "$LOCAL_BODY" | grep -qi 'local mode' \
+    || fail "local-mode browser surface did not explain local mode: ${LOCAL_BODY:0:200}"
+printf '%s' "$LOCAL_BODY" | grep -q 'HOLYCLAUDER_BROWSER_MODE=remote' \
+    || fail "local-mode browser surface did not explain how to switch back: ${LOCAL_BODY:0:200}"
+
+LOCAL_APPS_JSON=""
+LOCAL_APPS_DEADLINE=$((SECONDS + TIMEOUT))
+while :; do
+    LOCAL_APPS_JSON="$(curl -s --max-time 10 -u ":${PASSWORD}" \
+        "http://127.0.0.1:${LOCAL_TERM_PORT}/api/apps" || true)"
+    if [ -n "$LOCAL_APPS_JSON" ] && printf '%s' "$LOCAL_APPS_JSON" | python3 -c '
+import json
+import sys
+
+data = json.load(sys.stdin)
+assert data.get("ok") is True, data
+assert data.get("browser_mode") == "local", data.get("browser_mode")
+' 2>/dev/null; then
+        break
+    fi
+    [ "$SECONDS" -lt "$LOCAL_APPS_DEADLINE" ] \
+        || fail "GET /api/apps did not report ok=true browser_mode=local: ${LOCAL_APPS_JSON:0:200}"
+    sleep 1
+done
+
+if exec_in "$LOCAL_NAME" bash -c 'pgrep -x chromium >/dev/null 2>&1'; then
+    fail "local mode started Chromium"
+fi
+if exec_in "$LOCAL_NAME" bash -c 'pgrep -x Xvfb >/dev/null 2>&1'; then
+    fail "local mode started Xvfb"
+fi
+if exec_in "$LOCAL_NAME" bash -c 'pgrep -x x11vnc >/dev/null 2>&1'; then
+    fail "local mode started x11vnc"
+fi
+if exec_in "$LOCAL_NAME" bash -c 'pgrep -f "[w]ebsockify" >/dev/null 2>&1'; then
+    fail "local mode started websockify/noVNC"
+fi
+
+LOCAL_LISTENERS="$(exec_in "$LOCAL_NAME" bash -c 'ss -ltn 2>/dev/null' || true)"
+for port in 5900 6080 9222 7685; do
+    printf '%s\n' "$LOCAL_LISTENERS" | grep -Eq ":${port}[[:space:]]" \
+        && fail "local mode reserved browser port ${port}"
+done
+
+LOCAL_PUBLISHED="$(docker port "$LOCAL_NAME" 2>/dev/null || true)"
+case "$LOCAL_PUBLISHED" in
+    *"5900/tcp"*|*"6080/tcp"*|*"9222/tcp"*|*"7685/tcp"*)
+        fail "local mode leaked VNC/noVNC/CDP/picker into published host ports: $LOCAL_PUBLISHED"
+        ;;
+esac
+printf '%s\n' "$LOCAL_PUBLISHED" | grep -q '7681/tcp' \
+    || fail "local mode did not publish the terminal router port 7681: ${LOCAL_PUBLISHED:-none}"
+printf '%s\n' "$LOCAL_PUBLISHED" | grep -q '7684/tcp' \
+    || fail "local mode did not publish the browser surface port 7684: ${LOCAL_PUBLISHED:-none}"
+printf '[browser-smoke] local: healthy, local-mode 503, browser_mode=local, no browser processes, no 5900/6080/9222/7685 listeners\n'
+
+printf '[browser-smoke] PASS: auth/exposure, noVNC WebSocket, desktop+mobile client fit and touch pointer, Chromium CDP render, loopback-only VNC/noVNC/CDP, 0700 profile, workspace downloads via Files route, persistence across recreation, clean-after-profile-removal, no baked state, disabled mode starts no browser processes, local mode is browser-free with an explanatory 503 and browser_mode=local\n'
