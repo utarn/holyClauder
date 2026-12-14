@@ -475,12 +475,41 @@ test('CONTEXT.md is the single glossary with HolyGravity vocabulary', () => {
     'Plugin seed',
     'Managed rules',
     'Remote browser',
+    'Local browser mode',
     'Browser surface',
     'App picker',
     'Browser profile',
     'Browser downloads',
   ]) {
     assert.ok(context.includes(term), `CONTEXT.md is missing ${term}`);
+  }
+});
+
+test('the docs document the browser mode switch, its values, and legacy precedence', () => {
+  for (const text of [docs, envExample]) {
+    assert.ok(
+      text.includes('HOLYCLAUDER_BROWSER_MODE'),
+      'the browser mode switch is undocumented',
+    );
+    for (const mode of ['remote', 'local', 'off']) {
+      assert.match(
+        text,
+        new RegExp(`\\b${mode}\\b`, 'i'),
+        `the '${mode}' browser mode is undocumented`,
+      );
+    }
+    assert.match(
+      text,
+      /legacy[\s\S]*HOLYCLAUDER_BROWSER_ENABLED/i,
+      'the legacy browser switch is not documented as an alias',
+    );
+  }
+  for (const setting of [
+    'HOLYCLAUDER_BROWSER_MODE=remote',
+    'HOLYCLAUDER_BROWSER_MODE=local',
+    'HOLYCLAUDER_BROWSER_MODE=off',
+  ]) {
+    assert.ok(docs.includes(setting), `the docs are missing ${setting}`);
   }
 });
 
@@ -501,6 +530,9 @@ test('the remote-browser ADR records the exposure, profile, and privacy decision
     'text only',
     'TLS',
     'HOLYCLAUDER_BROWSER_ENABLED=0',
+    'HOLYCLAUDER_BROWSER_MODE',
+    'local mode',
+    '`off`',
     'single-user',
   ]) {
     assert.ok(

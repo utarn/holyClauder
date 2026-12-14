@@ -57,6 +57,16 @@ imports, and WebSockets work without a path prefix. x11vnc and noVNC stay
 loopback-only.
 _Avoid_: headless browser, preview browser
 
+**Local browser mode**:
+`HOLYCLAUDER_BROWSER_MODE=local`: the browser is the one on the machine running
+Docker. No in-container Chromium, Xvfb, VNC, or **App picker** runs; the
+**Dashboard** and **Studio** open apps at their loopback direct URL
+(`http://127.0.0.1:<published port>`), and the **browser surface** returns a
+`503` explaining local mode. Same-machine only: use the **Remote browser** for
+LAN clients, tunnels, and other machines, or loopback points at the viewer's
+own machine.
+_Avoid_: host browser, local preview
+
 **Browser profile**:
 The private host bind mount at `${HOLYCLAUDER_BROWSER_PROFILE_DIR}`
 (default `./data/browser`, mode `0700`) that holds Chromium cookies, stored

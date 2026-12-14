@@ -17,6 +17,24 @@ workspace mount. The stack is supervised by the s6 `terminal-browser` longrun as
 the non-root `dev` user, and `HOLYCLAUDER_BROWSER_ENABLED=0` starts nothing and
 returns `503` from the surface.
 
+## Browser modes
+
+`HOLYCLAUDER_BROWSER_MODE` selects how apps are opened. `remote` (the default)
+is the in-container Chromium/Xvfb/noVNC stack described above. `local` uses the
+browser on the machine running Docker: no Xvfb, Chromium, x11vnc, websockify, or
+**app picker** starts, the **Dashboard** and **Studio** open apps at their
+loopback direct URL (`http://127.0.0.1:<published port>`), and the **browser
+surface** returns a `503` explaining local mode. Local mode is an extension of
+this decision, not a reversal: it assumes the viewer's browser and Docker run on
+the same machine, so `remote` is required for LAN clients, tunnels, and other
+machines. `off` starts nothing and is the disabled state previously reached with
+`HOLYCLAUDER_BROWSER_ENABLED=0`; the surface returns `503`.
+
+The mode wins when both variables are set. An unset or empty mode falls back to
+the legacy `HOLYCLAUDER_BROWSER_ENABLED` alias: false-like values (`0`, `false`,
+`no`, `off`) select `off`, while true-like or unset values select `remote`. An
+unrecognized non-empty mode falls back to that legacy resolution and is logged.
+
 ## Considered options
 
 - **Serve the browser under `/browser` on the existing `7681` router** —
