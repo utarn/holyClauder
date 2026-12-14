@@ -246,10 +246,18 @@ services:
       - HOLYCLAUDER_UPLOAD_TTL_DAYS=${HOLYCLAUDER_UPLOAD_TTL_DAYS:-7}
 
       # --- Remote browser (Chromium on Xvfb, streamed through noVNC) ---------
-      # Enabled by default. Disabled mode starts no Xvfb/Chromium/VNC/noVNC and
-      # the authenticated browser surface returns a clear 503; the browser
-      # stack ports are never bound, so nothing is reserved beyond the router
-      # surface listener itself.
+      # Browser mode: `remote` (default; the in-container browser stack),
+      # `local` (use the browser on the machine running Docker; no Xvfb,
+      # Chromium, x11vnc, websockify, or app picker), or `off` (no browser
+      # affordances). The default is intentionally empty so an unset mode falls
+      # back to the legacy HOLYCLAUDER_BROWSER_ENABLED alias below; when both
+      # are set, HOLYCLAUDER_BROWSER_MODE wins.
+      - HOLYCLAUDER_BROWSER_MODE=${HOLYCLAUDER_BROWSER_MODE:-}
+      # Legacy alias for the browser mode, kept so existing .env files keep
+      # working. Enabled by default. Disabled mode starts no
+      # Xvfb/Chromium/VNC/noVNC and the authenticated browser surface returns a
+      # clear 503; the browser stack ports are never bound, so nothing is
+      # reserved beyond the router surface listener itself.
       - HOLYCLAUDER_BROWSER_ENABLED=${HOLYCLAUDER_BROWSER_ENABLED:-1}
       # Host-side port the authenticated surface is published on. The router
       # derives Dashboard/Studio links from the request host plus this port.

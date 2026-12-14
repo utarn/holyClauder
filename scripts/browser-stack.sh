@@ -11,21 +11,56 @@
 # only. The only public entry point is the terminal router's authenticated
 # browser surface, which proxies noVNC at the origin root.
 #
-# When HOLYCLAUDER_BROWSER_ENABLED=0 the script starts nothing and blocks on a
-# harmless sleep so s6 does not restart-loop; the router surface returns a clear
-# 503 for the disabled state.
+# HOLYCLAUDER_BROWSER_MODE selects how a browser is provided. Only `remote`
+# (the default) runs the in-container stack. `local` uses the browser on the
+# machine running Docker, and `off` disables browser affordances; both start
+# nothing and block on a harmless sleep so s6 does not restart-loop. The legacy
+# HOLYCLAUDER_BROWSER_ENABLED alias still works when the mode is unset/empty;
+# the mode wins when both are set.
 # ==============================================================================
 set -u
 
 log() { printf '[terminal-browser] %s\n' "$*" >&2; }
 
-enabled="${HOLYCLAUDER_BROWSER_ENABLED:-1}"
-case "$(printf '%s' "$enabled" | tr '[:upper:]' '[:lower:]')" in
-    0|false|no|off)
-        log "disabled (HOLYCLAUDER_BROWSER_ENABLED=${enabled}); not starting Xvfb, Chromium, x11vnc, or noVNC"
-        exec sleep infinity
-        ;;
-esac
+# BEGIN browser-mode gate
+resolve_browser_mode() {
+    local raw_mode legacy_mode
+    raw_mode="$(printf '%s' "${HOLYCLAUDER_BROWSER_MODE:-}" \
+        | tr '[:upper:]' '[:lower:]' \
+        | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+    case "$raw_mode" in
+        remote|local|off)
+            printf '%s' "$raw_mode"
+            return 0
+            ;;
+    esac
+    if [ -n "$raw_mode" ]; then
+        log "unrecognized HOLYCLAUDER_BROWSER_MODE='${HOLYCLAUDER_BROWSER_MODE}'; falling back to HOLYCLAUDER_BROWSER_ENABLED"
+    fi
+    legacy_mode="${HOLYCLAUDER_BROWSER_ENABLED:-1}"
+    legacy_mode="$(printf '%s' "$legacy_mode" \
+        | tr '[:upper:]' '[:lower:]' \
+        | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+    case "$legacy_mode" in
+        0|false|no|off)
+            printf '%s' 'off'
+            ;;
+        *)
+            printf '%s' 'remote'
+            ;;
+    esac
+}
+
+browser_mode_starts_stack() {
+    [ "$1" = "remote" ]
+}
+# END browser-mode gate
+
+BROWSER_MODE="$(resolve_browser_mode)"
+if ! browser_mode_starts_stack "$BROWSER_MODE"; then
+    log "browser mode is ${BROWSER_MODE}; not starting Xvfb, Chromium, x11vnc, or noVNC"
+    exec sleep infinity
+fi
 
 DISPLAY_NUM="${HOLYCLAUDER_BROWSER_DISPLAY:-:99}"
 RESOLUTION="${HOLYCLAUDER_BROWSER_RESOLUTION:-1440x900x24}"

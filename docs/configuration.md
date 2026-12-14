@@ -46,7 +46,8 @@ DevTools endpoint bind `127.0.0.1` inside the container and are never published.
 
 | Variable | Default | Meaning / override |
 | --- | --- | --- |
-| `HOLYCLAUDER_BROWSER_ENABLED` | `1` | Enables the in-container Chromium/noVNC stack. `0` starts no Xvfb, Chromium, x11vnc, or websockify; the browser surface returns a clear 503 explaining how to enable it. |
+| `HOLYCLAUDER_BROWSER_MODE` | `remote` (unset) | Selects `remote` (the in-container **remote browser** stack), `local` (use the browser on the machine running Docker; no Xvfb, Chromium, x11vnc, websockify, or **app picker**), or `off` (no browser affordances). Unset or empty falls back to the legacy `HOLYCLAUDER_BROWSER_ENABLED` alias; when both are set, the mode wins. |
+| `HOLYCLAUDER_BROWSER_ENABLED` | `1` | Legacy alias for `HOLYCLAUDER_BROWSER_MODE`. Enables the in-container Chromium/noVNC stack. `0` starts no Xvfb, Chromium, x11vnc, or websockify; the browser surface returns a clear 503 explaining how to enable it. Prefer `HOLYCLAUDER_BROWSER_MODE`. |
 | `HOLYCLAUDER_BROWSER_PORT` | `27683` | Loopback host port for the authenticated **browser surface**. Open `http://127.0.0.1:27683/` and use the same `TTYD_PASSWORD` Basic auth. |
 | `HOLYCLAUDER_BROWSER_CONTAINER_PORT` | `7684` | Container-side terminal-router listener mapped from `HOLYCLAUDER_BROWSER_PORT`. |
 | `HOLYCLAUDER_BROWSER_PICKER_PORT` | `7685` | Loopback-only in-container port for Chromium's start-page **app picker**. It lists running apps at their native origins (in-container `localhost`, sibling service DNS/bridge address, or `host.docker.internal` for host apps) and includes an address bar for arbitrary URLs. Never published; only the in-container browser reaches it. |

@@ -6,6 +6,8 @@
 # project:
 #   - `docker compose -f docker-compose.yml config -q` validates
 #   - services are exactly holyclauder, pgadmin, and postgres
+#   - the browser mode passes through with an empty default and a local
+#     override renders into the container environment
 #   - terminal/web/SSH/Postgres/dev ports, bind mounts, named volumes, active
 #     environment, restart policies, shm_size, bridge network, extra_hosts,
 #     depends_on, and healthchecks match the contract
@@ -130,6 +132,12 @@ trap cleanup EXIT
 # any local .env, so the assertions see the documented defaults.
 # ------------------------------------------------------------------------------
 compose_config() {
+    local -a browser_mode_env=()
+    if [ -n "${HOLYCLAUDER_COMPOSE_BROWSER_MODE:-}" ]; then
+        browser_mode_env+=(
+            "HOLYCLAUDER_BROWSER_MODE=${HOLYCLAUDER_COMPOSE_BROWSER_MODE}"
+        )
+    fi
     run_capped env \
         -u HOLYCLAUDER_WORKSPACE \
         -u HOLYCLAUDER_CLAUDE_DIR \
@@ -141,6 +149,7 @@ compose_config() {
         -u HOLYCLAUDER_DOCKER_SOCKET \
         -u HOLYCLAUDER_TERMINAL_PORT \
         -u HOLYCLAUDER_BROWSER_PORT \
+        -u HOLYCLAUDER_BROWSER_MODE \
         -u HOLYCLAUDER_BROWSER_ENABLED \
         -u HOLYCLAUDER_BROWSER_CONTAINER_PORT \
         -u HOLYCLAUDER_BROWSER_PICKER_PORT \
@@ -168,6 +177,7 @@ compose_config() {
         -u POSTGRES_USER -u POSTGRES_PASSWORD -u POSTGRES_DB \
         -u PUID -u PGID -u TZ -u NODE_OPTIONS \
         TTYD_PASSWORD=dummy \
+        "${browser_mode_env[@]}" \
         docker compose --project-directory "$REPO_ROOT" --env-file "$EMPTY_ENV" \
         -f "$COMPOSE_FILE" "$@"
 }
@@ -323,6 +333,7 @@ required_env = {
     "CLAUDE_CODE_PLUGIN_PREFER_HTTPS": "1",
     "HOLYCLAUDER_PUBLISHED_PORTS": "3000,5173,5174,5175,4321,4322,4323,4173,4174,4175,8000,8001,8002",
     "HOLYCLAUDER_UPLOAD_TTL_DAYS": "7",
+    "HOLYCLAUDER_BROWSER_MODE": "",
     "HOLYCLAUDER_BROWSER_ENABLED": "1",
     "HOLYCLAUDER_BROWSER_PORT": "27683",
     "HOLYCLAUDER_BROWSER_CONTAINER_PORT": "7684",
@@ -519,6 +530,44 @@ PY
 }
 
 # ------------------------------------------------------------------------------
+# 2b. A non-empty HOLYCLAUDER_BROWSER_MODE reaches the container environment
+#     while the legacy alias is still preserved.
+# ------------------------------------------------------------------------------
+check_browser_mode_override() {
+    local local_json="$TMP_ROOT/config-local.json"
+    HOLYCLAUDER_COMPOSE_BROWSER_MODE=local compose_config config --format json \
+        > "$local_json" \
+        || fail "could not render the Compose file with HOLYCLAUDER_BROWSER_MODE=local"
+    python3 - "$local_json" <<'PY' \
+        || fail "browser-mode Compose render assertion failed"
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    doc = json.load(handle)
+env = (doc.get("services") or {}).get("holyclauder", {}).get("environment") or {}
+if env.get("HOLYCLAUDER_BROWSER_MODE") != "local":
+    print(
+        "[compose-contract] config error: HOLYCLAUDER_BROWSER_MODE="
+        f"{env.get('HOLYCLAUDER_BROWSER_MODE')!r}, expected 'local'",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+if env.get("HOLYCLAUDER_BROWSER_ENABLED") != "1":
+    print(
+        "[compose-contract] config error: the legacy "
+        "HOLYCLAUDER_BROWSER_ENABLED entry must stay present",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+print(
+    "[compose-contract] browser mode render: "
+    "HOLYCLAUDER_BROWSER_MODE=local with legacy alias preserved"
+)
+PY
+}
+
+# ------------------------------------------------------------------------------
 # 3. The thirteen dev-app ports, the web port, SSH, and the Postgres host port
 #    are all published on loopback by default.
 # ------------------------------------------------------------------------------
@@ -553,6 +602,7 @@ check_annotations() {
     local marker
     local -a markers=(
         'HOLYCLAUDER_TERMINAL_PORT'
+        'HOLYCLAUDER_BROWSER_MODE'
         'HOLYCLAUDER_BROWSER_ENABLED'
         'HOLYCLAUDER_BROWSER_PORT'
         'HOLYCLAUDER_BROWSER_CONTAINER_PORT'
@@ -850,6 +900,7 @@ printf '[compose-contract] image=%s PUID=%s PGID=%s\n' "$IMAGE" "$PUID" "$PGID"
 
 validate_file
 check_contract_and_security
+check_browser_mode_override
 check_dev_ports
 check_annotations
 check_no_committed_secrets

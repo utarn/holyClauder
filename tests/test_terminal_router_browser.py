@@ -90,7 +90,9 @@ def _basic_header(password: str) -> str:
 class TestBrowserConfigAndHeaders(unittest.TestCase):
     def test_defaults_and_port_overrides(self) -> None:
         config = RouterConfig.from_env({"TTYD_PASSWORD": "pw"})
-        self.assertTrue(config.browser_enabled)
+        self.assertEqual(config.browser_mode, "remote")
+        self.assertTrue(config.browser_runtime_enabled)
+        self.assertTrue(config.browser_affordances_visible)
         self.assertEqual(config.browser_listen_host, "0.0.0.0")
         self.assertEqual(config.browser_listen_port, 7684)
         self.assertEqual(config.browser_backend, "http://127.0.0.1:6080")
@@ -126,7 +128,110 @@ class TestBrowserConfigAndHeaders(unittest.TestCase):
         self.assertEqual(custom.browser_host_port, 27683)
         self.assertEqual(custom.browser_picker_port, 7685)
 
-    def test_disable_parsing_is_explicit_and_defaults_enabled(self) -> None:
+    def test_browser_mode_resolution_and_derived_flags(self) -> None:
+        expected = {
+            "remote": (True, True),
+            "local": (False, True),
+            "off": (False, False),
+        }
+        for mode, (runtime, affordances) in expected.items():
+            with self.subTest(mode=mode):
+                config = RouterConfig.from_env(
+                    {
+                        "TTYD_PASSWORD": "pw",
+                        "HOLYCLAUDER_BROWSER_MODE": mode,
+                    }
+                )
+                self.assertEqual(config.browser_mode, mode)
+                self.assertIs(
+                    config.browser_runtime_enabled, runtime, mode
+                )
+                self.assertIs(
+                    config.browser_affordances_visible, affordances, mode
+                )
+
+    def test_browser_mode_precedence_matrix(self) -> None:
+        cases = {
+            # Unset/empty mode falls back to the legacy alias.
+            (): "remote",
+            (("HOLYCLAUDER_BROWSER_ENABLED", ""),): "remote",
+            (("HOLYCLAUDER_BROWSER_ENABLED", "1"),): "remote",
+            (("HOLYCLAUDER_BROWSER_ENABLED", "true"),): "remote",
+            (("HOLYCLAUDER_BROWSER_ENABLED", "0"),): "off",
+            (("HOLYCLAUDER_BROWSER_ENABLED", "FALSE"),): "off",
+            (("HOLYCLAUDER_BROWSER_ENABLED", "no"),): "off",
+            (("HOLYCLAUDER_BROWSER_ENABLED", "off"),): "off",
+            (("HOLYCLAUDER_BROWSER_ENABLED", " 0 "),): "off",
+            (("HOLYCLAUDER_BROWSER_ENABLED", " TRUE "),): "remote",
+            (("HOLYCLAUDER_BROWSER_MODE", ""),): "remote",
+            (
+                ("HOLYCLAUDER_BROWSER_MODE", ""),
+                ("HOLYCLAUDER_BROWSER_ENABLED", "0"),
+            ): "off",
+            # The mode wins when both are set.
+            (("HOLYCLAUDER_BROWSER_MODE", "remote"),): "remote",
+            (("HOLYCLAUDER_BROWSER_MODE", "local"),): "local",
+            (("HOLYCLAUDER_BROWSER_MODE", "off"),): "off",
+            # Case and surrounding whitespace are ignored.
+            (("HOLYCLAUDER_BROWSER_MODE", "  LoCaL  "),): "local",
+            (("HOLYCLAUDER_BROWSER_MODE", "OFF"),): "off",
+            (
+                ("HOLYCLAUDER_BROWSER_MODE", "local"),
+                ("HOLYCLAUDER_BROWSER_ENABLED", "0"),
+            ): "local",
+            (
+                ("HOLYCLAUDER_BROWSER_MODE", "remote"),
+                ("HOLYCLAUDER_BROWSER_ENABLED", "0"),
+            ): "remote",
+            (
+                ("HOLYCLAUDER_BROWSER_MODE", "off"),
+                ("HOLYCLAUDER_BROWSER_ENABLED", "1"),
+            ): "off",
+        }
+        for pairs, expected in cases.items():
+            env = {"TTYD_PASSWORD": "pw", **dict(pairs)}
+            with self.subTest(env=env, expected=expected):
+                config = RouterConfig.from_env(env)
+                self.assertEqual(config.browser_mode, expected)
+
+    def test_unknown_browser_mode_warns_and_falls_back_to_legacy(self) -> None:
+        with self.assertLogs("terminal-router", level="WARNING") as captured:
+            config = RouterConfig.from_env(
+                {
+                    "TTYD_PASSWORD": "pw",
+                    "HOLYCLAUDER_BROWSER_MODE": "sideways",
+                }
+            )
+        self.assertEqual(config.browser_mode, "remote")
+        self.assertTrue(
+            any(
+                "HOLYCLAUDER_BROWSER_MODE" in message
+                for message in captured.output
+            ),
+            captured.output,
+        )
+
+        with self.assertLogs("terminal-router", level="WARNING"):
+            disabled = RouterConfig.from_env(
+                {
+                    "TTYD_PASSWORD": "pw",
+                    "HOLYCLAUDER_BROWSER_MODE": "sideways",
+                    "HOLYCLAUDER_BROWSER_ENABLED": "0",
+                }
+            )
+        self.assertEqual(disabled.browser_mode, "off")
+
+        # A whitespace-only mode is empty, not unrecognized, and does not warn.
+        with self.assertNoLogs("terminal-router", level="WARNING"):
+            blank = RouterConfig.from_env(
+                {
+                    "TTYD_PASSWORD": "pw",
+                    "HOLYCLAUDER_BROWSER_MODE": "   ",
+                }
+            )
+        self.assertEqual(blank.browser_mode, "remote")
+
+    def test_legacy_disable_parsing_is_explicit_and_defaults_enabled(self) -> None:
         for disabled in ("0", "false", "FALSE", "no", "off"):
             config = RouterConfig.from_env(
                 {
@@ -134,7 +239,7 @@ class TestBrowserConfigAndHeaders(unittest.TestCase):
                     "HOLYCLAUDER_BROWSER_ENABLED": disabled,
                 }
             )
-            self.assertFalse(config.browser_enabled, disabled)
+            self.assertEqual(config.browser_mode, "off", disabled)
         for enabled in ("1", "true", "yes", "on", ""):
             config = RouterConfig.from_env(
                 {
@@ -142,7 +247,7 @@ class TestBrowserConfigAndHeaders(unittest.TestCase):
                     "HOLYCLAUDER_BROWSER_ENABLED": enabled,
                 }
             )
-            self.assertTrue(config.browser_enabled, enabled)
+            self.assertEqual(config.browser_mode, "remote", enabled)
 
     def test_request_headers_strip_router_basic_and_preserve_bearer(self) -> None:
         creds = expected_basic_credentials("browser-pw")
@@ -299,10 +404,10 @@ class TestBrowserSurfaceIntegration(unittest.IsolatedAsyncioTestCase):
         runner, port = await self._start_server(app)
         return runner, port, state
 
-    def _config(self, backend: str, *, enabled: bool = True, password: str = "browser-pw") -> RouterConfig:
+    def _config(self, backend: str, *, mode: str = "remote", password: str = "browser-pw") -> RouterConfig:
         return RouterConfig(
             password=password.encode("utf-8"),
-            browser_enabled=enabled,
+            browser_mode=mode,
             browser_backend=backend,
         )
 
@@ -333,7 +438,7 @@ class TestBrowserSurfaceIntegration(unittest.IsolatedAsyncioTestCase):
 
         # Disabled configuration: authenticated request gets a clear 503.
         disabled_runner, disabled_port = await self._start_server(
-            create_browser_app(self._config(backend, enabled=False))
+            create_browser_app(self._config(backend, mode="off"))
         )
         try:
             async with ClientSession() as client:
@@ -541,7 +646,7 @@ class TestBrowserOpenEndpointIntegration(unittest.IsolatedAsyncioTestCase):
             await runner.cleanup()
 
         disabled_config = RouterConfig(
-            password=b"open-pw", browser_enabled=False
+            password=b"open-pw", browser_mode="off"
         )
         disabled_runner, disabled_port = await self._start_router(
             disabled_config, target
@@ -949,6 +1054,128 @@ class TestBrowserImageContract(unittest.TestCase):
         xvfb_at = stack.index("Xvfb \"$DISPLAY_NUM\"")
         self.assertLess(disabled_at, xvfb_at, "disabled branch must run first")
 
+    def test_browser_stack_gates_every_non_remote_mode_before_xvfb(self) -> None:
+        stack = (REPO_ROOT / "scripts/browser-stack.sh").read_text(
+            encoding="utf-8"
+        )
+        match = re.search(
+            r"# BEGIN browser-mode gate\n(.*?)\n# END browser-mode gate",
+            stack,
+            re.S,
+        )
+        self.assertIsNotNone(match, "browser-mode gate block not found")
+        block = match.group(1)
+        # The gate must resolve the mode and block before Xvfb/Chromium.
+        self.assertLess(
+            stack.index("# BEGIN browser-mode gate"),
+            stack.index('Xvfb "$DISPLAY_NUM"'),
+        )
+        self.assertLess(
+            stack.index("exec sleep infinity"),
+            stack.index('Xvfb "$DISPLAY_NUM"'),
+            "local/off must block before the browser stack starts",
+        )
+        self.assertLess(
+            stack.index("exec sleep infinity"),
+            stack.index('command -v "$command"'),
+        )
+
+        source = (
+            "log() { printf '%s\\n' \"$*\" >&2; }\n"
+            f"{block}\n"
+            'mode="$(resolve_browser_mode)"\n'
+            'printf "mode=%s\\n" "$mode"\n'
+            'if browser_mode_starts_stack "$mode"; then\n'
+            "    printf 'start\\n'\n"
+            "else\n"
+            "    printf 'blocked\\n'\n"
+            "fi\n"
+        )
+        base_env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+        cases = {
+            (): ("remote", "start", False),
+            (("HOLYCLAUDER_BROWSER_MODE", "remote"),): (
+                "remote",
+                "start",
+                False,
+            ),
+            (("HOLYCLAUDER_BROWSER_MODE", "local"),): (
+                "local",
+                "blocked",
+                False,
+            ),
+            (("HOLYCLAUDER_BROWSER_MODE", "off"),): ("off", "blocked", False),
+            (("HOLYCLAUDER_BROWSER_MODE", " OFF "),): (
+                "off",
+                "blocked",
+                False,
+            ),
+            (
+                ("HOLYCLAUDER_BROWSER_MODE", "local"),
+                ("HOLYCLAUDER_BROWSER_ENABLED", "1"),
+            ): ("local", "blocked", False),
+            (
+                ("HOLYCLAUDER_BROWSER_MODE", "remote"),
+                ("HOLYCLAUDER_BROWSER_ENABLED", "0"),
+            ): ("remote", "start", False),
+            (("HOLYCLAUDER_BROWSER_ENABLED", "0"),): (
+                "off",
+                "blocked",
+                False,
+            ),
+            (("HOLYCLAUDER_BROWSER_ENABLED", "false"),): (
+                "off",
+                "blocked",
+                False,
+            ),
+            (("HOLYCLAUDER_BROWSER_ENABLED", " 0 "),): (
+                "off",
+                "blocked",
+                False,
+            ),
+            (("HOLYCLAUDER_BROWSER_ENABLED", "1"),): (
+                "remote",
+                "start",
+                False,
+            ),
+            (
+                ("HOLYCLAUDER_BROWSER_MODE", ""),
+                ("HOLYCLAUDER_BROWSER_ENABLED", "0"),
+            ): ("off", "blocked", False),
+            (
+                ("HOLYCLAUDER_BROWSER_MODE", "   "),
+                ("HOLYCLAUDER_BROWSER_ENABLED", "0"),
+            ): ("off", "blocked", False),
+            (("HOLYCLAUDER_BROWSER_MODE", "sideways"),): (
+                "remote",
+                "start",
+                True,
+            ),
+            (
+                ("HOLYCLAUDER_BROWSER_MODE", "sideways"),
+                ("HOLYCLAUDER_BROWSER_ENABLED", "0"),
+            ): ("off", "blocked", True),
+        }
+        for pairs, (mode, decision, warns) in cases.items():
+            with self.subTest(env=dict(pairs)):
+                env = {**base_env, **dict(pairs)}
+                result = subprocess.run(
+                    ["bash", "-c", source],
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(
+                    result.stdout.splitlines(), [f"mode={mode}", decision]
+                )
+                self.assertEqual(
+                    "unrecognized HOLYCLAUDER_BROWSER_MODE" in result.stderr,
+                    warns,
+                    result.stderr,
+                )
+
     def test_browser_stack_picker_port_falls_back_without_exiting(self) -> None:
         stack = (REPO_ROOT / "scripts/browser-stack.sh").read_text(
             encoding="utf-8"
@@ -1017,6 +1244,7 @@ class TestBrowserImageContract(unittest.TestCase):
         )
         env = service["environment"]
         for expected in (
+            "HOLYCLAUDER_BROWSER_MODE=${HOLYCLAUDER_BROWSER_MODE:-}",
             "HOLYCLAUDER_BROWSER_ENABLED=${HOLYCLAUDER_BROWSER_ENABLED:-1}",
             "HOLYCLAUDER_BROWSER_CONTAINER_PROFILE_DIR="
             "/home/dev/.config/holyclauder/browser",
@@ -1026,6 +1254,7 @@ class TestBrowserImageContract(unittest.TestCase):
     def test_env_example_documents_every_browser_knob(self) -> None:
         env_example = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
         for name in (
+            "HOLYCLAUDER_BROWSER_MODE",
             "HOLYCLAUDER_BROWSER_ENABLED",
             "HOLYCLAUDER_BROWSER_PORT",
             "HOLYCLAUDER_BROWSER_CONTAINER_PORT",
@@ -1041,6 +1270,12 @@ class TestBrowserImageContract(unittest.TestCase):
         self.assertIn(
             "HOLYCLAUDER_BROWSER_DOWNLOAD_DIR=/workspace/.downloads", env_example
         )
+        # The three modes and the desktop/server recommendation are documented.
+        for token in ("remote", "local", "off"):
+            self.assertIn(token, env_example, token)
+        for token in ("Windows", "macOS", "servers", "headless", "LAN", "tunnels"):
+            self.assertIn(token, env_example, token)
+        self.assertIn("HOLYCLAUDER_BROWSER_ENABLED", env_example)
 
     def test_download_dir_defaults_inside_the_workspace_mount(self) -> None:
         self.assertEqual(DEFAULT_BROWSER_DOWNLOAD_DIR, "/workspace/.downloads")

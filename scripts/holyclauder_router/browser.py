@@ -415,7 +415,7 @@ async def handle_browser_surface(request: web.Request) -> web.StreamResponse:
     )
     if config is None:
         return web.Response(status=503, text=BROWSER_UNAVAILABLE_MESSAGE)
-    if not config.browser_enabled:
+    if not config.browser_affordances_visible:
         return web.Response(status=503, text=BROWSER_DISABLED_MESSAGE)
 
     session = app.get("session") if hasattr(app, "get") else None

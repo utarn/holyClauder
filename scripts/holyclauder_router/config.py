@@ -1,6 +1,7 @@
 """Configuration primitives for the HolyClauder terminal router."""
 from __future__ import annotations
 
+import logging
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -19,6 +20,20 @@ DEFAULT_UPLOAD_TTL_DAYS = 7
 # Remote browser (Chromium on Xvfb streamed through noVNC). The browser stack
 # binds its VNC/noVNC/CDP ports to loopback inside the container; only the
 # terminal router's authenticated browser surface is published on the host.
+#
+# HOLYCLAUDER_BROWSER_MODE selects how a browser is provided:
+#   remote - the in-container Remote browser (Chromium on Xvfb via noVNC).
+#   local  - the browser on the machine running Docker; no container stack.
+#   off    - no browser affordances at all.
+# The mode wins over the legacy HOLYCLAUDER_BROWSER_ENABLED alias; an unset or
+# empty mode falls back to it (false-like -> off, otherwise -> remote).
+BROWSER_MODE_REMOTE = "remote"
+BROWSER_MODE_LOCAL = "local"
+BROWSER_MODE_OFF = "off"
+BROWSER_MODES = frozenset(
+    {BROWSER_MODE_REMOTE, BROWSER_MODE_LOCAL, BROWSER_MODE_OFF}
+)
+DEFAULT_BROWSER_MODE = BROWSER_MODE_REMOTE
 DEFAULT_BROWSER_ENABLED = True
 DEFAULT_BROWSER_LISTEN_HOST = "0.0.0.0"
 DEFAULT_BROWSER_CONTAINER_PORT = 7684
@@ -42,6 +57,8 @@ DEFAULT_BROWSER_PROFILE_DIR = "/home/dev/.config/holyclauder/browser"
 DEFAULT_BROWSER_DOWNLOAD_DIR = "/workspace/.downloads"
 
 WWW_AUTHENTICATE = 'Basic realm="holyclauder"'
+
+LOGGER = logging.getLogger("terminal-router")
 
 _TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 _FALSE_VALUES = frozenset({"0", "false", "no", "off"})
@@ -75,6 +92,38 @@ def parse_bool(raw: str | None, default: bool) -> bool:
     if normalized in _FALSE_VALUES:
         return False
     return default
+
+
+def _resolve_legacy_browser_mode(env: Mapping[str, str]) -> str:
+    """Resolve the legacy ``HOLYCLAUDER_BROWSER_ENABLED`` alias to a mode."""
+    enabled = parse_bool(
+        env.get("HOLYCLAUDER_BROWSER_ENABLED"), DEFAULT_BROWSER_ENABLED
+    )
+    return BROWSER_MODE_REMOTE if enabled else BROWSER_MODE_OFF
+
+
+def resolve_browser_mode(env: Mapping[str, str] | None = None) -> str:
+    """Resolve ``HOLYCLAUDER_BROWSER_MODE`` to ``remote``, ``local``, or ``off``.
+
+    The mode wins when set. An unset or empty mode falls back to the legacy
+    ``HOLYCLAUDER_BROWSER_ENABLED`` alias (false-like to ``off``, true-like or
+    unset to ``remote``). An unrecognized non-empty mode falls back the same
+    way and is logged as a warning instead of leaving an undefined state.
+    """
+    source = os.environ if env is None else env
+    raw_mode = source.get("HOLYCLAUDER_BROWSER_MODE")
+    normalized = raw_mode.strip().lower() if raw_mode is not None else ""
+    if normalized in BROWSER_MODES:
+        return normalized
+    fallback = _resolve_legacy_browser_mode(source)
+    if normalized:
+        LOGGER.warning(
+            "unrecognized HOLYCLAUDER_BROWSER_MODE=%r; falling back to "
+            "HOLYCLAUDER_BROWSER_ENABLED resolution (%s)",
+            raw_mode,
+            fallback,
+        )
+    return fallback
 
 
 def parse_port(raw: str | None, default: int) -> int:
@@ -137,7 +186,7 @@ class RouterConfig:
     listen_port: int = DEFAULT_LISTEN_PORT
     workspace_root: str = DEFAULT_WORKSPACE_ROOT
     upload_ttl_days: int = DEFAULT_UPLOAD_TTL_DAYS
-    browser_enabled: bool = DEFAULT_BROWSER_ENABLED
+    browser_mode: str = DEFAULT_BROWSER_MODE
     browser_backend: str = f"http://127.0.0.1:{DEFAULT_BROWSER_NOVNC_PORT}"
     browser_listen_host: str = DEFAULT_BROWSER_LISTEN_HOST
     browser_listen_port: int = DEFAULT_BROWSER_CONTAINER_PORT
@@ -150,6 +199,24 @@ class RouterConfig:
     browser_resolution: str = DEFAULT_BROWSER_RESOLUTION
     browser_profile_dir: str = DEFAULT_BROWSER_PROFILE_DIR
     browser_download_dir: str = DEFAULT_BROWSER_DOWNLOAD_DIR
+
+    @property
+    def browser_runtime_enabled(self) -> bool:
+        """Whether the in-container Remote browser runtime may run.
+
+        Only ``remote`` starts Xvfb, Chromium, x11vnc, websockify, or the app
+        picker. ``local`` and ``off`` leave that stack stopped.
+        """
+        return self.browser_mode == BROWSER_MODE_REMOTE
+
+    @property
+    def browser_affordances_visible(self) -> bool:
+        """Whether any browser affordance may be shown.
+
+        ``remote`` and ``local`` expose browser actions (with different
+        targets); ``off`` hides them and keeps the existing disabled state.
+        """
+        return self.browser_mode != BROWSER_MODE_OFF
 
     @property
     def browser_reserved_ports(self) -> frozenset[int]:
@@ -216,10 +283,7 @@ class RouterConfig:
             upload_ttl_days=parse_upload_ttl_days(
                 source.get("HOLYCLAUDER_UPLOAD_TTL_DAYS")
             ),
-            browser_enabled=parse_bool(
-                source.get("HOLYCLAUDER_BROWSER_ENABLED"),
-                DEFAULT_BROWSER_ENABLED,
-            ),
+            browser_mode=resolve_browser_mode(source),
             browser_backend=browser_backend,
             browser_listen_host=source.get(
                 "HOLYCLAUDER_BROWSER_LISTEN_HOST",
